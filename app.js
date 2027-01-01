@@ -5269,7 +5269,7 @@ function initApp() {
 
     const right =
       state.step === 3
-        ? `<button type="button" class="btn primary" id="downloadBtn">${icon('download', 17)}Download .${state.exportFormat}</button>`
+        ? `<button type="button" class="btn primary" id="downloadBtn">${icon('download', 17)}Download .${escapeHtml(state.exportFormat)}</button>`
         : `<button type="button" class="btn primary" data-step="${state.step + 1}">${['Review repairs', 'Trim & Join', 'Review export'][state.step]}${icon('next', 17)}</button>`;
 
     return `<footer class="foot">${left}${right}</footer>`;
