@@ -4,10 +4,12 @@
 //  2. GPS jump spikes ('jump')
 //  3. Duplicate trackpoints ('repeat')
 //  4. Invalid heart rate readings: 0 bpm, < 30 bpm, or > 220 bpm ('heart')
+//  5. Elevation spikes and cold-start altitude glitches ('elevation')
 
 import {
   computeActiveDurationMs,
   formatDistance,
+  formatElevation,
   haversineMeters,
   type FloatFinding,
   type Lap,
@@ -85,12 +87,44 @@ export interface InvalidHeartRateIssue {
   describe: (imperial: boolean) => string;
 }
 
+export interface ElevationSpikeResult {
+  spikeIndices: Set<number>;
+  repairedElevations: Map<number, number>;
+  spikeCount: number;
+  pointCount: number;
+  fakeGainMeters: number;
+  fakeLossMeters: number;
+}
+
+export interface ElevationSpikeIssue {
+  id: string;
+  fileId: string;
+  filename: string;
+  type: 'elevation';
+  title: string;
+  spikeIndices: Set<number>;
+  repairedElevations: Map<number, number>;
+  spikeCount: number;
+  pointCount: number;
+  fakeGainMeters: number;
+  fakeLossMeters: number;
+  describe: (imperial: boolean) => string;
+}
+
 export type RepairIssue =
-  GpsJumpIssue | DuplicatePointsIssue | FloatFieldIssue | InvalidHeartRateIssue;
+  | GpsJumpIssue
+  | DuplicatePointsIssue
+  | FloatFieldIssue
+  | InvalidHeartRateIssue
+  | ElevationSpikeIssue;
 
 interface CoordTrackPoint extends TrackPoint {
   lat: number;
   lon: number;
+}
+
+interface EleTrackPoint extends TrackPoint {
+  ele: number;
 }
 
 const MAX_PLAUSIBLE_SPEED_MPS = 45; // 162 km/h (leaves plenty of headroom for fast cycling descents)
@@ -99,6 +133,13 @@ const MIN_SPIKE_JUMP_M = 120; // minimum jump distance to avoid normal GPS drift
 const MAX_BURST_LEN = 5; // max consecutive points in a single GPS glitch burst
 export const MIN_VALID_HR_BPM = 30;
 export const MAX_VALID_HR_BPM = 220;
+export const MIN_ELE_SPIKE_M = 50; // minimum vertical jump in meters
+export const MAX_PLAUSIBLE_VERTICAL_SPEED_MPS = 15; // 15 m/s vertical speed (~54 km/h straight up/down)
+const MAX_ELE_BURST_LEN = 10; // max consecutive points in a mid-track elevation spike burst
+const MAX_ELE_EDGE_BURST_LEN = 12; // max leading/trailing cold-start burst length
+const SETTLING_VERTICAL_SPEED_MPS = 5; // rapid convergence tail during cold-start lock-in
+const MIN_SETTLING_DELTA_M = 5;
+const MIN_TIMELESS_SPIKE_GRADE = 3.0; // >300% vertical wall when timestamps are unavailable or non-advancing
 
 export function isInvalidHeartRate(
   hr: number | null | undefined,
@@ -457,6 +498,385 @@ export function detectInvalidHeartRate(
   };
 }
 
+function hasValidEle(pt: TrackPoint | undefined): pt is EleTrackPoint {
+  return pt !== undefined && pt.ele !== null && Number.isFinite(pt.ele);
+}
+
+function roundEle(val: number): number {
+  return Math.round(val * 100) / 100;
+}
+
+function eleStepHorizontalMeters(
+  a: EleTrackPoint,
+  b: EleTrackPoint,
+): number | null {
+  if (isValidCoord(a) && isValidCoord(b)) {
+    return haversineMeters(a.lat, a.lon, b.lat, b.lon);
+  }
+  if (
+    a.dist !== null &&
+    b.dist !== null &&
+    Number.isFinite(a.dist) &&
+    Number.isFinite(b.dist) &&
+    b.dist >= a.dist
+  ) {
+    return b.dist - a.dist;
+  }
+  return null;
+}
+
+function interpolateElevation(
+  anchor: EleTrackPoint,
+  recovered: EleTrackPoint,
+  pt: EleTrackPoint,
+  offset: number,
+  span: number,
+): number {
+  let frac: number;
+  if (
+    anchor.time !== null &&
+    recovered.time !== null &&
+    pt.time !== null &&
+    recovered.time > anchor.time
+  ) {
+    frac = Math.max(
+      0,
+      Math.min(1, (pt.time - anchor.time) / (recovered.time - anchor.time)),
+    );
+  } else if (
+    anchor.dist !== null &&
+    recovered.dist !== null &&
+    pt.dist !== null &&
+    recovered.dist > anchor.dist
+  ) {
+    frac = Math.max(
+      0,
+      Math.min(1, (pt.dist - anchor.dist) / (recovered.dist - anchor.dist)),
+    );
+  } else {
+    frac = offset / span;
+  }
+  return roundEle(anchor.ele + (recovered.ele - anchor.ele) * frac);
+}
+
+/**
+ * Detect unrealistic elevation spikes and leading/trailing cold-start altitude
+ * glitches within continuous track segments.
+ */
+export function detectElevationSpikes(
+  activity: ParsedActivity,
+): ElevationSpikeResult {
+  const points = activity.points;
+  const spikeIndices = new Set<number>();
+  const repairedElevations = new Map<number, number>();
+  if (points.length < 3) {
+    return {
+      spikeIndices,
+      repairedElevations,
+      spikeCount: 0,
+      pointCount: 0,
+      fakeGainMeters: 0,
+      fakeLossMeters: 0,
+    };
+  }
+
+  // Group elevation-bearing points by track segment
+  interface IndexedElePoint {
+    origIdx: number;
+    pt: EleTrackPoint;
+  }
+  const segments = new Map<number, IndexedElePoint[]>();
+  const allSteps: number[] = [];
+
+  for (let i = 0; i < points.length; i++) {
+    const pt = points[i];
+    if (!hasValidEle(pt)) continue;
+    const list = segments.get(pt.segIndex);
+    if (list !== undefined) {
+      allSteps.push(Math.abs(pt.ele - list[list.length - 1].pt.ele));
+      list.push({ origIdx: i, pt });
+    } else {
+      segments.set(pt.segIndex, [{ origIdx: i, pt }]);
+    }
+  }
+
+  allSteps.sort((a, b) => a - b);
+  const medianEleStep =
+    allSteps.length > 0 ? allSteps[Math.floor((allSteps.length - 1) / 2)] : 1;
+
+  const isElevationJumpStep = (a: EleTrackPoint, b: EleTrackPoint): boolean => {
+    const absDele = Math.abs(b.ele - a.ele);
+    if (absDele <= MIN_ELE_SPIKE_M) return false;
+    if (a.time !== null && b.time !== null && b.time > a.time) {
+      const dt = Math.max(0.5, (b.time - a.time) / 1000);
+      return absDele / dt > MAX_PLAUSIBLE_VERTICAL_SPEED_MPS;
+    }
+    // Timestamp-less or non-advancing timestamp fallback: require physically
+    // implausible vertical wall relative to horizontal travel so sparse alpine
+    // routes (e.g., Kilimanjaro waypoints) are never flagged.
+    const hDist = eleStepHorizontalMeters(a, b);
+    if (hDist !== null) {
+      const grade = absDele / Math.max(1, hDist);
+      return grade > MIN_TIMELESS_SPIKE_GRADE;
+    }
+    return absDele > Math.max(100, medianEleStep * 15);
+  };
+
+  const isRapidSettlingStep = (a: EleTrackPoint, b: EleTrackPoint): boolean => {
+    const absDele = Math.abs(b.ele - a.ele);
+    if (a.time !== null && b.time !== null && b.time > a.time) {
+      const dt = Math.max(0.5, (b.time - a.time) / 1000);
+      return (
+        absDele > MIN_SETTLING_DELTA_M &&
+        absDele / dt > SETTLING_VERTICAL_SPEED_MPS
+      );
+    }
+    const hDist = eleStepHorizontalMeters(a, b);
+    if (hDist !== null) {
+      return absDele > 10 && absDele / Math.max(1, hDist) > 2.0;
+    }
+    return false;
+  };
+
+  const isEleBridgePlausible = (
+    a: EleTrackPoint,
+    b: EleTrackPoint,
+    burstVerticalTravel: number,
+  ): boolean => {
+    const directDiff = Math.abs(b.ele - a.ele);
+    if (directDiff >= burstVerticalTravel * 0.5) return false;
+    if (a.time !== null && b.time !== null && b.time > a.time) {
+      const dt = Math.max(0.5, (b.time - a.time) / 1000);
+      return directDiff / dt <= MAX_PLAUSIBLE_VERTICAL_SPEED_MPS;
+    }
+    const hDist = eleStepHorizontalMeters(a, b);
+    if (hDist !== null) {
+      return directDiff / Math.max(1, hDist) <= 1.5;
+    }
+    return directDiff <= Math.max(MIN_ELE_SPIKE_M, medianEleStep * 10);
+  };
+
+  let spikeCount = 0;
+  let fakeGainMeters = 0;
+  let fakeLossMeters = 0;
+
+  for (const seg of segments.values()) {
+    const n = seg.length;
+    if (n < 3) continue;
+
+    const segRepaired = new Map<number, number>(); // local index -> repaired ele
+    let leadingStableIdx = 0;
+
+    // Pass 1: Leading cold-start altitude burst
+    const maxLeading = Math.min(MAX_ELE_EDGE_BURST_LEN, Math.floor(n / 2));
+    for (let j = 1; j <= maxLeading; j++) {
+      if (!isElevationJumpStep(seg[j - 1].pt, seg[j].pt)) continue;
+
+      // If seg[j - 1] can bridge plausibly across a short burst, it is already
+      // at the true elevation (a mid-track spike, not a leading cold-start).
+      let bridgesBack = false;
+      let travel = Math.abs(seg[j].pt.ele - seg[j - 1].pt.ele);
+      for (
+        let burstLen = 1;
+        burstLen <= MAX_ELE_BURST_LEN && j + burstLen < n;
+        burstLen++
+      ) {
+        const prevB = seg[j + burstLen - 1].pt;
+        const cand = seg[j + burstLen].pt;
+        travel += Math.abs(cand.ele - prevB.ele);
+        if (isEleBridgePlausible(seg[j - 1].pt, cand, travel)) {
+          bridgesBack = true;
+          break;
+        }
+      }
+      if (bridgesBack) {
+        break;
+      }
+
+      // Advance past any remaining jump steps or rapid altimeter settling tail
+      let s = j;
+      const maxSettleIdx = Math.min(n - 2, maxLeading + 6);
+      while (
+        s < maxSettleIdx &&
+        (isElevationJumpStep(seg[s].pt, seg[s + 1].pt) ||
+          isRapidSettlingStep(seg[s].pt, seg[s + 1].pt))
+      ) {
+        s++;
+      }
+
+      // Require at least 2 stable points remaining and a genuine >50 m glitch
+      if (n - s >= 2 && !isElevationJumpStep(seg[s].pt, seg[s + 1].pt)) {
+        const stableEle = roundEle(seg[s].pt.ele);
+        let maxDev = 0;
+        for (let idx = 0; idx < s; idx++) {
+          const dev = Math.abs(seg[idx].pt.ele - stableEle);
+          if (dev > maxDev) maxDev = dev;
+        }
+        if (maxDev > MIN_ELE_SPIKE_M) {
+          for (let idx = 0; idx < s; idx++) {
+            segRepaired.set(idx, stableEle);
+          }
+          leadingStableIdx = s;
+          spikeCount++;
+        }
+      }
+      break;
+    }
+
+    // Pass 2: Mid-track elevation spikes (single or multi-point returning bursts)
+    let k = Math.max(1, leadingStableIdx + 1);
+    while (k < n - 1) {
+      let anchorIdx = k - 1;
+      while (anchorIdx > leadingStableIdx && segRepaired.has(anchorIdx)) {
+        anchorIdx--;
+      }
+      if (anchorIdx < leadingStableIdx || segRepaired.has(anchorIdx)) {
+        k++;
+        continue;
+      }
+
+      const prevPt = seg[anchorIdx].pt;
+      const curPt = seg[k].pt;
+      if (!isElevationJumpStep(prevPt, curPt)) {
+        k++;
+        continue;
+      }
+
+      let recoveredAt = -1;
+      let burstTravel = Math.abs(curPt.ele - prevPt.ele);
+
+      for (
+        let burstLen = 1;
+        burstLen <= MAX_ELE_BURST_LEN && k + burstLen < n;
+        burstLen++
+      ) {
+        const lastInBurst = seg[k + burstLen - 1].pt;
+        const candIdx = k + burstLen;
+        const cand = seg[candIdx].pt;
+        burstTravel += Math.abs(cand.ele - lastInBurst.ele);
+
+        if (isEleBridgePlausible(prevPt, cand, burstTravel)) {
+          // If the candidate is still rapidly settling closer to the anchor, keep extending
+          if (candIdx + 1 < n && burstLen < MAX_ELE_BURST_LEN) {
+            const afterCand = seg[candIdx + 1].pt;
+            const movesCloserToAnchor =
+              Math.abs(afterCand.ele - prevPt.ele) <
+              Math.abs(cand.ele - prevPt.ele);
+            if (
+              movesCloserToAnchor &&
+              (isElevationJumpStep(cand, afterCand) ||
+                isRapidSettlingStep(cand, afterCand))
+            ) {
+              continue;
+            }
+          }
+          recoveredAt = candIdx;
+          break;
+        }
+      }
+
+      if (recoveredAt !== -1) {
+        const nextPt = seg[recoveredAt].pt;
+        const span = recoveredAt - anchorIdx;
+        for (let m = k; m < recoveredAt; m++) {
+          segRepaired.set(
+            m,
+            interpolateElevation(
+              prevPt,
+              nextPt,
+              seg[m].pt,
+              m - anchorIdx,
+              span,
+            ),
+          );
+        }
+        spikeCount++;
+        k = recoveredAt + 1;
+      } else {
+        k++;
+      }
+    }
+
+    // Pass 3: Trailing end-of-track altitude glitch burst
+    const minTrailingAnchor = Math.max(
+      leadingStableIdx + 1,
+      Math.ceil(n / 2) - 1,
+      n - 1 - MAX_ELE_EDGE_BURST_LEN,
+    );
+    for (let j = n - 1; j > minTrailingAnchor; j--) {
+      if (segRepaired.has(j) || segRepaired.has(j - 1)) continue;
+      if (!isElevationJumpStep(seg[j - 1].pt, seg[j].pt)) continue;
+
+      let s = j - 1;
+      while (
+        s > minTrailingAnchor &&
+        !segRepaired.has(s - 1) &&
+        (isElevationJumpStep(seg[s - 1].pt, seg[s].pt) ||
+          isRapidSettlingStep(seg[s - 1].pt, seg[s].pt))
+      ) {
+        s--;
+      }
+
+      if (
+        s >= leadingStableIdx + 1 &&
+        !segRepaired.has(s) &&
+        !(s > leadingStableIdx && isElevationJumpStep(seg[s - 1].pt, seg[s].pt))
+      ) {
+        const stableEle = roundEle(seg[s].pt.ele);
+        let maxDev = 0;
+        for (let idx = s + 1; idx < n; idx++) {
+          const dev = Math.abs(seg[idx].pt.ele - stableEle);
+          if (dev > maxDev) maxDev = dev;
+        }
+        if (maxDev > MIN_ELE_SPIKE_M) {
+          for (let idx = s + 1; idx < n; idx++) {
+            segRepaired.set(idx, stableEle);
+          }
+          spikeCount++;
+        }
+      }
+      break;
+    }
+
+    if (segRepaired.size > 0) {
+      let rawGain = 0;
+      let rawLoss = 0;
+      let repairedGain = 0;
+      let repairedLoss = 0;
+
+      for (let i = 1; i < n; i++) {
+        const rawDiff = seg[i].pt.ele - seg[i - 1].pt.ele;
+        if (rawDiff > 0) rawGain += rawDiff;
+        else rawLoss += -rawDiff;
+
+        const prevNew = segRepaired.get(i - 1) ?? seg[i - 1].pt.ele;
+        const curNew = segRepaired.get(i) ?? seg[i].pt.ele;
+        const newDiff = curNew - prevNew;
+        if (newDiff > 0) repairedGain += newDiff;
+        else repairedLoss += -newDiff;
+      }
+
+      fakeGainMeters += Math.max(0, rawGain - repairedGain);
+      fakeLossMeters += Math.max(0, rawLoss - repairedLoss);
+
+      for (const [localIdx, newEle] of segRepaired.entries()) {
+        const origIdx = seg[localIdx].origIdx;
+        spikeIndices.add(origIdx);
+        repairedElevations.set(origIdx, newEle);
+      }
+    }
+  }
+
+  return {
+    spikeIndices,
+    repairedElevations,
+    spikeCount,
+    pointCount: spikeIndices.size,
+    fakeGainMeters,
+    fakeLossMeters,
+  };
+}
+
 function formatListEn(items: readonly string[]): string {
   if (items.length === 0) return '';
   if (items.length === 1) return items[0];
@@ -602,6 +1022,44 @@ export function detectIssues(activity: ParsedActivity): RepairIssue[] {
     });
   }
 
+  // 5. Elevation spikes and cold-start altitude glitches
+  const eleSpikes = detectElevationSpikes(activity);
+  if (eleSpikes.spikeCount > 0) {
+    issues.push({
+      id: `${activity.id}:elevation`,
+      fileId: activity.id,
+      filename: activity.filename,
+      type: 'elevation',
+      title:
+        eleSpikes.spikeCount === 1
+          ? 'Fix an elevation spike'
+          : `Fix ${eleSpikes.spikeCount} elevation spikes`,
+      spikeIndices: eleSpikes.spikeIndices,
+      repairedElevations: eleSpikes.repairedElevations,
+      spikeCount: eleSpikes.spikeCount,
+      pointCount: eleSpikes.pointCount,
+      fakeGainMeters: eleSpikes.fakeGainMeters,
+      fakeLossMeters: eleSpikes.fakeLossMeters,
+      describe(imperial: boolean): string {
+        if (eleSpikes.fakeGainMeters >= 1) {
+          const gainStr = formatElevation(eleSpikes.fakeGainMeters, imperial);
+          return eleSpikes.spikeCount === 1
+            ? `A sudden altitude jump adds ${gainStr} of fake elevation gain.`
+            : `${eleSpikes.spikeCount} sudden altitude jumps add ${gainStr} of fake elevation gain.`;
+        }
+        if (eleSpikes.fakeLossMeters >= 1) {
+          const lossStr = formatElevation(eleSpikes.fakeLossMeters, imperial);
+          return eleSpikes.spikeCount === 1
+            ? `A sudden altitude drop adds ${lossStr} of fake elevation loss.`
+            : `${eleSpikes.spikeCount} sudden altitude drops add ${lossStr} of fake elevation loss.`;
+        }
+        return eleSpikes.spikeCount === 1
+          ? 'A sudden altitude jump distorts this elevation profile.'
+          : `${eleSpikes.spikeCount} sudden altitude jumps distort this elevation profile.`;
+      },
+    });
+  }
+
   return issues;
 }
 
@@ -735,6 +1193,7 @@ export function applyRepairsToActivity(
   let fixRepeat: DuplicatePointsIssue | null = null;
   let fixNumber: FloatFieldIssue | null = null;
   let fixHeart: InvalidHeartRateIssue | null = null;
+  let fixElevation: ElevationSpikeIssue | null = null;
 
   for (const issue of issues) {
     if (!selectedRepairIds.has(issue.id)) continue;
@@ -742,13 +1201,15 @@ export function applyRepairsToActivity(
     else if (issue.type === 'repeat') fixRepeat = issue;
     else if (issue.type === 'number') fixNumber = issue;
     else if (issue.type === 'heart') fixHeart = issue;
+    else if (issue.type === 'elevation') fixElevation = issue;
   }
 
   if (
     fixJump === null &&
     fixRepeat === null &&
     fixNumber === null &&
-    fixHeart === null
+    fixHeart === null &&
+    fixElevation === null
   ) {
     return {
       ...activity,
@@ -789,7 +1250,12 @@ export function applyRepairsToActivity(
         if (prev.power === null && dup.power !== null) {
           prev.power = fixNumber !== null ? Math.round(dup.power) : dup.power;
         }
-        if (prev.ele === null && dup.ele !== null) prev.ele = dup.ele;
+        if (prev.ele === null && dup.ele !== null) {
+          prev.ele =
+            fixElevation !== null
+              ? (fixElevation.repairedElevations.get(i) ?? dup.ele)
+              : dup.ele;
+        }
       }
       continue;
     }
@@ -836,6 +1302,12 @@ export function applyRepairsToActivity(
     const clearHr = fixHeart !== null && fixHeart.invalidIndices.has(i);
     if (clearHr) {
       clone.hr = null;
+    }
+    if (fixElevation !== null) {
+      const repairedEle = fixElevation.repairedElevations.get(i);
+      if (repairedEle !== undefined) {
+        clone.ele = repairedEle;
+      }
     }
     if (fixNumber !== null) {
       if (clone.hr !== null) clone.hr = Math.round(clone.hr);

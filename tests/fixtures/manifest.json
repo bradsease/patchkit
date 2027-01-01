@@ -460,7 +460,7 @@
         "laps": 4,
         "sport": "Running",
         "streams": ["heart", "cadence", "elevation", "calories", "laps"],
-        "issues": []
+        "issues": ["elevation"]
       }
     },
     {
@@ -1867,7 +1867,7 @@
         "laps": 2,
         "sport": "Other",
         "streams": ["heart", "cadence", "elevation", "calories", "laps"],
-        "issues": []
+        "issues": ["elevation"]
       }
     },
     {

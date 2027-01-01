@@ -912,3 +912,407 @@ test('recalculates per-lap avg/max HR cleanly across multi-lap FIT and TCX expor
     );
   }
 });
+
+function makeGpxWithElevations(
+  elevations,
+  {
+    stepSec = 1,
+    stepMeters = 5,
+    withTimestamps = true,
+    segments = null,
+    gpsSpikeAt = -1,
+    duplicateAt = [],
+  } = {},
+) {
+  const startMs = Date.parse('2026-06-06T08:00:00Z');
+  const degPerStep = stepMeters / 111195;
+  const dupSet = new Set(duplicateAt);
+  const segBounds = segments ?? [{ start: 0, end: elevations.length }];
+
+  const segXmls = segBounds.map(({ start, end }) => {
+    const pts = [];
+    for (let i = start; i < end; i++) {
+      const lat =
+        i === gpsSpikeAt
+          ? (37.7749 + 0.05).toFixed(7)
+          : (37.7749 + i * degPerStep).toFixed(7);
+      const ele = elevations[i];
+      const eleXml = ele !== null ? `\n        <ele>${ele}</ele>` : '';
+      const timeXml = withTimestamps
+        ? `\n        <time>${new Date(startMs + i * stepSec * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z')}</time>`
+        : '';
+      const ptXml = `      <trkpt lat="${lat}" lon="-122.4194000">${eleXml}${timeXml}
+        <extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>148</gpxtpx:hr><gpxtpx:cad>86</gpxtpx:cad></gpxtpx:TrackPointExtension></extensions>
+      </trkpt>`;
+      pts.push(ptXml);
+      if (dupSet.has(i)) {
+        pts.push(ptXml);
+      }
+    }
+    return `    <trkseg>\n${pts.join('\n')}\n    </trkseg>`;
+  });
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Test" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">
+  <trk>
+    <name>Elevation Test</name>
+${segXmls.join('\n')}
+  </trk>
+</gpx>`;
+}
+
+test('detects and interpolates mid-track single and multi-point elevation spikes across FIT, TCX, and GPX without dropping GPS or sensors', () => {
+  // Single upward spike at idx 2 (+150 m), multi-point plateau spike at idx 5..7 (+200 m),
+  // and downward dropout at idx 11 (-90 m)
+  const eles = [
+    100, 101, 252, 103, 104, 305, 306, 305, 108, 109, 110, 20, 112, 113,
+  ];
+  const raw = parseGpx(
+    makeGpxWithElevations(eles, { stepSec: 1 }),
+    'ele-spikes.gpx',
+    'ele-mid',
+  );
+  const issues = detectIssues(raw);
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].type, 'elevation');
+  assert.equal(issues[0].spikeCount, 3);
+  assert.equal(issues[0].pointCount, 5);
+  assert.equal(issues[0].title, 'Fix 3 elevation spikes');
+  assert.match(
+    issues[0].describe(false),
+    /^3 sudden altitude jumps add \d+ m of fake elevation gain\.$/,
+  );
+  assert.match(
+    issues[0].describe(true),
+    /^3 sudden altitude jumps add \d+ ft of fake elevation gain\.$/,
+  );
+
+  // Toggle ON -> interpolates only elevation values, preserving all 14 trackpoints & sensors
+  const pipeOn = computePipeline({
+    loadedFiles: [{ raw, issues }],
+    selectedRepairIds: new Set([issues[0].id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'FIT',
+  });
+  assert.equal(pipeOn.keptPoints.length, eles.length);
+  for (let i = 0; i < eles.length; i++) {
+    assert.equal(pipeOn.keptPoints[i].ele, 100 + i, `index ${i} interpolated`);
+    assert.equal(pipeOn.keptPoints[i].lat, raw.points[i].lat);
+    assert.equal(pipeOn.keptPoints[i].lon, raw.points[i].lon);
+    assert.equal(pipeOn.keptPoints[i].time, raw.points[i].time);
+    assert.equal(pipeOn.keptPoints[i].hr, 148);
+    assert.equal(pipeOn.keptPoints[i].cad, 86);
+  }
+
+  for (const fmt of ['FIT', 'TCX', 'GPX']) {
+    const out = encodeActivityFile(pipeOn.exportActivity, fmt, {
+      enabledStreams: new Set(pipeOn.activeStreams),
+    });
+    const rt =
+      fmt === 'FIT'
+        ? parseFit(out.content, 'rt.fit', 'rt-f')
+        : fmt === 'TCX'
+          ? parseTcx(out.content, 'rt.tcx', 'rt-t')
+          : parseGpx(out.content, 'rt.gpx', 'rt-g');
+    assert.equal(rt.points.length, eles.length, `${fmt}: keeps all points`);
+    for (let i = 0; i < eles.length; i++) {
+      assert.ok(
+        Math.abs(rt.points[i].ele - (100 + i)) <= 0.2,
+        `${fmt}: idx ${i} ele=${rt.points[i].ele}`,
+      );
+    }
+    assert.equal(detectIssues(rt).length, 0, `${fmt}: zero issues on re-parse`);
+  }
+
+  // Toggle OFF -> preserves exact raw spiked elevations across FIT, TCX, and GPX
+  const pipeOff = computePipeline({
+    loadedFiles: [{ raw, issues }],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'FIT',
+  });
+  assert.deepEqual(
+    pipeOff.keptPoints.map((p) => p.ele),
+    eles,
+  );
+  for (const fmt of ['FIT', 'TCX', 'GPX']) {
+    const out = encodeActivityFile(pipeOff.exportActivity, fmt, {
+      enabledStreams: new Set(pipeOff.activeStreams),
+    });
+    const rt =
+      fmt === 'FIT'
+        ? parseFit(out.content, 'off.fit', 'off-f')
+        : fmt === 'TCX'
+          ? parseTcx(out.content, 'off.tcx', 'off-t')
+          : parseGpx(out.content, 'off.gpx', 'off-g');
+    assert.ok(
+      Math.abs(rt.points[2].ele - 252) <= 0.2,
+      `${fmt}: toggle OFF preserves raw spike`,
+    );
+    assert.ok(
+      Math.abs(rt.points[5].ele - 305) <= 0.2,
+      `${fmt}: toggle OFF preserves plateau spike`,
+    );
+  }
+});
+
+test('detects and flattens leading and trailing cold-start altitude bursts including drop-only trailing glitches', () => {
+  // Leading 3-point cold-start offset [0, 0, 0] + trailing 2-point upward burst [800, 820]
+  const bothEles = [0, 0, 0, 500, 501, 502, 503, 504, 505, 800, 820];
+  const rawBoth = parseGpx(
+    makeGpxWithElevations(bothEles, { stepSec: 1 }),
+    'edge-bursts.gpx',
+    'ele-edge',
+  );
+  const bothIssues = detectIssues(rawBoth);
+  assert.equal(bothIssues.length, 1);
+  assert.equal(bothIssues[0].type, 'elevation');
+  assert.equal(bothIssues[0].spikeCount, 2);
+  assert.equal(bothIssues[0].pointCount, 5);
+
+  const pipeBoth = computePipeline({
+    loadedFiles: [{ raw: rawBoth, issues: bothIssues }],
+    selectedRepairIds: new Set([bothIssues[0].id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'GPX',
+  });
+  assert.deepEqual(
+    pipeBoth.keptPoints.map((p) => p.ele),
+    [500, 500, 500, 500, 501, 502, 503, 504, 505, 505, 505],
+  );
+  const rtBoth = parseGpx(
+    encodeActivityFile(pipeBoth.exportActivity, 'GPX', {
+      enabledStreams: new Set(pipeBoth.activeStreams),
+    }).content,
+    'fixed.gpx',
+    'rt-both',
+  );
+  assert.equal(detectIssues(rtBoth).length, 0);
+
+  // Trailing drop-only glitch (fake loss, zero fake gain) -> metric & imperial drop wording
+  const dropEles = [500, 500, 500, 500, 500, 100, 100];
+  const rawDrop = parseGpx(
+    makeGpxWithElevations(dropEles, { stepSec: 1 }),
+    'trailing-drop.gpx',
+    'ele-drop',
+  );
+  const dropIssues = detectIssues(rawDrop);
+  assert.equal(dropIssues.length, 1);
+  assert.equal(dropIssues[0].type, 'elevation');
+  assert.equal(dropIssues[0].fakeGainMeters, 0);
+  assert.equal(dropIssues[0].fakeLossMeters, 400);
+  assert.match(dropIssues[0].describe(false), /400 m of fake elevation loss\./);
+  assert.match(
+    dropIssues[0].describe(true),
+    /1312 ft of fake elevation loss\./,
+  );
+
+  const pipeDrop = computePipeline({
+    loadedFiles: [{ raw: rawDrop, issues: dropIssues }],
+    selectedRepairIds: new Set([dropIssues[0].id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'TCX',
+  });
+  assert.deepEqual(
+    pipeDrop.keptPoints.map((p) => p.ele),
+    [500, 500, 500, 500, 500, 500, 500],
+  );
+});
+
+test('does not false-positive on normal steep climbs, fast descents, boundary steps, or multi-segment transitions', () => {
+  // 1. Steep 25% climb + fast 40% ski descent (~10 m/s vertical, 60 m over 6 s)
+  const steepEles = [];
+  for (let i = 0; i < 20; i++) steepEles.push(1000 + i * 10); // +10 m/5s = +2 m/s
+  for (let i = 1; i <= 20; i++) steepEles.push(1190 - i * 50); // -50 m/5s = -10 m/s
+  const steepRaw = parseGpx(
+    makeGpxWithElevations(steepEles, { stepSec: 5, stepMeters: 125 }),
+    'steep-ski.gpx',
+    'steep1',
+  );
+  assert.equal(
+    detectIssues(steepRaw).filter((i) => i.type === 'elevation').length,
+    0,
+  );
+
+  // 2. Boundary: exactly 50 m in 1 s (threshold is > 50 m) and 60 m in 4 s (15 m/s, threshold is > 15 m/s)
+  const boundary50 = parseGpx(
+    makeGpxWithElevations([100, 100, 150, 100, 100], { stepSec: 1 }),
+    'boundary-50.gpx',
+    'b50',
+  );
+  assert.equal(
+    detectIssues(boundary50).filter((i) => i.type === 'elevation').length,
+    0,
+  );
+
+  const boundary15mps = parseGpx(
+    makeGpxWithElevations([100, 100, 160, 100, 100], { stepSec: 4 }),
+    'boundary-15.gpx',
+    'b15',
+  );
+  assert.equal(
+    detectIssues(boundary15mps).filter((i) => i.type === 'elevation').length,
+    0,
+  );
+
+  // 3. Multi-segment boundary jump (e.g., paused and drove up 400 m before starting seg 2)
+  const multiSeg = parseGpx(
+    makeGpxWithElevations([100, 101, 102, 103, 500, 501, 502, 503], {
+      stepSec: 1,
+      segments: [
+        { start: 0, end: 4 },
+        { start: 4, end: 8 },
+      ],
+    }),
+    'multi-seg.gpx',
+    'mseg',
+  );
+  assert.equal(
+    detectIssues(multiSeg).filter((i) => i.type === 'elevation').length,
+    0,
+  );
+
+  // 4. Timestamp-less track: catches sharp vertical-wall spike, ignores sparse steep route
+  const timelessSpike = parseGpx(
+    makeGpxWithElevations([100, 101, 320, 103, 104], {
+      withTimestamps: false,
+      stepMeters: 10,
+    }),
+    'timeless-spike.gpx',
+    'ts1',
+  );
+  const tsIssues = detectIssues(timelessSpike);
+  assert.deepEqual(
+    tsIssues.map((i) => i.type),
+    ['elevation'],
+  );
+
+  // 5. Back-to-back mid-track spikes separated by one clean point and settling-tail mid-track spike
+  const backToBack = parseGpx(
+    makeGpxWithElevations([100, 101, 300, 103, 320, 105, 106], { stepSec: 1 }),
+    'back-to-back.gpx',
+    'b2b',
+  );
+  const b2bIssues = detectIssues(backToBack);
+  assert.equal(b2bIssues.length, 1);
+  assert.equal(b2bIssues[0].type, 'elevation');
+  assert.equal(b2bIssues[0].spikeCount, 2);
+  const b2bPipe = computePipeline({
+    loadedFiles: [{ raw: backToBack, issues: b2bIssues }],
+    selectedRepairIds: new Set([b2bIssues[0].id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'GPX',
+  });
+  assert.deepEqual(
+    b2bPipe.keptPoints.map((p) => p.ele),
+    [100, 101, 102, 103, 104, 105, 106],
+  );
+
+  const settlingMid = parseGpx(
+    makeGpxWithElevations([100, 101, 250, 130, 104, 105], { stepSec: 1 }),
+    'settling-mid.gpx',
+    'smid',
+  );
+  const smidIssues = detectIssues(settlingMid);
+  assert.equal(smidIssues.length, 1);
+  const smidPipe = computePipeline({
+    loadedFiles: [{ raw: settlingMid, issues: smidIssues }],
+    selectedRepairIds: new Set([smidIssues[0].id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'GPX',
+  });
+  assert.deepEqual(
+    smidPipe.keptPoints.map((p) => p.ele),
+    [100, 101, 102, 103, 104, 105],
+  );
+
+  const sparseRoute = parseGpx(
+    makeGpxWithElevations([1000, 1500, 2100, 1400, 900], {
+      withTimestamps: false,
+      stepMeters: 2500,
+    }),
+    'sparse-alpine.gpx',
+    'ts2',
+  );
+  assert.equal(
+    detectIssues(sparseRoute).filter((i) => i.type === 'elevation').length,
+    0,
+  );
+});
+
+test('elevation repair toggles independently of GPS jump repair and does not backfill spiked elevation from duplicates', () => {
+  // GPS jump at idx 3, elevation spike at idx 7, duplicate point at idx 7 (also carrying the spike)
+  const eles = [100, 101, 102, 103, 104, 105, 106, 350, 108, 109, 110];
+  const raw = parseGpx(
+    makeGpxWithElevations(eles, {
+      stepSec: 1,
+      stepMeters: 5,
+      gpsSpikeAt: 3,
+      duplicateAt: [7],
+    }),
+    'independent.gpx',
+    'ind1',
+  );
+  const issues = detectIssues(raw);
+  const jumpIssue = issues.find((i) => i.type === 'jump');
+  const dupIssue = issues.find((i) => i.type === 'repeat');
+  const eleIssue = issues.find((i) => i.type === 'elevation');
+  assert.ok(jumpIssue && dupIssue && eleIssue);
+
+  // Only elevation ON -> GPS jump & duplicate still present, elevation spike smoothed
+  const eleOnly = computePipeline({
+    loadedFiles: [{ raw, issues }],
+    selectedRepairIds: new Set([eleIssue.id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'GPX',
+  });
+  assert.equal(eleOnly.keptPoints.length, raw.points.length);
+  assert.equal(eleOnly.keptPoints[3].lat, raw.points[3].lat);
+  assert.ok(eleOnly.keptPoints[7].ele < 110);
+
+  // Only GPS jump ON -> GPS jump removed, elevation spike preserved
+  const jumpOnly = computePipeline({
+    loadedFiles: [{ raw, issues }],
+    selectedRepairIds: new Set([jumpIssue.id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'GPX',
+  });
+  assert.equal(jumpOnly.keptPoints.length, raw.points.length - 1);
+  assert.ok(jumpOnly.keptPoints.some((p) => p.ele === 350));
+
+  // All three ON -> GPS jump & duplicate removed, elevation spike smoothed, clean re-parse
+  const allOn = computePipeline({
+    loadedFiles: [{ raw, issues }],
+    selectedRepairIds: new Set([jumpIssue.id, dupIssue.id, eleIssue.id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'GPX',
+  });
+  assert.equal(allOn.keptPoints.length, raw.points.length - 2);
+  assert.ok(allOn.keptPoints.every((p) => p.ele <= 110));
+  const rtAll = parseGpx(
+    encodeActivityFile(allOn.exportActivity, 'GPX', {
+      enabledStreams: new Set(allOn.activeStreams),
+    }).content,
+    'clean.gpx',
+    'ind-rt',
+  );
+  assert.equal(detectIssues(rtAll).length, 0);
+});
