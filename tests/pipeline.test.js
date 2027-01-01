@@ -1651,4 +1651,143 @@ test('does not false-positive on smooth high-speed vertical activities while sti
     'sky-trail-rt',
   );
   assert.equal(detectIssues(trailSkyRt).length, 0);
+
+  // 9. Flat traverse into trailing fast ski descent (-25 m/s, dt=3 s) and trailing fast lift (+20 m/s, dt=3 s)
+  const flatToSki = [
+    ...Array(20).fill(2000),
+    1925,
+    1850,
+    1775,
+    1700,
+    1625,
+    1550,
+  ];
+  const flatToSkiRaw = parseGpx(
+    makeGpxWithElevations(flatToSki, { stepSec: 3, stepMeters: 40 }),
+    'flat-to-ski.gpx',
+    'flat-ski',
+  );
+  assert.equal(
+    detectIssues(flatToSkiRaw).filter((i) => i.type === 'elevation').length,
+    0,
+  );
+
+  const flatToLift = [
+    ...Array(20).fill(1000),
+    1060,
+    1120,
+    1180,
+    1240,
+    1300,
+    1360,
+    1420,
+    1480,
+  ];
+  const flatToLiftRaw = parseGpx(
+    makeGpxWithElevations(flatToLift, { stepSec: 3, stepMeters: 15 }),
+    'flat-to-lift.gpx',
+    'flat-lift',
+  );
+  assert.equal(
+    detectIssues(flatToLiftRaw).filter((i) => i.type === 'elevation').length,
+    0,
+  );
+
+  // 10. Cold-start followed by a mid-track spike on a short track (candIdx === n - 1)
+  const coldPlusMidFlat = parseGpx(
+    makeGpxWithElevations([0, 500, 500, 500, 800, 500, 500, 500, 500, 500], {
+      stepSec: 1,
+    }),
+    'cold-plus-mid-flat.gpx',
+    'cpm-flat',
+  );
+  const cpmFlatIssues = detectIssues(coldPlusMidFlat);
+  assert.equal(cpmFlatIssues.length, 1);
+  assert.equal(cpmFlatIssues[0].type, 'elevation');
+  assert.equal(cpmFlatIssues[0].spikeCount, 2);
+  const cpmFlatPipe = computePipeline({
+    loadedFiles: [{ raw: coldPlusMidFlat, issues: cpmFlatIssues }],
+    selectedRepairIds: new Set([cpmFlatIssues[0].id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'GPX',
+  });
+  assert.deepEqual(
+    cpmFlatPipe.keptPoints.map((p) => p.ele),
+    [500, 500, 500, 500, 500, 500, 500, 500, 500, 500],
+  );
+  const cpmFlatRt = parseGpx(
+    encodeActivityFile(cpmFlatPipe.exportActivity, 'GPX', {
+      enabledStreams: new Set(cpmFlatPipe.activeStreams),
+    }).content,
+    'cpm-flat-fixed.gpx',
+    'cpm-flat-rt',
+  );
+  assert.equal(detectIssues(cpmFlatRt).length, 0);
+
+  const coldPlusMidRamp = parseGpx(
+    makeGpxWithElevations(
+      [0, 500, 504, 508, 512, 800, 520, 524, 528, 532, 536, 540],
+      { stepSec: 1 },
+    ),
+    'cold-plus-mid-ramp.gpx',
+    'cpm-ramp',
+  );
+  const cpmRampIssues = detectIssues(coldPlusMidRamp);
+  assert.equal(cpmRampIssues.length, 1);
+  assert.equal(cpmRampIssues[0].type, 'elevation');
+  assert.equal(cpmRampIssues[0].spikeCount, 2);
+  const cpmRampPipe = computePipeline({
+    loadedFiles: [{ raw: coldPlusMidRamp, issues: cpmRampIssues }],
+    selectedRepairIds: new Set([cpmRampIssues[0].id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'GPX',
+  });
+  assert.deepEqual(
+    cpmRampPipe.keptPoints.map((p) => p.ele),
+    [500, 500, 504, 508, 512, 516, 520, 524, 528, 532, 536, 540],
+  );
+  const cpmRampRt = parseGpx(
+    encodeActivityFile(cpmRampPipe.exportActivity, 'GPX', {
+      enabledStreams: new Set(cpmRampPipe.activeStreams),
+    }).content,
+    'cpm-ramp-fixed.gpx',
+    'cpm-ramp-rt',
+  );
+  assert.equal(detectIssues(cpmRampRt).length, 0);
+
+  // 11. Early spike at anchorIdx === 0 with settling tail extends cleanly to settled baseline
+  const earlySettling = parseGpx(
+    makeGpxWithElevations([55, 142.4, 70, 56, 56, 56, 56], { stepSec: 1 }),
+    'early-settling.gpx',
+    'es1',
+  );
+  const esIssues = detectIssues(earlySettling);
+  assert.equal(esIssues.length, 1);
+  assert.equal(esIssues[0].type, 'elevation');
+  assert.equal(esIssues[0].spikeCount, 1);
+  assert.equal(esIssues[0].pointCount, 2);
+  const esPipe = computePipeline({
+    loadedFiles: [{ raw: earlySettling, issues: esIssues }],
+    selectedRepairIds: new Set([esIssues[0].id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'GPX',
+  });
+  assert.equal(esPipe.keptPoints[0].ele, 55);
+  assert.ok(esPipe.keptPoints[1].ele > 55 && esPipe.keptPoints[1].ele < 56);
+  assert.ok(esPipe.keptPoints[2].ele > 55 && esPipe.keptPoints[2].ele < 56);
+  assert.equal(esPipe.keptPoints[3].ele, 56);
+  const esRt = parseGpx(
+    encodeActivityFile(esPipe.exportActivity, 'GPX', {
+      enabledStreams: new Set(esPipe.activeStreams),
+    }).content,
+    'es-fixed.gpx',
+    'es-rt',
+  );
+  assert.equal(detectIssues(esRt).length, 0);
 });

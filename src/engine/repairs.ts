@@ -892,25 +892,47 @@ export function detectElevationSpikes(
           // If anchor..cand-1 is itself a steady straight line (anchor->anchor+1
           // matches the internal slope of anchor+1..cand-1), then anchor+1 is not
           // a spike departure; cand is the outlier instead (e.g., a trailing spike
-          // after a steady descent).
+          // after a steady descent). Symmetrically, if cand lies on internalSlope
+          // extrapolated from anchor+1 (and internalSlope agrees with postSlope
+          // when available), then anchor+1..cand is the true baseline and anchor
+          // is a leading cold-start outlier.
+          const postSlope = localSlopeAfter(candIdx, n - 1);
           if (span >= 3) {
             const dt01 = stepDt(prevPt, seg[anchorIdx + 1].pt);
             const internalSlope = localSlopeAfter(anchorIdx + 1, candIdx - 1);
-            if (
-              dt01 !== null &&
-              internalSlope !== null &&
-              Math.abs(
-                seg[anchorIdx + 1].pt.ele - prevPt.ele - internalSlope * dt01,
-              ) <= MIN_ELE_SPIKE_M
-            ) {
-              return false;
+            if (internalSlope !== null) {
+              if (
+                dt01 !== null &&
+                Math.abs(
+                  seg[anchorIdx + 1].pt.ele - prevPt.ele - internalSlope * dt01,
+                ) <= MIN_ELE_SPIKE_M
+              ) {
+                return false;
+              }
+              const dtInternal = stepDt(seg[anchorIdx + 1].pt, candPt);
+              const internalMatchesPost =
+                postSlope === null ||
+                Math.abs(internalSlope - postSlope) <=
+                  Math.max(
+                    MIN_DETRENDED_IMPULSE_MPS,
+                    Math.abs(postSlope) * 0.5,
+                  );
+              if (
+                dtInternal !== null &&
+                internalMatchesPost &&
+                Math.abs(
+                  candPt.ele -
+                    (seg[anchorIdx + 1].pt.ele + internalSlope * dtInternal),
+                ) <= MIN_ELE_SPIKE_M
+              ) {
+                return false;
+              }
             }
           }
           // No preSlope yet (anchor at start of segment): verify cand actually
           // matches the subsequent baseline (either local postSlope or 2-step
           // slope across an immediately following alternating spike) so a later
           // spike itself is never mistaken for a clean recovery anchor.
-          const postSlope = localSlopeAfter(candIdx, n - 1);
           if (postSlope !== null) {
             const matchesPost =
               Math.abs(bridgeSlope - postSlope) <=
@@ -1073,9 +1095,7 @@ export function detectElevationSpikes(
           const afterCand = seg[candIdx + 1].pt;
           const dtCand = stepDt(prevPt, cand);
           const dtAfter = stepDt(prevPt, afterCand);
-          const refSlope =
-            preSlope ??
-            (dtCand !== null ? (cand.ele - prevPt.ele) / dtCand : 0);
+          const refSlope = preSlope ?? localSlopeAfter(candIdx + 1, n - 1) ?? 0;
           const candErr =
             dtCand !== null
               ? Math.abs(cand.ele - (prevPt.ele + refSlope * dtCand))
@@ -1119,6 +1139,16 @@ export function detectElevationSpikes(
     }
 
     // Pass 3: Trailing end-of-track altitude glitch burst (settling detection)
+    const stepMatchesSlope = (
+      a: EleTrackPoint,
+      b: EleTrackPoint,
+      slope: number,
+    ): boolean => {
+      const dt = stepDt(a, b);
+      if (dt === null) return false;
+      return Math.abs(b.ele - a.ele - slope * dt) <= MIN_ELE_SPIKE_M;
+    };
+
     const minTrailingAnchor = Math.max(
       leadingStableIdx + 1,
       Math.ceil(n / 2) - 1,
@@ -1128,6 +1158,30 @@ export function detectElevationSpikes(
       if (segRepaired.has(j) || segRepaired.has(j - 1)) continue;
       const preSlope = localSlopeBefore(j - 1, leadingStableIdx);
       if (!isEdgeJumpStep(seg[j - 1].pt, seg[j].pt, preSlope)) continue;
+
+      // If j .. n - 1 continues smoothly at a steady post-transition slope
+      // matching seg[j - 1] -> seg[j] (e.g., flat traverse into a sustained
+      // fast ski descent or lift), treat it as legitimate terrain rather than
+      // a trailing glitch.
+      if (n - 1 - j >= 2) {
+        const postSlope = localSlopeAfter(j, n - 1);
+        if (
+          postSlope !== null &&
+          stepMatchesSlope(seg[j - 1].pt, seg[j].pt, postSlope)
+        ) {
+          let steadyPost = true;
+          for (let m = j; m < n - 1; m++) {
+            if (!stepMatchesSlope(seg[m].pt, seg[m + 1].pt, postSlope)) {
+              steadyPost = false;
+              break;
+            }
+          }
+          if (steadyPost) {
+            break;
+          }
+          continue;
+        }
+      }
 
       let s = j - 1;
       while (s > minTrailingAnchor && !segRepaired.has(s - 1)) {
