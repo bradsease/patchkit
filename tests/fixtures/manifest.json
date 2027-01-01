@@ -249,8 +249,15 @@
       "copyright": "Copyright (c) 2015 Tormod Erevik Lea",
       "licenseFile": "LICENSES/tormoder-fit-MIT.txt",
       "expect": {
-        "status": "error",
-        "errorIncludes": "checksum mismatch"
+        "status": "valid",
+        "points": 28,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 2,
+        "sport": "Running",
+        "streams": ["elevation", "laps"],
+        "issues": ["salvage"],
+        "salvageReasons": ["bad-file-crc"]
       }
     },
     {
@@ -269,8 +276,15 @@
       "copyright": "Copyright (c) 2015 Tormod Erevik Lea",
       "licenseFile": "LICENSES/tormoder-fit-MIT.txt",
       "expect": {
-        "status": "error",
-        "errorIncludes": "not appear to be a valid FIT file"
+        "status": "valid",
+        "points": 14,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Running",
+        "streams": ["elevation", "laps"],
+        "issues": ["salvage"],
+        "salvageReasons": ["corrupt-chained-header"]
       }
     },
     {
@@ -289,8 +303,15 @@
       "copyright": "Copyright (c) 2011-2025 David Cooper; Copyright (c) 2017-2025 Carey Metcalfe",
       "licenseFile": "LICENSES/dtcooper-python-fitparse-MIT.txt",
       "expect": {
-        "status": "error",
-        "errorIncludes": "ends early"
+        "status": "valid",
+        "points": 14,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Running",
+        "streams": ["elevation", "laps"],
+        "issues": ["salvage"],
+        "salvageReasons": ["unexpected-eof"]
       }
     },
     {
@@ -309,8 +330,15 @@
       "copyright": "Copyright (c) 2015 Tormod Erevik Lea",
       "licenseFile": "LICENSES/tormoder-fit-MIT.txt",
       "expect": {
-        "status": "error",
-        "errorIncludes": "checksum mismatch"
+        "status": "valid",
+        "points": 14,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Running",
+        "streams": ["elevation", "laps"],
+        "issues": ["salvage"],
+        "salvageReasons": ["bad-file-crc"]
       }
     },
     {
@@ -329,8 +357,15 @@
       "copyright": "Copyright (c) 2015 Tormod Erevik Lea",
       "licenseFile": "LICENSES/tormoder-fit-MIT.txt",
       "expect": {
-        "status": "error",
-        "errorIncludes": "ends early"
+        "status": "valid",
+        "points": 14,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Running",
+        "streams": ["elevation", "laps"],
+        "issues": ["salvage"],
+        "salvageReasons": ["unexpected-eof"]
       }
     },
     {
@@ -721,8 +756,15 @@
       "copyright": "Copyright (c) 2011-2025 David Cooper; Copyright (c) 2017-2025 Carey Metcalfe",
       "licenseFile": "LICENSES/dtcooper-python-fitparse-MIT.txt",
       "expect": {
-        "status": "error",
-        "errorIncludes": "ends early"
+        "status": "valid",
+        "points": 472,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Running",
+        "streams": ["elevation", "laps"],
+        "issues": ["salvage", "repeat"],
+        "salvageReasons": ["unexpected-eof", "corrupt-record"]
       }
     },
     {

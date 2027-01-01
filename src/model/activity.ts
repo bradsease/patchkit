@@ -51,6 +51,20 @@ export interface Lap {
   rawFloats?: RawFloatMap;
 }
 
+export type SalvageReason =
+  | 'bad-header-crc'
+  | 'bad-file-crc'
+  | 'unexpected-eof'
+  | 'corrupt-chained-header'
+  | 'corrupt-record';
+
+export interface SalvageInfo {
+  reasons: SalvageReason[];
+  recoveredPoints: number;
+  bytesRead: number;
+  totalBytes: number;
+}
+
 export interface FloatFinding {
   scope: string;
   mesgNum?: number;
@@ -97,6 +111,7 @@ export interface ParsedActivity {
   availableStreams: StreamKey[];
   floatFindings: FloatFinding[];
   sourceMeta: SourceMeta;
+  salvage?: SalvageInfo;
   hasUnrepairedFloats?: boolean;
 }
 
@@ -186,6 +201,16 @@ export function isStreamKey(value: string): value is StreamKey {
 
 export function isActivityFormat(value: string): value is ActivityFormat {
   return value === 'FIT' || value === 'TCX' || value === 'GPX';
+}
+
+export function isSalvageReason(value: string): value is SalvageReason {
+  return (
+    value === 'bad-header-crc' ||
+    value === 'bad-file-crc' ||
+    value === 'unexpected-eof' ||
+    value === 'corrupt-chained-header' ||
+    value === 'corrupt-record'
+  );
 }
 
 /**

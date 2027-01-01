@@ -317,6 +317,19 @@ mod tests {
                         path_val
                     );
                 }
+                if block.contains("\"salvageReasons\"") {
+                    assert!(
+                        meta_str.contains("\"salvage\":"),
+                        "{}: expected salvage metadata in JSON",
+                        path_val
+                    );
+                } else {
+                    assert!(
+                        !meta_str.contains("\"salvage\":"),
+                        "{}: non-corrupt fixture must not trigger salvage mode",
+                        path_val
+                    );
+                }
                 valid_count += 1;
             } else {
                 let err = res.expect_err(&format!("expected {} to return error", path_val));
@@ -343,13 +356,13 @@ mod tests {
             checked
         );
         assert!(
-            valid_count >= 50,
-            "expected >=50 valid fixtures, got {}",
+            valid_count >= 55,
+            "expected >=55 valid fixtures, got {}",
             valid_count
         );
         assert!(
-            error_count >= 8,
-            "expected >=8 error fixtures, got {}",
+            error_count >= 5,
+            "expected >=5 error fixtures, got {}",
             error_count
         );
     }

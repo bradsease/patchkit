@@ -258,6 +258,26 @@ test('parses all valid fixtures accurately and rejects all corrupt/non-activity 
       `${f.path}: availableStreams`,
     );
 
+    if (f.expect.salvageReasons) {
+      assert.ok(act.salvage, `${f.path}: expected salvage metadata`);
+      assert.deepEqual(
+        act.salvage.reasons,
+        f.expect.salvageReasons,
+        `${f.path}: salvage reasons`,
+      );
+      assert.equal(
+        act.salvage.recoveredPoints,
+        f.expect.points,
+        `${f.path}: salvage recoveredPoints`,
+      );
+    } else {
+      assert.equal(
+        act.salvage,
+        undefined,
+        `${f.path}: non-corrupt fixture must not trigger salvage`,
+      );
+    }
+
     const issues = detectIssues(act);
     assert.deepEqual(
       issues.map((i) => i.type),
@@ -299,6 +319,11 @@ test('round-trips every valid fixture through the repair pipeline to FIT, TCX, a
       reparsedFit.points.length,
       expectedPts,
       `${f.path}: FIT round-trip point count`,
+    );
+    assert.equal(
+      reparsedFit.salvage,
+      undefined,
+      `${f.path}: re-exported FIT must parse strictly without salvage`,
     );
 
     // TCX round-trip
@@ -735,4 +760,120 @@ test('cross-format paired 5K activity agrees across GPX and TCX, and real files 
   const reparsed = parseFit(fitOut.content, 'merged.fit', 'merged-rt');
   assert.ok(!reparsed.availableStreams.includes('heart'));
   assert.ok(reparsed.points.length > 0);
+});
+
+test('salvages damaged and truncated FIT fixtures, exports spec-compliant files, and still rejects non-activity FIT files', () => {
+  const salvageFixtures = [
+    {
+      rel: 'fit/corrupt-file-crc.fit',
+      expectedPoints: 14,
+      reasons: ['bad-file-crc'],
+      descMatch: /Recovered 14 points from a file that had a bad checksum/,
+    },
+    {
+      rel: 'fit/corrupt-unexpected-eof.fit',
+      expectedPoints: 14,
+      reasons: ['unexpected-eof'],
+      descMatch: /Recovered 14 points before this file ended early/,
+    },
+    {
+      rel: 'fit/corrupt-chained-crc.fit',
+      expectedPoints: 28,
+      reasons: ['bad-file-crc'],
+      descMatch: /Recovered 28 points from a file that had a bad checksum/,
+    },
+    {
+      rel: 'fit/corrupt-chained-header.fit',
+      expectedPoints: 14,
+      reasons: ['corrupt-chained-header'],
+      descMatch:
+        /Recovered 14 points before this file had a damaged chained section/,
+    },
+    {
+      rel: 'fit/corrupt-chained-nodata.fit',
+      expectedPoints: 14,
+      reasons: ['unexpected-eof'],
+      descMatch: /Recovered 14 points before this file ended early/,
+    },
+    {
+      rel: 'fit/strava-android-truncated.fit',
+      expectedPoints: 472,
+      reasons: ['unexpected-eof', 'corrupt-record'],
+      descMatch:
+        /Recovered 472 points before this file ended early and hit damaged data/,
+    },
+  ];
+
+  for (const fx of salvageFixtures) {
+    const buf = fs.readFileSync(path.join(fixturesDir, fx.rel));
+    const act = parseActivityFile(buf, path.basename(fx.rel), fx.rel);
+    assert.equal(act.points.length, fx.expectedPoints, fx.rel);
+    assert.ok(act.salvage, `${fx.rel}: missing salvage metadata`);
+    assert.deepEqual(act.salvage.reasons, fx.reasons, fx.rel);
+    assert.equal(act.salvage.recoveredPoints, fx.expectedPoints, fx.rel);
+
+    const issues = detectIssues(act);
+    const salvageIssue = issues.find((i) => i.type === 'salvage');
+    assert.ok(salvageIssue, `${fx.rel}: missing salvage repair issue`);
+    assert.equal(salvageIssue.title, 'Rebuild damaged FIT file');
+    assert.equal(salvageIssue.required, true);
+    assert.match(salvageIssue.describe(false), fx.descMatch);
+
+    // Salvage fix is always selected even when selectedRepairIds is empty
+    const pipe = computePipeline({
+      loadedFiles: [{ raw: act, issues }],
+      selectedRepairIds: new Set(),
+      disabledStreams: new Set(),
+      trimStart: 0,
+      trimEnd: Infinity,
+      exportFormat: 'FIT',
+    });
+    assert.ok(pipe.selectedFixCount >= 1);
+    assert.ok(!pipe.files[0].remainingIssues.some((i) => i.type === 'salvage'));
+
+    // Re-export to FIT, TCX, and GPX and verify clean strict re-parse
+    const fitOut = encodeActivityFile(pipe.exportActivity, 'FIT', {
+      enabledStreams: new Set(pipe.activeStreams),
+    });
+    assertValidFitBinary(fitOut.content, `${fx.rel} -> rebuilt FIT`);
+    const rtFit = parseFit(fitOut.content, 'rebuilt.fit', 'rt-fit');
+    assert.equal(rtFit.salvage, undefined, `${fx.rel}: no salvage on re-parse`);
+    assert.equal(rtFit.points.length, fx.expectedPoints);
+    assert.equal(
+      detectIssues(rtFit).filter((i) => i.type === 'salvage').length,
+      0,
+    );
+
+    const tcxOut = encodeActivityFile(pipe.exportActivity, 'TCX', {
+      enabledStreams: new Set(pipe.activeStreams),
+    });
+    assertValidTcxXml(tcxOut.content, `${fx.rel} -> rebuilt TCX`);
+    assert.equal(
+      parseTcx(tcxOut.content, 'rebuilt.tcx', 'rt-tcx').points.length,
+      fx.expectedPoints,
+    );
+
+    const gpxOut = encodeActivityFile(pipe.exportActivity, 'GPX', {
+      enabledStreams: new Set(pipe.activeStreams),
+    });
+    assertValidGpxXml(gpxOut.content, `${fx.rel} -> rebuilt GPX`);
+    assert.equal(
+      parseGpx(gpxOut.content, 'rebuilt.gpx', 'rt-gpx').points.length,
+      fx.expectedPoints,
+    );
+  }
+
+  // Non-activity FIT file must continue failing cleanly with a readable error
+  const sramBuf = fs.readFileSync(
+    path.join(fixturesDir, 'fit/non-activity-sram-settings.fit'),
+  );
+  assert.throws(
+    () =>
+      parseActivityFile(
+        sramBuf,
+        'non-activity-sram-settings.fit',
+        'non-activity',
+      ),
+    /not an activity recording/i,
+  );
 });

@@ -682,6 +682,10 @@ progress {
   cursor: pointer;
 }
 
+.repair.locked {
+  cursor: default;
+}
+
 /* Trim & Join distance scale */
 .plot {
   margin: 14px 0 12px;
