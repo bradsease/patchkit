@@ -10,15 +10,56 @@ import {
   formatDuration,
   formatElevation,
   formatFileSize,
-} from '../model/activity.js';
-import { encodeActivityFile, parseActivityFile, warmupWasm } from '../formats/index.js';
-import { detectIssues } from '../engine/repairs.js';
-import { computePipeline } from '../engine/pipeline.js';
-import { brandMark, icon, mountainsIllustration } from './icons.js';
+  isActivityFormat,
+  isStreamKey,
+  type ActivityFormat,
+  type StreamKey,
+} from '../model/activity.ts';
+import {
+  encodeActivityFile,
+  parseActivityFile,
+  warmupWasm,
+} from '../formats/index.ts';
+import { detectIssues } from '../engine/repairs.ts';
+import {
+  computePipeline,
+  type LoadedFileEntry,
+  type PipelineResult,
+} from '../engine/pipeline.ts';
+import { brandMark, icon, mountainsIllustration } from './icons.ts';
 
-const STEPS = ['Files', 'Repair', 'Trim & Join', 'Export'];
+const STEPS: readonly string[] = ['Files', 'Repair', 'Trim & Join', 'Export'];
+const EXPORT_FORMATS: readonly ActivityFormat[] = ['FIT', 'TCX', 'GPX'];
 
-function escapeHtml(str) {
+type TrimSide = 'start' | 'end';
+
+interface LoadingState {
+  filename: string;
+  percent: number;
+  controller: AbortController;
+}
+
+interface AppState {
+  dark: boolean;
+  imperial: boolean;
+  step: number;
+  visitedSteps: Set<number>;
+  loadedFiles: LoadedFileEntry[];
+  selectedRepairIds: Set<string>;
+  disabledStreams: Set<StreamKey>;
+  trimStart: number;
+  trimEnd: number;
+  exportFormat: ActivityFormat;
+  errors: string[];
+  loading: LoadingState | null;
+  pipeline: PipelineResult;
+}
+
+function isTrimSide(value: string | undefined): value is TrimSide {
+  return value === 'start' || value === 'end';
+}
+
+function escapeHtml(str: string | number | null | undefined): string {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -26,61 +67,107 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
-function plural(n, singular, pluralWord = `${singular}s`) {
+function plural(
+  n: number,
+  singular: string,
+  pluralWord = `${singular}s`,
+): string {
   return `${n} ${n === 1 ? singular : pluralWord}`;
 }
 
-function formatListEn(keys) {
-  const words = keys.map((k) => STREAM_LABELS[k]?.toLowerCase() || k);
+function formatListEn(keys: readonly StreamKey[]): string {
+  const words = keys.map((k) => STREAM_LABELS[k].toLowerCase());
   if (words.length === 0) return '';
   if (words.length === 1) return words[0];
   if (words.length === 2) return `${words[0]} and ${words[1]}`;
   return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
 }
 
-function yieldToBrowser() {
+function yieldToBrowser(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-function readFileWithProgress(file, onProgress, signal) {
+function readFileWithProgress(
+  file: File,
+  onProgress: (percent: number) => void,
+  signal?: AbortSignal,
+): Promise<ArrayBuffer> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    const onAbort = () => {
+    const onAbort = (): void => {
       try {
         reader.abort();
-      } catch (_) {}
+      } catch {
+        // Ignore abort errors on inactive readers
+      }
       reject(new DOMException('Cancelled', 'AbortError'));
     };
-    if (signal) {
-      if (signal.aborted) return onAbort();
+    if (signal !== undefined) {
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
       signal.addEventListener('abort', onAbort, { once: true });
     }
-    reader.onprogress = (e) => {
+    reader.onprogress = (e: ProgressEvent<FileReader>): void => {
       if (e.lengthComputable && e.total > 0) {
         onProgress(Math.min(75, Math.round((e.loaded / e.total) * 75)));
       }
     };
-    reader.onload = () => {
-      if (signal) signal.removeEventListener('abort', onAbort);
+    reader.onload = (): void => {
+      if (signal !== undefined) signal.removeEventListener('abort', onAbort);
       onProgress(80);
-      resolve(reader.result);
+      if (reader.result instanceof ArrayBuffer) {
+        resolve(reader.result);
+      } else {
+        reject(
+          new Error(
+            `Couldn't read ${file.name}. Check file permissions and try again.`,
+          ),
+        );
+      }
     };
-    reader.onerror = () => {
-      if (signal) signal.removeEventListener('abort', onAbort);
-      reject(new Error(`Couldn't read ${file.name}. Check file permissions and try again.`));
+    reader.onerror = (): void => {
+      if (signal !== undefined) signal.removeEventListener('abort', onAbort);
+      reject(
+        new Error(
+          `Couldn't read ${file.name}. Check file permissions and try again.`,
+        ),
+      );
     };
     reader.readAsArrayBuffer(file);
   });
 }
 
-export function initApp() {
-  const screen = document.getElementById('screen');
+function isAbortError(err: unknown): boolean {
+  if (err instanceof DOMException && err.name === 'AbortError') return true;
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'name' in err &&
+    err.name === 'AbortError'
+  );
+}
+
+export function initApp(): void {
+  const screenEl = document.getElementById('screen');
+  const appEl = document.getElementById('app');
+  const fileInputEl = document.getElementById('fileInput');
+  if (
+    !(screenEl instanceof HTMLElement) ||
+    !(appEl instanceof HTMLElement) ||
+    !(fileInputEl instanceof HTMLInputElement)
+  ) {
+    return;
+  }
+  const screen = screenEl;
+  const app = appEl;
+  const fileInput = fileInputEl;
   const toastEl = document.getElementById('toast');
   const liveEl = document.getElementById('live');
-  const fileInput = document.getElementById('fileInput');
 
   let nextFileUid = 1;
-  let toastTimer = null;
+  let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Read saved theme preference (purely localStorage, zero network)
   let savedDark = false;
@@ -88,34 +175,58 @@ export function initApp() {
     const stored = window.localStorage?.getItem('patchkit-theme');
     if (stored === 'dark') savedDark = true;
     else if (stored === 'light') savedDark = false;
-    else if (window.matchMedia?.('(prefers-color-scheme: dark)').matches) savedDark = true;
-  } catch (_) {}
+    else if (window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
+      savedDark = true;
+    }
+  } catch {
+    // Ignore storage access errors in restricted contexts
+  }
 
-  const state = {
+  const initialLoadedFiles: LoadedFileEntry[] = [];
+  const initialSelectedRepairIds = new Set<string>();
+  const initialDisabledStreams = new Set<StreamKey>();
+  const initialFormat: ActivityFormat = 'FIT';
+
+  const state: AppState = {
     dark: savedDark,
     imperial: false,
     step: 0,
     visitedSteps: new Set([0]),
-    loadedFiles: [], // [{ raw, issues }]
-    selectedRepairIds: new Set(),
-    disabledStreams: new Set(),
+    loadedFiles: initialLoadedFiles,
+    selectedRepairIds: initialSelectedRepairIds,
+    disabledStreams: initialDisabledStreams,
     trimStart: 0,
     trimEnd: 0,
-    exportFormat: 'FIT',
-    errors: [], // persistent plain-English errors until dismissed or resolved
-    loading: null, // { filename, percent, controller }
-    pipeline: null,
+    exportFormat: initialFormat,
+    errors: [],
+    loading: null,
+    pipeline: computePipeline({
+      loadedFiles: initialLoadedFiles,
+      selectedRepairIds: initialSelectedRepairIds,
+      disabledStreams: initialDisabledStreams,
+      trimStart: 0,
+      trimEnd: Infinity,
+      exportFormat: initialFormat,
+    }),
   };
 
-  function applyTheme() {
-    document.documentElement.setAttribute('data-theme', state.dark ? 'dark' : 'light');
+  function applyTheme(): void {
+    document.documentElement.setAttribute(
+      'data-theme',
+      state.dark ? 'dark' : 'light',
+    );
     try {
-      window.localStorage?.setItem('patchkit-theme', state.dark ? 'dark' : 'light');
-    } catch (_) {}
+      window.localStorage?.setItem(
+        'patchkit-theme',
+        state.dark ? 'dark' : 'light',
+      );
+    } catch {
+      // Ignore storage access errors in restricted contexts
+    }
   }
 
-  function recompute(preserveTrim = true) {
-    const prevTotal = state.pipeline ? state.pipeline.totalDistance : 0;
+  function recompute(preserveTrim = true): void {
+    const prevTotal = state.pipeline.totalDistance;
     const prevTail = prevTotal > 0 ? Math.max(0, prevTotal - state.trimEnd) : 0;
 
     state.pipeline = computePipeline({
@@ -130,12 +241,21 @@ export function initApp() {
     if (!preserveTrim) {
       state.trimStart = 0;
       state.trimEnd = state.pipeline.totalDistance;
-    } else if (prevTotal > 0 && Math.abs(state.pipeline.totalDistance - prevTotal) > 0.01) {
+    } else if (
+      prevTotal > 0 &&
+      Math.abs(state.pipeline.totalDistance - prevTotal) > 0.01
+    ) {
       // Preserve tail distance when a GPS repair changes total distance
       const nextTotal = state.pipeline.totalDistance;
       const minKeep = state.pipeline.minRetainedMeters;
-      state.trimEnd = Math.max(minKeep, Math.min(nextTotal, nextTotal - prevTail));
-      state.trimStart = Math.max(0, Math.min(state.trimStart, state.trimEnd - minKeep));
+      state.trimEnd = Math.max(
+        minKeep,
+        Math.min(nextTotal, nextTotal - prevTail),
+      );
+      state.trimStart = Math.max(
+        0,
+        Math.min(state.trimStart, state.trimEnd - minKeep),
+      );
       state.pipeline = computePipeline({
         loadedFiles: state.loadedFiles,
         selectedRepairIds: state.selectedRepairIds,
@@ -150,8 +270,8 @@ export function initApp() {
     }
   }
 
-  function announce(msg) {
-    if (liveEl) {
+  function announce(msg: string): void {
+    if (liveEl !== null) {
       liveEl.textContent = '';
       requestAnimationFrame(() => {
         liveEl.textContent = msg;
@@ -159,25 +279,25 @@ export function initApp() {
     }
   }
 
-  function toast(msg) {
-    if (!toastEl) return;
+  function toast(msg: string): void {
+    if (toastEl === null) return;
     toastEl.textContent = msg;
     announce(msg);
-    clearTimeout(toastTimer);
+    if (toastTimer !== null) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       toastEl.textContent = '';
     }, 2800);
   }
 
-  function unitLabel() {
+  function unitLabel(): string {
     return state.imperial ? 'mi' : 'km';
   }
 
-  function unitMeters() {
+  function unitMeters(): number {
     return state.imperial ? METERS_PER_MILE : 1000;
   }
 
-  function renderMast() {
+  function renderMast(): string {
     return `<header class="mast flex between">
       ${brandMark()}
       <div class="tools">
@@ -193,20 +313,22 @@ export function initApp() {
     </header>`;
   }
 
-  function renderStepper() {
-    const hasFiles = state.loadedFiles.length > 0 && !state.loading;
-    return `<nav class="steps" aria-label="Activity editor">${STEPS.map((name, idx) => {
-      const isCurrent = idx === state.step;
-      const isDone = hasFiles && !isCurrent && state.visitedSteps.has(idx);
-      const disabled = idx > 0 && !hasFiles;
-      return `<button type="button" data-step="${idx}" class="step ${isDone ? 'done' : ''}" ${isCurrent ? 'aria-current="step"' : ''} ${disabled ? 'disabled' : ''}>
+  function renderStepper(): string {
+    const hasFiles = state.loadedFiles.length > 0 && state.loading === null;
+    return `<nav class="steps" aria-label="Activity editor">${STEPS.map(
+      (name, idx) => {
+        const isCurrent = idx === state.step;
+        const isDone = hasFiles && !isCurrent && state.visitedSteps.has(idx);
+        const disabled = idx > 0 && !hasFiles;
+        return `<button type="button" data-step="${idx}" class="step ${isDone ? 'done' : ''}" ${isCurrent ? 'aria-current="step"' : ''} ${disabled ? 'disabled' : ''}>
         <i>${isDone ? icon('check', 15) : idx + 1}</i>
         <span>${name}</span>
       </button>`;
-    }).join('<span class="wire" aria-hidden="true"></span>')}</nav>`;
+      },
+    ).join('<span class="wire" aria-hidden="true"></span>')}</nav>`;
   }
 
-  function renderHero() {
+  function renderHero(): string {
     const p = state.pipeline;
     const count = state.loadedFiles.length;
     const titles = [
@@ -216,7 +338,7 @@ export function initApp() {
       'Export activity',
     ];
 
-    let desc = '';
+    let desc: string;
     if (state.step === 0) {
       desc =
         count > 0
@@ -241,16 +363,16 @@ export function initApp() {
     </header>`;
   }
 
-  function renderAlert(msg, dismissIdx = null) {
+  function renderAlert(msg: string, dismissIdx: number | null = null): string {
     return `<div class="alert warn" role="alert">
       ${icon('alert', 17)}
       <span class="alert-body">${escapeHtml(msg)}</span>
-      ${dismissIdx != null ? `<button type="button" class="dismiss" data-dismiss-error="${dismissIdx}" aria-label="Dismiss error">${icon('close', 14)}</button>` : ''}
+      ${dismissIdx !== null ? `<button type="button" class="dismiss" data-dismiss-error="${dismissIdx}" aria-label="Dismiss error">${icon('close', 14)}</button>` : ''}
     </div>`;
   }
 
-  function renderFilesStep() {
-    if (state.loading) {
+  function renderFilesStep(): string {
+    if (state.loading !== null) {
       const pct = state.loading.percent;
       return `<div class="drop" aria-busy="true">
         <h2>Reading ${escapeHtml(state.loading.filename)}…</h2>
@@ -262,30 +384,38 @@ export function initApp() {
 
     const p = state.pipeline;
     const hasFiles = p.files.length > 0;
-    const errorHtml = state.errors.map((msg, i) => renderAlert(msg, i)).join('');
-    const conflictHtml = p.conflicts.map((c) => renderAlert(c.conflictMessage)).join('');
+    const errorHtml = state.errors
+      .map((msg, i) => renderAlert(msg, i))
+      .join('');
+    const conflictHtml = p.conflicts
+      .map((c) =>
+        c.conflictMessage !== null ? renderAlert(c.conflictMessage) : '',
+      )
+      .join('');
 
     const rowsHtml = p.files
       .map((entry, idx) => {
         const rep = entry.repaired;
         const leftCount = entry.remainingIssues.length;
         const pair = idx > 0 ? p.pairs[idx - 1] : null;
-        const isConflict = pair && (pair.type === 'overlap' || pair.type === 'out-of-order');
+        const isConflict =
+          pair !== null &&
+          (pair.type === 'overlap' || pair.type === 'out-of-order');
 
-        const notes = [];
+        const notes: string[] = [];
         if (!rep.hasGps) notes.push('No GPS data · Indoor activity');
         if (!rep.hasTimestamps) {
           notes.push(
             rep.totalDistance > 0
               ? 'No timestamps · Distance trimming is available.'
-              : 'No timestamps'
+              : 'No timestamps',
           );
         }
 
         const durationText = formatDuration(rep.durationMs);
         const distText = formatDistance(rep.totalDistance, state.imperial);
 
-        return `${pair ? `<div class="pause ${isConflict ? 'conflict' : ''}">${escapeHtml(pair.label)}</div>` : ''}
+        return `${pair !== null ? `<div class="pause ${isConflict ? 'conflict' : ''}">${escapeHtml(pair.label)}</div>` : ''}
         <div class="row">
           <span class="type" aria-hidden="true">${escapeHtml(rep.format)}</span>
           <div class="grow">
@@ -305,7 +435,9 @@ export function initApp() {
 
     let joinBanner = '';
     if (p.files.length > 1) {
-      const pauseLabels = p.pairs.filter((pr) => pr.type === 'pause').map((pr) => pr.label);
+      const pauseLabels = p.pairs
+        .filter((pr) => pr.type === 'pause')
+        .map((pr) => pr.label);
       const pauseNote =
         pauseLabels.length === 1
           ? ` The ${pauseLabels[0]} stays in the activity.`
@@ -324,7 +456,7 @@ export function initApp() {
     return `${errorHtml}${conflictHtml}${rowsHtml}${joinBanner}${dropHtml}`;
   }
 
-  function renderRepairStep() {
+  function renderRepairStep(): string {
     const p = state.pipeline;
     if (p.allIssues.length === 0) {
       return `<div class="clean-wrap">
@@ -372,9 +504,9 @@ export function initApp() {
       <div class="join">${icon('check', 17)}<span>${plural(p.selectedFixCount, 'fix', 'fixes')} selected · ${formatDistance(p.totalDistance, state.imperial)} after repairs</span></div>`;
   }
 
-  function renderProfileSvg(p) {
+  function renderProfileSvg(p: PipelineResult): string {
     const prof = p.elevationProfile;
-    if (!prof || !prof.samples || prof.samples.length < 2) {
+    if (prof === null || prof.samples.length < 2) {
       return '<rect x="0" y="48" width="600" height="9" rx="4" fill="currentColor"/>';
     }
     const range = Math.max(1, prof.maxEle - prof.minEle);
@@ -382,43 +514,47 @@ export function initApp() {
       const x = s.x * 600;
       // Map elevation to y in [14..86] so peaks and valleys have clean padding
       const y = 86 - ((s.ele - prof.minEle) / range) * 70;
-      return [x, y];
+      return `${x.toFixed(1)} ${y.toFixed(1)}`;
     });
-    const line = 'M' + coords.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L');
+    const line = `M${coords.join('L')}`;
     return `<defs><linearGradient x1="0" x2="0" y1="0" y2="1" id="pk-shade"><stop stop-color="currentColor" stop-opacity=".41"/><stop offset="1" stop-color="currentColor" stop-opacity=".08"/></linearGradient></defs>
       <path d="${line} V100H0Z" fill="url(#pk-shade)"/>
       <path d="${line}" stroke="currentColor" fill="none" stroke-width="1.9" vector-effect="non-scaling-stroke"/>`;
   }
 
-  function renderTrimStep() {
+  function renderTrimStep(): string {
     const p = state.pipeline;
     const total = p.totalDistance;
     const u = unitLabel();
-    const pct = (m) => (total > 0 ? `${((m / total) * 100).toFixed(4)}%` : '0%');
+    const pct = (m: number): string =>
+      total > 0 ? `${((m / total) * 100).toFixed(4)}%` : '0%';
     const keptText = formatDistance(p.keptDistance, state.imperial);
 
-    let trimSectionHtml = '';
+    let trimSectionHtml: string;
     if (!p.canTrimByDistance) {
       trimSectionHtml = `<section>
         <div class="big accent">${escapeHtml(keptText)} <small>kept</small></div>
         <p class="explain" style="margin-top:8px">No distance data was recorded, so distance trimming is unavailable for this activity.</p>
       </section>`;
     } else {
-      const eleKey = p.elevationProfile
-        ? `<div class="key flex">${icon('elevation', 15)} Elevation · ${escapeHtml(formatElevation(p.elevationProfile.minEle, state.imperial))}–${escapeHtml(formatElevation(p.elevationProfile.maxEle, state.imperial))}</div>`
-        : '';
+      const eleKey =
+        p.elevationProfile !== null
+          ? `<div class="key flex">${icon('elevation', 15)} Elevation · ${escapeHtml(formatElevation(p.elevationProfile.minEle, state.imperial))}–${escapeHtml(formatElevation(p.elevationProfile.maxEle, state.imperial))}</div>`
+          : '';
 
       const markersHtml = p.pairs
         .filter((pr) => pr.boundaryDistance > 0 && pr.boundaryDistance < total)
         .map(
           (pr) =>
-            `<div class="marker" style="left:${pct(pr.boundaryDistance)}"><span>${icon('pause', 12)}${escapeHtml(pr.label)}</span></div>`
+            `<div class="marker" style="left:${pct(pr.boundaryDistance)}"><span>${icon('pause', 12)}${escapeHtml(pr.label)}</span></div>`,
         )
         .join('');
 
       const axisHtml = Array.from({ length: 5 }, (_, i) => {
         if (i === 0) return `<span>0 ${u}</span>`;
-        if (i === 4) return `<span>${escapeHtml(formatDistance(total, state.imperial))}</span>`;
+        if (i === 4) {
+          return `<span>${escapeHtml(formatDistance(total, state.imperial))}</span>`;
+        }
         return `<span>${escapeHtml(distanceNumber((total * i) / 4, state.imperial, 1))}</span>`;
       }).join('');
 
@@ -436,7 +572,7 @@ export function initApp() {
         <div class="plot">
           ${eleKey}
           <div class="graph" id="trimGraph">
-            <svg class="trace" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="${p.elevationProfile ? 'Elevation profile by distance' : 'Recorded distance'}">
+            <svg class="trace" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="${p.elevationProfile !== null ? 'Elevation profile by distance' : 'Recorded distance'}">
               ${renderProfileSvg(p)}
             </svg>
             <div class="cut start" id="cutStart" style="width:${pct(p.trimStart)}"></div>
@@ -473,7 +609,7 @@ export function initApp() {
       </section>`;
     }
 
-    let streamsSectionHtml = '';
+    let streamsSectionHtml: string;
     if (p.availableStreams.length > 0) {
       streamsSectionHtml = `<section>
         <div class="flex between wrap">
@@ -503,7 +639,7 @@ export function initApp() {
     return trimSectionHtml + streamsSectionHtml;
   }
 
-  function buildTrimPauseCopy(p) {
+  function buildTrimPauseCopy(p: PipelineResult): string {
     if (p.boundariesInTrim.length === 0) {
       return 'Only one recording falls inside this trimmed range.';
     }
@@ -517,13 +653,16 @@ export function initApp() {
     return 'Files join into one continuous activity on export.';
   }
 
-  function renderExportStep() {
+  function renderExportStep(): string {
     const p = state.pipeline;
-    const firstFormat = p.files[0]?.raw.format || 'FIT';
+    const firstFormat = p.files[0]?.raw.format ?? 'FIT';
     const lost = p.lostStreams;
 
     const preserved = p.activeStreams.filter((k) => !lost.includes(k));
-    const keptText = formatDistance(p.exportDistance ?? p.keptDistance, state.imperial);
+    const keptText = formatDistance(
+      p.exportDistance ?? p.keptDistance,
+      state.imperial,
+    );
     const sizeText = formatFileSize(p.estimatedBytes);
 
     const pausesInTrim = p.boundariesInTrim.filter((b) => b.type === 'pause');
@@ -534,21 +673,21 @@ export function initApp() {
           ? ` · ${pausesInTrim.length} pauses kept`
           : '';
 
-    const formatsHtml = ['FIT', 'TCX', 'GPX']
-      .map(
-        (fmt) => `<label class="format">
+    const formatsHtml = EXPORT_FORMATS.map(
+      (fmt) => `<label class="format">
         <input type="radio" name="exportFormat" value="${fmt}" ${state.exportFormat === fmt ? 'checked' : ''} />
         <span>
           <b>.${fmt}</b>${fmt === firstFormat ? ' <span class="small muted" style="display:inline">· Matches first file</span>' : ''}
           <span class="small">${FORMAT_INFO[fmt]}</span>
         </span>
-      </label>`
-      )
-      .join('');
+      </label>`,
+    ).join('');
 
-    const lossWarnings = [];
+    const lossWarnings: string[] = [];
     if (lost.length > 0) {
-      lossWarnings.push(`This ${state.exportFormat} export will leave out ${formatListEn(lost)}.`);
+      lossWarnings.push(
+        `This ${state.exportFormat} export will leave out ${formatListEn(lost)}.`,
+      );
     }
     for (const notice of p.formatNotices) {
       lossWarnings.push(notice);
@@ -567,8 +706,8 @@ export function initApp() {
       ${lossWarnings.length > 0 ? lossWarnings.map((w) => renderAlert(w)).join('') : ''}`;
   }
 
-  function renderFooter() {
-    if (state.loadedFiles.length === 0 || state.loading) return '';
+  function renderFooter(): string {
+    if (state.loadedFiles.length === 0 || state.loading !== null) return '';
     const p = state.pipeline;
     const left =
       state.step > 0
@@ -583,22 +722,40 @@ export function initApp() {
     return `<footer class="foot">${left}${right}</footer>`;
   }
 
-  function render(focusSelector = null) {
+  function render(focusSelector: string | null = null): void {
     applyTheme();
     const activeEl = document.activeElement;
     let restoreRef = focusSelector;
-    if (!restoreRef && activeEl && screen.contains(activeEl)) {
+    if (
+      restoreRef === null &&
+      activeEl instanceof HTMLElement &&
+      screen.contains(activeEl)
+    ) {
       if (activeEl.id) restoreRef = `#${activeEl.id}`;
-      else if (activeEl.dataset?.unit) restoreRef = `[data-unit="${activeEl.dataset.unit}"]`;
-      else if (activeEl.dataset?.stream) restoreRef = `[data-stream="${activeEl.dataset.stream}"]`;
-      else if (activeEl.dataset?.fix) {
-        const esc = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(activeEl.dataset.fix) : activeEl.dataset.fix.replace(/"/g, '\\"');
+      else if (activeEl.dataset.unit) {
+        restoreRef = `[data-unit="${activeEl.dataset.unit}"]`;
+      } else if (activeEl.dataset.stream) {
+        restoreRef = `[data-stream="${activeEl.dataset.stream}"]`;
+      } else if (activeEl.dataset.fix) {
+        const esc =
+          typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+            ? CSS.escape(activeEl.dataset.fix)
+            : activeEl.dataset.fix.replace(/"/g, '\\"');
         restoreRef = `[data-fix="${esc}"]`;
+      } else if (
+        activeEl instanceof HTMLInputElement &&
+        activeEl.name === 'exportFormat'
+      ) {
+        restoreRef = `input[name="exportFormat"][value="${state.exportFormat}"]`;
       }
-      else if (activeEl.name === 'exportFormat') restoreRef = `input[name="exportFormat"][value="${state.exportFormat}"]`;
     }
 
-    const stepViews = [renderFilesStep, renderRepairStep, renderTrimStep, renderExportStep];
+    const stepViews = [
+      renderFilesStep,
+      renderRepairStep,
+      renderTrimStep,
+      renderExportStep,
+    ];
     screen.innerHTML = `
       ${renderMast()}
       ${renderStepper()}
@@ -612,113 +769,144 @@ export function initApp() {
 
     bindTrimGraph();
 
-    if (restoreRef) {
+    if (restoreRef !== null) {
       const target = screen.querySelector(restoreRef);
-      if (target) target.focus({ preventScroll: true });
+      if (target instanceof HTMLElement) target.focus({ preventScroll: true });
     }
   }
 
-  function updateTrimLive(which, meters) {
+  function updateTrimLive(which: TrimSide, meters: number): void {
     const p = state.pipeline;
-    if (!p || !p.canTrimByDistance) return;
+    if (!p.canTrimByDistance) return;
     const total = p.totalDistance;
     const minKeep = p.minRetainedMeters;
 
     if (which === 'start') {
       state.trimStart = Math.max(0, Math.min(meters, state.trimEnd - minKeep));
     } else {
-      state.trimEnd = Math.min(total, Math.max(meters, state.trimStart + minKeep));
+      state.trimEnd = Math.min(
+        total,
+        Math.max(meters, state.trimStart + minKeep),
+      );
     }
 
     recompute(true);
     const updated = state.pipeline;
-    const pct = (m) => `${((m / total) * 100).toFixed(4)}%`;
+    const pct = (m: number): string => `${((m / total) * 100).toFixed(4)}%`;
 
     const hStart = document.getElementById('handleStart');
     const hEnd = document.getElementById('handleEnd');
     const cStart = document.getElementById('cutStart');
     const cEnd = document.getElementById('cutEnd');
-    if (hStart) hStart.style.left = pct(updated.trimStart);
-    if (hEnd) hEnd.style.left = pct(updated.trimEnd);
-    if (cStart) cStart.style.width = pct(updated.trimStart);
-    if (cEnd) cEnd.style.width = pct(total - updated.trimEnd);
+    if (hStart instanceof HTMLElement) {
+      hStart.style.left = pct(updated.trimStart);
+    }
+    if (hEnd instanceof HTMLElement) hEnd.style.left = pct(updated.trimEnd);
+    if (cStart instanceof HTMLElement) {
+      cStart.style.width = pct(updated.trimStart);
+    }
+    if (cEnd instanceof HTMLElement) {
+      cEnd.style.width = pct(total - updated.trimEnd);
+    }
 
     const rStart = document.getElementById('rangeStart');
     const rEnd = document.getElementById('rangeEnd');
-    if (rStart) {
+    if (rStart instanceof HTMLInputElement) {
       rStart.value = updated.trimStart.toFixed(2);
-      rStart.setAttribute('aria-valuetext', formatDistance(updated.trimStart, state.imperial));
+      rStart.setAttribute(
+        'aria-valuetext',
+        formatDistance(updated.trimStart, state.imperial),
+      );
     }
-    if (rEnd) {
+    if (rEnd instanceof HTMLInputElement) {
       rEnd.value = updated.trimEnd.toFixed(2);
-      rEnd.setAttribute('aria-valuetext', formatDistance(updated.trimEnd, state.imperial));
+      rEnd.setAttribute(
+        'aria-valuetext',
+        formatDistance(updated.trimEnd, state.imperial),
+      );
     }
 
     const iStart = document.getElementById('inputStart');
     const iEnd = document.getElementById('inputEnd');
-    if (iStart && document.activeElement !== iStart) {
+    if (
+      iStart instanceof HTMLInputElement &&
+      document.activeElement !== iStart
+    ) {
       iStart.value = distanceNumber(updated.trimStart, state.imperial);
     }
-    if (iEnd && document.activeElement !== iEnd) {
+    if (iEnd instanceof HTMLInputElement && document.activeElement !== iEnd) {
       iEnd.value = distanceNumber(updated.trimEnd, state.imperial);
     }
 
     const keptEl = screen.querySelector('[data-kept]');
-    if (keptEl) keptEl.textContent = formatDistance(updated.keptDistance, state.imperial);
+    if (keptEl !== null) {
+      keptEl.textContent = formatDistance(updated.keptDistance, state.imperial);
+    }
 
     const pauseCopyEl = document.getElementById('trimPauseCopy');
-    if (pauseCopyEl) pauseCopyEl.textContent = buildTrimPauseCopy(updated);
+    if (pauseCopyEl !== null) {
+      pauseCopyEl.textContent = buildTrimPauseCopy(updated);
+    }
   }
 
-  function bindTrimGraph() {
+  function bindTrimGraph(): void {
     const graph = document.getElementById('trimGraph');
-    if (!graph || !state.pipeline?.canTrimByDistance) return;
+    if (!(graph instanceof HTMLElement) || !state.pipeline.canTrimByDistance) {
+      return;
+    }
 
-    let dragging = null;
+    let dragging: TrimSide | null = null;
     const total = state.pipeline.totalDistance;
-    const posToMeters = (e) => {
+    const posToMeters = (e: PointerEvent): number => {
       const rect = graph.getBoundingClientRect();
-      const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+      const frac = Math.max(
+        0,
+        Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)),
+      );
       return frac * total;
     };
 
-    graph.onpointerdown = (e) => {
+    graph.onpointerdown = (e: PointerEvent): void => {
       e.preventDefault();
       const m = posToMeters(e);
       const distStart = Math.abs(m - state.trimStart);
       const distEnd = Math.abs(m - state.trimEnd);
       dragging = distStart <= distEnd ? 'start' : 'end';
-      const activeRange = document.getElementById(dragging === 'start' ? 'rangeStart' : 'rangeEnd');
-      if (activeRange) activeRange.focus({ preventScroll: true });
+      const activeRange = document.getElementById(
+        dragging === 'start' ? 'rangeStart' : 'rangeEnd',
+      );
+      if (activeRange instanceof HTMLElement) {
+        activeRange.focus({ preventScroll: true });
+      }
       graph.setPointerCapture(e.pointerId);
       updateTrimLive(dragging, m);
     };
 
-    graph.onpointermove = (e) => {
-      if (dragging && graph.hasPointerCapture(e.pointerId)) {
+    graph.onpointermove = (e: PointerEvent): void => {
+      if (dragging !== null && graph.hasPointerCapture(e.pointerId)) {
         updateTrimLive(dragging, posToMeters(e));
       }
     };
 
-    graph.onpointerup = (e) => {
-      if (dragging && graph.hasPointerCapture(e.pointerId)) {
+    graph.onpointerup = (e: PointerEvent): void => {
+      if (dragging !== null && graph.hasPointerCapture(e.pointerId)) {
         graph.releasePointerCapture(e.pointerId);
       }
       dragging = null;
     };
 
-    graph.onpointercancel = () => {
+    graph.onpointercancel = (): void => {
       dragging = null;
     };
   }
 
-  async function handleIncomingFiles(fileList) {
-    const incoming = Array.from(fileList || []);
+  async function handleIncomingFiles(fileList: FileList | null): Promise<void> {
+    const incoming = fileList !== null ? Array.from(fileList) : [];
     if (incoming.length === 0) return;
 
     const controller = new AbortController();
-    const added = [];
-    const newErrors = [];
+    const added: LoadedFileEntry[] = [];
+    const newErrors: string[] = [];
 
     // Show progress UI immediately for large files (> 250 KB) or multiple files
     const totalBytes = incoming.reduce((acc, f) => acc + (f.size || 0), 0);
@@ -739,19 +927,21 @@ export function initApp() {
           const buf = await readFileWithProgress(
             file,
             (pct) => {
-              if (state.loading) {
+              if (state.loading !== null) {
                 state.loading.percent = pct;
                 const prog = screen.querySelector('progress');
                 const pText = screen.querySelector('.drop p');
-                if (prog) prog.value = pct;
-                if (pText) pText.textContent = `${pct}% · Checking activity data on this device`;
+                if (prog instanceof HTMLProgressElement) prog.value = pct;
+                if (pText !== null) {
+                  pText.textContent = `${pct}% · Checking activity data on this device`;
+                }
               }
             },
-            controller.signal
+            controller.signal,
           );
 
           if (controller.signal.aborted) break;
-          if (showProgress) {
+          if (showProgress && state.loading !== null) {
             state.loading.percent = 88;
             await yieldToBrowser();
           }
@@ -761,13 +951,17 @@ export function initApp() {
           const issues = detectIssues(parsed);
           added.push({ raw: parsed, issues });
 
-          if (showProgress) {
+          if (showProgress && state.loading !== null) {
             state.loading.percent = 100;
             await yieldToBrowser();
           }
-        } catch (err) {
-          if (err && err.name === 'AbortError') break;
-          newErrors.push(err?.message || `Couldn't open ${file.name}.`);
+        } catch (err: unknown) {
+          if (isAbortError(err)) break;
+          const msg =
+            err instanceof Error && err.message
+              ? err.message
+              : `Couldn't open ${file.name}.`;
+          newErrors.push(msg);
         }
       }
     } finally {
@@ -796,17 +990,19 @@ export function initApp() {
     if (added.length > 0 && newErrors.length === 0) {
       toast(`Added ${plural(added.length, 'file')}`);
     } else if (added.length > 0 && newErrors.length > 0) {
-      toast(`Added ${plural(added.length, 'file')}; ${plural(newErrors.length, 'file')} rejected`);
+      toast(
+        `Added ${plural(added.length, 'file')}; ${plural(newErrors.length, 'file')} rejected`,
+      );
     } else if (newErrors.length > 0) {
       announce(newErrors[0]);
     }
   }
 
-  function performDownload() {
+  function performDownload(): void {
     const p = state.pipeline;
-    if (!p || !p.exportActivity) return;
+    if (p.exportActivity === null) return;
 
-    const enabledSet = new Set(p.activeStreams);
+    const enabledSet = new Set<StreamKey>(p.activeStreams);
     const encoded = encodeActivityFile(p.exportActivity, state.exportFormat, {
       enabledStreams: enabledSet,
       keepUnrepairedFloats: p.hasUnrepairedFloats,
@@ -827,7 +1023,7 @@ export function initApp() {
     toast(`Downloaded ${p.outputFilename}`);
   }
 
-  function goToStep(nextStep) {
+  function goToStep(nextStep: number): void {
     if (nextStep < 0 || nextStep >= STEPS.length) return;
     if (nextStep > 0 && state.loadedFiles.length === 0) return;
     state.visitedSteps.add(state.step);
@@ -835,85 +1031,91 @@ export function initApp() {
     state.visitedSteps.add(nextStep);
     render('#stepHeading');
     const heading = document.getElementById('stepHeading');
-    if (heading && heading.getBoundingClientRect().top < 0) {
+    if (heading !== null && heading.getBoundingClientRect().top < 0) {
       heading.scrollIntoView({ block: 'start' });
     }
   }
 
   // File input change
-  fileInput.addEventListener('change', (e) => {
-    const files = e.target.files;
-    if (files && files.length > 0) {
-      handleIncomingFiles(files);
+  fileInput.addEventListener('change', (e: Event) => {
+    const target = e.target;
+    if (
+      target instanceof HTMLInputElement &&
+      target.files !== null &&
+      target.files.length > 0
+    ) {
+      void handleIncomingFiles(target.files);
     }
     fileInput.value = '';
   });
 
   // Drag & drop anywhere over #app when on Files step (or allow drop anytime to add files)
-  const appEl = document.getElementById('app');
   let dragDepth = 0;
 
-  appEl.addEventListener('dragenter', (e) => {
+  app.addEventListener('dragenter', (e: DragEvent) => {
     e.preventDefault();
     dragDepth++;
     document.getElementById('dropZone')?.classList.add('drag');
   });
 
-  appEl.addEventListener('dragover', (e) => {
+  app.addEventListener('dragover', (e: DragEvent) => {
     e.preventDefault();
-    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    if (e.dataTransfer !== null) e.dataTransfer.dropEffect = 'copy';
     document.getElementById('dropZone')?.classList.add('drag');
   });
 
-  appEl.addEventListener('dragleave', () => {
+  app.addEventListener('dragleave', () => {
     dragDepth = Math.max(0, dragDepth - 1);
     if (dragDepth === 0) {
       document.getElementById('dropZone')?.classList.remove('drag');
     }
   });
 
-  appEl.addEventListener('drop', (e) => {
+  app.addEventListener('drop', (e: DragEvent) => {
     e.preventDefault();
     dragDepth = 0;
     document.getElementById('dropZone')?.classList.remove('drag');
-    if (state.loading) return;
-    const dropped = e.dataTransfer?.files;
-    if (dropped && dropped.length > 0) {
+    if (state.loading !== null) return;
+    const dropped = e.dataTransfer?.files ?? null;
+    if (dropped !== null && dropped.length > 0) {
       state.step = 0;
-      handleIncomingFiles(dropped);
+      void handleIncomingFiles(dropped);
     }
   });
 
   // Live range slider input
-  screen.addEventListener('input', (e) => {
+  screen.addEventListener('input', (e: Event) => {
     const t = e.target;
-    if (t.dataset?.range) {
+    if (t instanceof HTMLInputElement && isTrimSide(t.dataset.range)) {
       updateTrimLive(t.dataset.range, Number(t.value));
     }
   });
 
   // Numeric Start/End inputs & format radio changes
-  screen.addEventListener('change', (e) => {
+  screen.addEventListener('change', (e: Event) => {
     const t = e.target;
-    if (t.dataset?.dist) {
+    if (!(t instanceof HTMLInputElement)) return;
+
+    if (isTrimSide(t.dataset.dist)) {
+      const side = t.dataset.dist;
       const parsed = Number(t.value);
       if (t.value === '' || !Number.isFinite(parsed)) {
         t.value = distanceNumber(
-          t.dataset.dist === 'start' ? state.trimStart : state.trimEnd,
-          state.imperial
+          side === 'start' ? state.trimStart : state.trimEnd,
+          state.imperial,
         );
         return;
       }
       const meters = parsed * unitMeters();
-      updateTrimLive(t.dataset.dist, meters);
+      updateTrimLive(side, meters);
       t.value = distanceNumber(
-        t.dataset.dist === 'start' ? state.trimStart : state.trimEnd,
-        state.imperial
+        side === 'start' ? state.trimStart : state.trimEnd,
+        state.imperial,
       );
       return;
     }
 
-    if (t.name === 'exportFormat') {
+    if (t.name === 'exportFormat' && isActivityFormat(t.value)) {
       state.exportFormat = t.value;
       recompute(true);
       render();
@@ -922,25 +1124,33 @@ export function initApp() {
   });
 
   // Click delegation
-  screen.addEventListener('click', (e) => {
-    const btn = e.target.closest('button');
-    if (!btn) {
-      const drop = e.target.closest('#dropZone');
-      if (drop && !state.loading) {
+  screen.addEventListener('click', (e: MouseEvent) => {
+    const rawTarget = e.target;
+    if (!(rawTarget instanceof Element)) return;
+
+    const btn = rawTarget.closest('button');
+    if (btn === null) {
+      const drop = rawTarget.closest('#dropZone');
+      if (drop !== null && state.loading === null) {
         fileInput.click();
         return;
       }
     }
-    const repairRow = !btn ? e.target.closest('[data-repair-row]') : null;
-    const target = btn || repairRow?.querySelector('button[data-fix]');
-    if (!target || target.disabled) return;
+    const repairRow =
+      btn === null ? rawTarget.closest('[data-repair-row]') : null;
+    const candidate =
+      btn ?? repairRow?.querySelector('button[data-fix]') ?? null;
+    if (!(candidate instanceof HTMLButtonElement) || candidate.disabled) return;
+    const target = candidate;
 
     const d = target.dataset;
 
-    if (d.unit) {
+    if (d.unit !== undefined) {
       state.imperial = d.unit === 'imperial';
       render();
-      announce(`Units switched to ${state.imperial ? 'miles and feet' : 'kilometers and meters'}`);
+      announce(
+        `Units switched to ${state.imperial ? 'miles and feet' : 'kilometers and meters'}`,
+      );
       return;
     }
 
@@ -951,7 +1161,7 @@ export function initApp() {
       return;
     }
 
-    if (d.step != null) {
+    if (d.step !== undefined) {
       goToStep(Number(d.step));
       return;
     }
@@ -969,16 +1179,16 @@ export function initApp() {
       return;
     }
 
-    if (d.dismissError != null) {
+    if (d.dismissError !== undefined) {
       state.errors.splice(Number(d.dismissError), 1);
       render();
       return;
     }
 
-    if (d.remove != null) {
+    if (d.remove !== undefined) {
       const idx = Number(d.remove);
       const removed = state.loadedFiles.splice(idx, 1)[0];
-      if (removed) {
+      if (removed !== undefined) {
         for (const iss of removed.issues) {
           state.selectedRepairIds.delete(iss.id);
         }
@@ -1006,7 +1216,7 @@ export function initApp() {
       return;
     }
 
-    if (d.fix) {
+    if (d.fix !== undefined) {
       if (state.selectedRepairIds.has(d.fix)) {
         state.selectedRepairIds.delete(d.fix);
       } else {
@@ -1036,7 +1246,7 @@ export function initApp() {
       return;
     }
 
-    if (d.stream) {
+    if (d.stream !== undefined && isStreamKey(d.stream)) {
       if (state.disabledStreams.has(d.stream)) {
         state.disabledStreams.delete(d.stream);
       } else {

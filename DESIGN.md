@@ -18,16 +18,16 @@ Show one step at a time. Keep the four step names visible so someone who only wa
 - Use Georgia with a serif fallback for the name and main heading. Use the system sans serif for controls and explanations. Use tabular digits so changing distances stay aligned.
 - At phone widths, stack each step number above its label, reduce panel padding from 24 to 16 px, and move the data controls from three columns to two. Let long filenames wrap. Preserve the unit selector, theme control and local processing message.
 
-| Role | Light | Dark |
-| --- | --- | --- |
-| Page | `#F6F4EC` | `#11221E` |
-| Panel | `#FFFEF9` | `#1A2E28` |
-| Text | `#192F29` | `#F7F7ED` |
-| Secondary text | `#54665F` | `#B2C6BC` |
-| Primary action | `#12634E` | `#92E1B8` |
+| Role                   | Light     | Dark      |
+| ---------------------- | --------- | --------- |
+| Page                   | `#F6F4EC` | `#11221E` |
+| Panel                  | `#FFFEF9` | `#1A2E28` |
+| Text                   | `#192F29` | `#F7F7ED` |
+| Secondary text         | `#54665F` | `#B2C6BC` |
+| Primary action         | `#12634E` | `#92E1B8` |
 | Text on primary action | `#FFFFFF` | `#0D3024` |
-| Warning text | `#925017` | `#FFCB88` |
-| Warning background | `#FFF0D9` | `#473322` |
+| Warning text           | `#925017` | `#FFCB88` |
+| Warning background     | `#FFF0D9` | `#473322` |
 
 ## The four steps
 
@@ -41,11 +41,11 @@ After import, summarize the count and combined distance. Each row shows format, 
 
 Group findings by file. For each finding, give the proposed action, its effect and an individual switch. Offer **Apply all fixes**. Proposed default for review is to leave fixes off until selected. If nothing needs attention, say so and offer a direct path to Export.
 
-| Finding | Example wording |
-| --- | --- |
+| Finding                         | Example wording                                                  |
+| ------------------------------- | ---------------------------------------------------------------- |
 | Decimal in a whole-number field | “A lap count was saved with a decimal. Some apps can’t read it.” |
-| GPS jump | “A sudden jump adds 0.6 km to this ride and inflates the speed.” |
-| Duplicate trackpoints | “Six points were recorded twice. They can distort your pace.” |
+| GPS jump                        | “A sudden jump adds 0.6 km to this ride and inflates the speed.” |
+| Duplicate trackpoints           | “Six points were recorded twice. They can distort your pace.”    |
 
 Update file health, selected fix count, distances, trim bounds and export summary from the same choices. Count each selected repair once, even when it removes several repeated points. Keep recorded pauses intact.
 
