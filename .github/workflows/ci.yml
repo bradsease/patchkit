@@ -45,4 +45,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo fmt --manifest-path wasm-parsers/Cargo.toml --check
+      - run: cargo clippy --manifest-path wasm-parsers/Cargo.toml --all-targets -- -D warnings
+      - run: cargo clippy --manifest-path wasm-parsers/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
       - run: cargo test --manifest-path wasm-parsers/Cargo.toml
