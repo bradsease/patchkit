@@ -1,0 +1,93 @@
+name: Deploy
+
+on:
+  push:
+    branches:
+      - main
+      - beta
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to ${{ github.ref_name == 'main' && 'Production' || 'Beta' }}
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ${{ github.ref_name == 'main' && 'Production' || 'Beta' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install dependencies and build
+        run: |
+          npm ci
+          npm run build:js
+
+      - name: Verify built assets match source
+        run: git diff --exit-code app.js styles.css
+
+      - name: Run Node tests
+        run: npm test
+
+      - name: Run Rust parser tests
+        run: cargo test --manifest-path wasm-parsers/Cargo.toml
+
+      - name: Deploy site assets via rsync
+        env:
+          SSH_HOST: ${{ vars.SSH_HOST }}
+          SSH_USER: ${{ vars.SSH_USER }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+
+          for name in SSH_HOST SSH_USER DEPLOY_PATH SSH_KNOWN_HOSTS SSH_PRIVATE_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing required environment setting: ${name}"
+              exit 1
+            fi
+          done
+
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          chmod 700 "$tmp"
+
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$tmp/id_deploy"
+          chmod 600 "$tmp/id_deploy"
+
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$tmp/known_hosts"
+          chmod 644 "$tmp/known_hosts"
+
+          stage="$tmp/site"
+          mkdir -p "$stage"
+          chmod 755 "$stage"
+          for file in index.html app.js styles.css; do
+            if [ ! -f "$file" ]; then
+              echo "::error::Missing build asset: ${file}"
+              exit 1
+            fi
+            cp "$file" "$stage/$file"
+          done
+
+          ssh_cmd="ssh -i $tmp/id_deploy -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$tmp/known_hosts -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=2"
+
+          dest="${DEPLOY_PATH%/}/"
+          echo "Deploying ${stage}/ -> ${SSH_USER}@${SSH_HOST}:${dest}"
+          rsync -rlcz --delete --delay-updates --no-links \
+            --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
+            -e "$ssh_cmd" \
+            "${stage}/" \
+            "${SSH_USER}@${SSH_HOST}:${dest}"

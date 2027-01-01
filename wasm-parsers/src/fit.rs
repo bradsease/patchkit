@@ -21,8 +21,8 @@ const MESG_ACTIVITY: u16 = 34;
 const MESG_FIELD_DESCRIPTION: u16 = 206;
 
 const NIBBLE_CRC: [u16; 16] = [
-    0x0000, 0xcc01, 0xd801, 0x1400, 0xf001, 0x3c00, 0x2800, 0xe401,
-    0xa001, 0x6c00, 0x7800, 0xb401, 0x5000, 0x9c01, 0x8801, 0x4400,
+    0x0000, 0xcc01, 0xd801, 0x1400, 0xf001, 0x3c00, 0x2800, 0xe401, 0xa001, 0x6c00, 0x7800, 0xb401,
+    0x5000, 0x9c01, 0x8801, 0x4400,
 ];
 
 const fn build_byte_crc_table() -> [u16; 256] {
@@ -80,90 +80,214 @@ fn read_single_numeric(bytes: &[u8], pos: usize, base_num: u8, le: bool) -> Opti
     match base_num {
         0 | 2 | 13 => {
             let v = bytes[pos];
-            if v == 0xff { None } else { Some(v as f64) }
+            if v == 0xff {
+                None
+            } else {
+                Some(v as f64)
+            }
         }
         10 => {
             let v = bytes[pos];
-            if v == 0x00 { None } else { Some(v as f64) }
+            if v == 0x00 {
+                None
+            } else {
+                Some(v as f64)
+            }
         }
         1 => {
             let v = bytes[pos] as i8;
-            if v == 0x7f { None } else { Some(v as f64) }
+            if v == 0x7f {
+                None
+            } else {
+                Some(v as f64)
+            }
         }
         3 => {
             let raw = [bytes[pos], bytes[pos + 1]];
-            let v = if le { i16::from_le_bytes(raw) } else { i16::from_be_bytes(raw) };
-            if v == 0x7fff { None } else { Some(v as f64) }
+            let v = if le {
+                i16::from_le_bytes(raw)
+            } else {
+                i16::from_be_bytes(raw)
+            };
+            if v == 0x7fff {
+                None
+            } else {
+                Some(v as f64)
+            }
         }
         4 => {
             let raw = [bytes[pos], bytes[pos + 1]];
-            let v = if le { u16::from_le_bytes(raw) } else { u16::from_be_bytes(raw) };
-            if v == 0xffff { None } else { Some(v as f64) }
+            let v = if le {
+                u16::from_le_bytes(raw)
+            } else {
+                u16::from_be_bytes(raw)
+            };
+            if v == 0xffff {
+                None
+            } else {
+                Some(v as f64)
+            }
         }
         11 => {
             let raw = [bytes[pos], bytes[pos + 1]];
-            let v = if le { u16::from_le_bytes(raw) } else { u16::from_be_bytes(raw) };
-            if v == 0x0000 { None } else { Some(v as f64) }
+            let v = if le {
+                u16::from_le_bytes(raw)
+            } else {
+                u16::from_be_bytes(raw)
+            };
+            if v == 0x0000 {
+                None
+            } else {
+                Some(v as f64)
+            }
         }
         5 => {
             let raw = [bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]];
-            let v = if le { i32::from_le_bytes(raw) } else { i32::from_be_bytes(raw) };
-            if v == 0x7fff_ffff { None } else { Some(v as f64) }
+            let v = if le {
+                i32::from_le_bytes(raw)
+            } else {
+                i32::from_be_bytes(raw)
+            };
+            if v == 0x7fff_ffff {
+                None
+            } else {
+                Some(v as f64)
+            }
         }
         6 => {
             let raw = [bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]];
-            let v = if le { u32::from_le_bytes(raw) } else { u32::from_be_bytes(raw) };
-            if v == 0xffff_ffff { None } else { Some(v as f64) }
+            let v = if le {
+                u32::from_le_bytes(raw)
+            } else {
+                u32::from_be_bytes(raw)
+            };
+            if v == 0xffff_ffff {
+                None
+            } else {
+                Some(v as f64)
+            }
         }
         12 => {
             let raw = [bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]];
-            let v = if le { u32::from_le_bytes(raw) } else { u32::from_be_bytes(raw) };
-            if v == 0x0000_0000 { None } else { Some(v as f64) }
+            let v = if le {
+                u32::from_le_bytes(raw)
+            } else {
+                u32::from_be_bytes(raw)
+            };
+            if v == 0x0000_0000 {
+                None
+            } else {
+                Some(v as f64)
+            }
         }
         8 => {
             let raw = [bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]];
-            let bits = if le { u32::from_le_bytes(raw) } else { u32::from_be_bytes(raw) };
+            let bits = if le {
+                u32::from_le_bytes(raw)
+            } else {
+                u32::from_be_bytes(raw)
+            };
             if bits == 0xffff_ffff {
                 return None;
             }
             let v = f32::from_bits(bits) as f64;
-            if v.is_finite() { Some(v) } else { None }
+            if v.is_finite() {
+                Some(v)
+            } else {
+                None
+            }
         }
         9 => {
             let raw = [
-                bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3],
-                bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7],
+                bytes[pos],
+                bytes[pos + 1],
+                bytes[pos + 2],
+                bytes[pos + 3],
+                bytes[pos + 4],
+                bytes[pos + 5],
+                bytes[pos + 6],
+                bytes[pos + 7],
             ];
-            let bits = if le { u64::from_le_bytes(raw) } else { u64::from_be_bytes(raw) };
+            let bits = if le {
+                u64::from_le_bytes(raw)
+            } else {
+                u64::from_be_bytes(raw)
+            };
             if bits == 0xffff_ffff_ffff_ffff {
                 return None;
             }
             let v = f64::from_bits(bits);
-            if v.is_finite() { Some(v) } else { None }
+            if v.is_finite() {
+                Some(v)
+            } else {
+                None
+            }
         }
         14 => {
             let raw = [
-                bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3],
-                bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7],
+                bytes[pos],
+                bytes[pos + 1],
+                bytes[pos + 2],
+                bytes[pos + 3],
+                bytes[pos + 4],
+                bytes[pos + 5],
+                bytes[pos + 6],
+                bytes[pos + 7],
             ];
-            let v = if le { i64::from_le_bytes(raw) } else { i64::from_be_bytes(raw) };
-            if v == 0x7fff_ffff_ffff_ffff { None } else { Some(v as f64) }
+            let v = if le {
+                i64::from_le_bytes(raw)
+            } else {
+                i64::from_be_bytes(raw)
+            };
+            if v == 0x7fff_ffff_ffff_ffff {
+                None
+            } else {
+                Some(v as f64)
+            }
         }
         15 => {
             let raw = [
-                bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3],
-                bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7],
+                bytes[pos],
+                bytes[pos + 1],
+                bytes[pos + 2],
+                bytes[pos + 3],
+                bytes[pos + 4],
+                bytes[pos + 5],
+                bytes[pos + 6],
+                bytes[pos + 7],
             ];
-            let v = if le { u64::from_le_bytes(raw) } else { u64::from_be_bytes(raw) };
-            if v == 0xffff_ffff_ffff_ffff { None } else { Some(v as f64) }
+            let v = if le {
+                u64::from_le_bytes(raw)
+            } else {
+                u64::from_be_bytes(raw)
+            };
+            if v == 0xffff_ffff_ffff_ffff {
+                None
+            } else {
+                Some(v as f64)
+            }
         }
         16 => {
             let raw = [
-                bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3],
-                bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7],
+                bytes[pos],
+                bytes[pos + 1],
+                bytes[pos + 2],
+                bytes[pos + 3],
+                bytes[pos + 4],
+                bytes[pos + 5],
+                bytes[pos + 6],
+                bytes[pos + 7],
             ];
-            let v = if le { u64::from_le_bytes(raw) } else { u64::from_be_bytes(raw) };
-            if v == 0 { None } else { Some(v as f64) }
+            let v = if le {
+                u64::from_le_bytes(raw)
+            } else {
+                u64::from_be_bytes(raw)
+            };
+            if v == 0 {
+                None
+            } else {
+                Some(v as f64)
+            }
         }
         _ => None,
     }
@@ -171,7 +295,13 @@ fn read_single_numeric(bytes: &[u8], pos: usize, base_num: u8, le: bool) -> Opti
 
 /// Read a scalar numeric value from a FIT field (returns `None` for strings, arrays, or invalid values).
 #[inline]
-fn read_scalar_num(bytes: &[u8], offset: usize, size: usize, base_type: u8, le: bool) -> Option<f64> {
+fn read_scalar_num(
+    bytes: &[u8],
+    offset: usize,
+    size: usize,
+    base_type: u8,
+    le: bool,
+) -> Option<f64> {
     let base_num = base_type & 0x1f;
     if base_num == 7 || size == 0 {
         return None;
@@ -247,7 +377,7 @@ fn map_lap_trigger(v: Option<u32>) -> &'static str {
     match v {
         Some(1) => "Time",
         Some(2) => "Distance",
-        Some(3 | 4 | 5 | 6) => "Location",
+        Some(3..=6) => "Location",
         _ => "Manual",
     }
 }
@@ -341,25 +471,29 @@ pub fn parse_fit(
     let mut float_finding_idx: HashMap<(u16, u8), usize> = HashMap::new();
     let mut point_raw_floats: Vec<(usize, BTreeMap<&'static str, RawFloatVal>)> = Vec::new();
 
-    let mut record_float_finding =
-        |scope: &'static str, mesg_num: u16, field_num: u8, field: &'static str, label: &'static str, val: f64| {
-            let key = (mesg_num, field_num);
-            if let Some(&idx) = float_finding_idx.get(&key) {
-                float_findings[idx].count += 1;
-            } else {
-                let idx = float_findings.len();
-                float_finding_idx.insert(key, idx);
-                float_findings.push(FloatFinding {
-                    scope,
-                    mesg_num: Some(mesg_num),
-                    field_num: Some(field_num),
-                    field,
-                    label,
-                    sample_value: format_sample_float(val),
-                    count: 1,
-                });
-            }
-        };
+    let mut record_float_finding = |scope: &'static str,
+                                    mesg_num: u16,
+                                    field_num: u8,
+                                    field: &'static str,
+                                    label: &'static str,
+                                    val: f64| {
+        let key = (mesg_num, field_num);
+        if let Some(&idx) = float_finding_idx.get(&key) {
+            float_findings[idx].count += 1;
+        } else {
+            let idx = float_findings.len();
+            float_finding_idx.insert(key, idx);
+            float_findings.push(FloatFinding {
+                scope,
+                mesg_num: Some(mesg_num),
+                field_num: Some(field_num),
+                field,
+                label,
+                sample_value: format_sample_float(val),
+                count: 1,
+            });
+        }
+    };
 
     let mut offset = 0usize;
     let mut seg_index = 0usize;
@@ -582,14 +716,31 @@ pub fn parse_fit(
                     let fnum = f.num;
                     let base_num = f.base_type & 0x1f;
                     // Only decode fields we use (or float-checked field 33)
-                    let interested = matches!(fnum, 253 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 13 | 33 | 73 | 78);
+                    let interested = matches!(
+                        fnum,
+                        253 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 13 | 33 | 73 | 78
+                    );
                     if !interested {
                         continue;
                     }
-                    if let Some(val) = read_scalar_num(bytes, msg_start + f.offset, f.size as usize, f.base_type, le) {
+                    if let Some(val) = read_scalar_num(
+                        bytes,
+                        msg_start + f.offset,
+                        f.size as usize,
+                        f.base_type,
+                        le,
+                    ) {
                         if (base_num == 8 || base_num == 9) && matches!(fnum, 3 | 4 | 7 | 33) {
-                            if let Some((fname, flabel)) = fit_integer_field_meta(MESG_RECORD, fnum) {
-                                record_float_finding("trackpoint", MESG_RECORD, fnum, fname, flabel, val);
+                            if let Some((fname, flabel)) = fit_integer_field_meta(MESG_RECORD, fnum)
+                            {
+                                record_float_finding(
+                                    "trackpoint",
+                                    MESG_RECORD,
+                                    fnum,
+                                    fname,
+                                    flabel,
+                                    val,
+                                );
                                 raw_floats
                                     .get_or_insert_with(BTreeMap::new)
                                     .insert(fname, RawFloatVal::Num(val));
@@ -617,12 +768,31 @@ pub fn parse_fit(
                     for df in &def.dev_fields {
                         if let Some(desc) = dev_field_descs.get(&(df.dev_data_index, df.num)) {
                             if desc.native_mesg_num == Some(MESG_RECORD) {
-                                if let (Some(bt), Some(nfn)) = (desc.base_type, desc.native_field_num) {
-                                    if let Some(val) = read_scalar_num(bytes, msg_start + df.offset, df.size as usize, bt, le) {
+                                if let (Some(bt), Some(nfn)) =
+                                    (desc.base_type, desc.native_field_num)
+                                {
+                                    if let Some(val) = read_scalar_num(
+                                        bytes,
+                                        msg_start + df.offset,
+                                        df.size as usize,
+                                        bt,
+                                        le,
+                                    ) {
                                         let base_num = bt & 0x1f;
-                                        if (base_num == 8 || base_num == 9) && matches!(nfn, 3 | 4 | 7 | 33) {
-                                            if let Some((fname, flabel)) = fit_integer_field_meta(MESG_RECORD, nfn) {
-                                                record_float_finding("trackpoint", MESG_RECORD, nfn, fname, flabel, val);
+                                        if (base_num == 8 || base_num == 9)
+                                            && matches!(nfn, 3 | 4 | 7 | 33)
+                                        {
+                                            if let Some((fname, flabel)) =
+                                                fit_integer_field_meta(MESG_RECORD, nfn)
+                                            {
+                                                record_float_finding(
+                                                    "trackpoint",
+                                                    MESG_RECORD,
+                                                    nfn,
+                                                    fname,
+                                                    flabel,
+                                                    val,
+                                                );
                                                 raw_floats
                                                     .get_or_insert_with(BTreeMap::new)
                                                     .insert(fname, RawFloatVal::Num(val));
@@ -630,8 +800,12 @@ pub fn parse_fit(
                                         }
                                         match nfn {
                                             253 if f_ts.is_none() => f_ts = Some(val as u32),
-                                            0 if f_lat.is_none() => f_lat = Some(val * SEMICIRCLE_TO_DEG),
-                                            1 if f_lon.is_none() => f_lon = Some(val * SEMICIRCLE_TO_DEG),
+                                            0 if f_lat.is_none() => {
+                                                f_lat = Some(val * SEMICIRCLE_TO_DEG)
+                                            }
+                                            1 if f_lon.is_none() => {
+                                                f_lon = Some(val * SEMICIRCLE_TO_DEG)
+                                            }
                                             2 if f_alt.is_none() => f_alt = Some(val / 5.0 - 500.0),
                                             3 if f_hr.is_none() => f_hr = Some(val),
                                             4 if f_cad.is_none() => f_cad = Some(val),
@@ -639,8 +813,12 @@ pub fn parse_fit(
                                             6 if f_spd.is_none() => f_spd = Some(val / 1000.0),
                                             7 if f_pwr.is_none() => f_pwr = Some(val),
                                             13 if f_temp.is_none() => f_temp = Some(val),
-                                            73 if f_enh_spd.is_none() => f_enh_spd = Some(val / 1000.0),
-                                            78 if f_enh_alt.is_none() => f_enh_alt = Some(val / 5.0 - 500.0),
+                                            73 if f_enh_spd.is_none() => {
+                                                f_enh_spd = Some(val / 1000.0)
+                                            }
+                                            78 if f_enh_alt.is_none() => {
+                                                f_enh_alt = Some(val / 5.0 - 500.0)
+                                            }
                                             _ => {}
                                         }
                                     }
@@ -706,7 +884,13 @@ pub fn parse_fit(
             if !is_known_msg {
                 for f in &def.fields {
                     if f.num == 253 {
-                        if let Some(val) = read_scalar_num(bytes, msg_start + f.offset, f.size as usize, f.base_type, le) {
+                        if let Some(val) = read_scalar_num(
+                            bytes,
+                            msg_start + f.offset,
+                            f.size as usize,
+                            f.base_type,
+                            le,
+                        ) {
                             last_timestamp = val as u32;
                         }
                         break;
@@ -739,7 +923,13 @@ pub fn parse_fit(
             };
 
             for f in &def.fields {
-                if let Some(val) = read_scalar_num(bytes, msg_start + f.offset, f.size as usize, f.base_type, le) {
+                if let Some(val) = read_scalar_num(
+                    bytes,
+                    msg_start + f.offset,
+                    f.size as usize,
+                    f.base_type,
+                    le,
+                ) {
                     set_raw(f.num, val, true);
                     let base_num = f.base_type & 0x1f;
                     if base_num == 8 || base_num == 9 {
@@ -755,7 +945,13 @@ pub fn parse_fit(
                 if let Some(desc) = dev_field_descs.get(&(df.dev_data_index, df.num)) {
                     if desc.native_mesg_num == Some(g) {
                         if let (Some(bt), Some(nfn)) = (desc.base_type, desc.native_field_num) {
-                            if let Some(val) = read_scalar_num(bytes, msg_start + df.offset, df.size as usize, bt, le) {
+                            if let Some(val) = read_scalar_num(
+                                bytes,
+                                msg_start + df.offset,
+                                df.size as usize,
+                                bt,
+                                le,
+                            ) {
                                 set_raw(nfn, val, false);
                                 let base_num = bt & 0x1f;
                                 if base_num == 8 || base_num == 9 {
@@ -853,7 +1049,11 @@ pub fn parse_fit(
                         avg_power: get_raw(19),
                         max_power: get_raw(20),
                         max_speed,
-                        intensity: if get_raw(23) == Some(1.0) { "Resting" } else { "Active" },
+                        intensity: if get_raw(23) == Some(1.0) {
+                            "Resting"
+                        } else {
+                            "Active"
+                        },
                         trigger: map_lap_trigger(get_raw(24).map(|v| v as u32)),
                         raw_floats,
                     });
@@ -910,14 +1110,24 @@ pub fn parse_fit(
     let fit_sub_sport = sessions.first().map(|s| s.sub_sport).unwrap_or(0);
 
     let total_calories = if !sessions.is_empty() {
-        let sum_cal: f64 = sessions.iter().map(|s| s.total_calories.unwrap_or(0.0)).sum();
-        if sum_cal > 0.0 { Some(sum_cal) } else { None }
+        let sum_cal: f64 = sessions
+            .iter()
+            .map(|s| s.total_calories.unwrap_or(0.0))
+            .sum();
+        if sum_cal > 0.0 {
+            Some(sum_cal)
+        } else {
+            None
+        }
     } else {
         None
     };
 
     let session_timer_ms = if !sessions.is_empty() {
-        let sum_timer: f64 = sessions.iter().map(|s| s.total_timer_time.unwrap_or(0.0)).sum();
+        let sum_timer: f64 = sessions
+            .iter()
+            .map(|s| s.total_timer_time.unwrap_or(0.0))
+            .sum();
         if sum_timer > 0.0 {
             Some((sum_timer * 1000.0).round())
         } else {
@@ -951,7 +1161,12 @@ pub fn parse_fit(
             .or_else(|| creator_device.and_then(|d| d.serial_number)),
         time_created: primary_file_id.and_then(|f| f.time_created),
         has_time_created_field: true,
-        local_offset_sec: Some(activities.first().map(|a| a.local_offset_sec).unwrap_or(0.0)),
+        local_offset_sec: Some(
+            activities
+                .first()
+                .map(|a| a.local_offset_sec)
+                .unwrap_or(0.0),
+        ),
         creator: None,
         had_explicit_laps,
         track_raw_number: None,

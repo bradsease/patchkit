@@ -9,8 +9,8 @@ pub mod tcx;
 pub mod time;
 pub mod xml;
 
-use std::cell::UnsafeCell;
 use model::POINT_STRIDE;
+use std::cell::UnsafeCell;
 
 struct ScratchBuffers {
     input: Vec<u8>,
@@ -59,12 +59,7 @@ pub extern "C" fn alloc_args(len: usize) -> *mut u8 {
     })
 }
 
-fn dispatch_parse(
-    format: u32,
-    input_len: usize,
-    filename_len: usize,
-    id_len: usize,
-) -> i32 {
+fn dispatch_parse(format: u32, input_len: usize, filename_len: usize, id_len: usize) -> i32 {
     with_scratch(|s| {
         let input_len = input_len.min(s.input.len());
         let args_len = (filename_len + id_len).min(s.args.len());
@@ -140,11 +135,15 @@ mod tests {
 
     #[test]
     fn test_parse_sdk_activity_fit() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../specs/fit/sdk/examples/Activity.fit");
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../specs/fit/sdk/examples/Activity.fit"
+        );
         let bytes = std::fs::read(path).expect("read Activity.fit");
         let mut pts = Vec::new();
         let mut meta = Vec::new();
-        fit::parse_fit(&bytes, "Activity.fit", "sdk", &mut pts, &mut meta).expect("parse Activity.fit");
+        fit::parse_fit(&bytes, "Activity.fit", "sdk", &mut pts, &mut meta)
+            .expect("parse Activity.fit");
 
         assert_eq!(pts.len() / POINT_STRIDE, 3601);
         assert_eq!(pts[model::IDX_HR], 126.0);
@@ -239,5 +238,119 @@ mod tests {
         assert!(meta_str.contains("\"totalDistance\":1500"));
         assert!(meta_str.contains("\"sampleValue\":\"42.5\""));
         assert!(meta_str.contains("\"sampleValue\":\"145.4\""));
+    }
+
+    #[test]
+    fn test_parse_all_attributed_fixtures() {
+        let fixtures_dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
+        let manifest = std::fs::read_to_string(fixtures_dir.join("manifest.json"))
+            .expect("read tests/fixtures/manifest.json");
+
+        // Parse fixture entries from manifest.json without adding external crate deps
+        let mut pts = Vec::new();
+        let mut meta = Vec::new();
+        let mut checked = 0usize;
+        let mut valid_count = 0usize;
+        let mut error_count = 0usize;
+
+        let fixtures_section = manifest
+            .split("\"fixtures\"")
+            .nth(1)
+            .expect("manifest must contain fixtures array");
+
+        for block in fixtures_section.split("\n    {") {
+            let path_val = match block.split("\"path\": \"").nth(1) {
+                Some(rest) => rest.split('"').next().unwrap_or(""),
+                None => continue,
+            };
+            if !(path_val.starts_with("fit/")
+                || path_val.starts_with("gpx/")
+                || path_val.starts_with("tcx/"))
+            {
+                continue;
+            }
+            let status_val = block
+                .split("\"status\": \"")
+                .nth(1)
+                .and_then(|rest| rest.split('"').next())
+                .expect("fixture entry must contain expect.status");
+
+            let full_path = fixtures_dir.join(path_val);
+            let bytes = std::fs::read(&full_path)
+                .unwrap_or_else(|e| panic!("failed to read {}: {}", full_path.display(), e));
+            let filename = full_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(path_val);
+
+            let res = if path_val.starts_with("fit/") {
+                fit::parse_fit(&bytes, filename, path_val, &mut pts, &mut meta)
+            } else if path_val.starts_with("gpx/") {
+                gpx::parse_gpx(&bytes, filename, path_val, &mut pts, &mut meta)
+            } else {
+                tcx::parse_tcx(&bytes, filename, path_val, &mut pts, &mut meta)
+            };
+
+            checked += 1;
+            if status_val == "valid" {
+                res.unwrap_or_else(|e| {
+                    panic!("expected {} to parse cleanly, got: {}", path_val, e)
+                });
+                let meta_str = std::str::from_utf8(&meta)
+                    .unwrap_or_else(|e| panic!("{}: invalid UTF-8 meta JSON: {}", path_val, e));
+                assert!(
+                    meta_str.starts_with('{') && meta_str.ends_with('}'),
+                    "{}: meta must be JSON object",
+                    path_val
+                );
+                if let Some(expected_pts_str) = block
+                    .split("\"points\": ")
+                    .nth(1)
+                    .and_then(|r| r.split([',', '\n', '}']).next())
+                {
+                    let expected_pts: usize = expected_pts_str.trim().parse().unwrap();
+                    assert_eq!(
+                        pts.len() / POINT_STRIDE,
+                        expected_pts,
+                        "{}: Rust parser point count mismatch",
+                        path_val
+                    );
+                }
+                valid_count += 1;
+            } else {
+                let err = res.expect_err(&format!("expected {} to return error", path_val));
+                if let Some(needle) = block
+                    .split("\"errorIncludes\": \"")
+                    .nth(1)
+                    .and_then(|r| r.split('"').next())
+                {
+                    assert!(
+                        err.contains(needle),
+                        "{}: expected error containing {:?}, got {:?}",
+                        path_val,
+                        needle,
+                        err
+                    );
+                }
+                error_count += 1;
+            }
+        }
+
+        assert!(
+            checked >= 60,
+            "expected >=60 fixtures checked, got {}",
+            checked
+        );
+        assert!(
+            valid_count >= 50,
+            "expected >=50 valid fixtures, got {}",
+            valid_count
+        );
+        assert!(
+            error_count >= 8,
+            "expected >=8 error fixtures, got {}",
+            error_count
+        );
     }
 }

@@ -301,7 +301,6 @@ export function initApp(): void {
     return `<header class="mast flex between">
       ${brandMark()}
       <div class="tools">
-        <span class="stat">${icon('lock', 14)} No uploads</span>
         <div class="units" role="group" aria-label="Distance units">
           <button type="button" data-unit="metric" aria-pressed="${!state.imperial}">km</button>
           <button type="button" data-unit="imperial" aria-pressed="${state.imperial}">mi</button>

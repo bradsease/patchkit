@@ -315,11 +315,17 @@ impl<'a> XmlHandler<'a> for TcxHandler<'a> {
                 }
                 return Ok(());
             }
-            if self.lap_avg_hr_depth != usize::MAX && depth == self.lap_avg_hr_depth + 1 && local == b"Value" {
+            if self.lap_avg_hr_depth != usize::MAX
+                && depth == self.lap_avg_hr_depth + 1
+                && local == b"Value"
+            {
                 self.start_capture(TextTarget::LapAvgHrVal, depth);
                 return Ok(());
             }
-            if self.lap_max_hr_depth != usize::MAX && depth == self.lap_max_hr_depth + 1 && local == b"Value" {
+            if self.lap_max_hr_depth != usize::MAX
+                && depth == self.lap_max_hr_depth + 1
+                && local == b"Value"
+            {
                 self.start_capture(TextTarget::LapMaxHrVal, depth);
                 return Ok(());
             }
@@ -375,7 +381,10 @@ impl<'a> XmlHandler<'a> for TcxHandler<'a> {
                 }
                 return Ok(());
             }
-            if self.act_creator_depth != usize::MAX && depth == self.act_creator_depth + 1 && local == b"Name" {
+            if self.act_creator_depth != usize::MAX
+                && depth == self.act_creator_depth + 1
+                && local == b"Name"
+            {
                 self.start_capture(TextTarget::ActCreatorName, depth);
                 return Ok(());
             }
@@ -428,9 +437,11 @@ impl<'a> XmlHandler<'a> for TcxHandler<'a> {
                 }
                 TextTarget::LapTotalTime => {
                     self.cur_lap.total_time_seconds = parse_finite_f64(trimmed);
-                    if let (Some(s), Some(t)) = (self.cur_lap.start_time, self.cur_lap.total_time_seconds) {
+                    if let (Some(s), Some(t)) =
+                        (self.cur_lap.start_time, self.cur_lap.total_time_seconds)
+                    {
                         let calc = s + (t * 1000.0).round();
-                        if self.cur_lap.end_time.is_none() || calc > self.cur_lap.end_time.unwrap() {
+                        if self.cur_lap.end_time.is_none_or(|et| calc > et) {
                             self.cur_lap.end_time = Some(calc);
                         }
                     }
@@ -447,7 +458,9 @@ impl<'a> XmlHandler<'a> for TcxHandler<'a> {
                         if is_non_standard_float_text(trimmed) {
                             let s = String::from_utf8_lossy(trimmed).into_owned();
                             self.add_float_finding("lap", "calories", "lap calories", &s);
-                            self.cur_lap.raw_floats.insert("calories", RawFloatVal::Text(s));
+                            self.cur_lap
+                                .raw_floats
+                                .insert("calories", RawFloatVal::Text(s));
                         }
                     }
                 }
@@ -457,7 +470,9 @@ impl<'a> XmlHandler<'a> for TcxHandler<'a> {
                         if is_non_standard_float_text(trimmed) {
                             let s = String::from_utf8_lossy(trimmed).into_owned();
                             self.add_float_finding("lap", "avgHr", "average heart rate", &s);
-                            self.cur_lap.raw_floats.insert("avgHr", RawFloatVal::Text(s));
+                            self.cur_lap
+                                .raw_floats
+                                .insert("avgHr", RawFloatVal::Text(s));
                         }
                     }
                 }
@@ -467,7 +482,9 @@ impl<'a> XmlHandler<'a> for TcxHandler<'a> {
                         if is_non_standard_float_text(trimmed) {
                             let s = String::from_utf8_lossy(trimmed).into_owned();
                             self.add_float_finding("lap", "maxHr", "maximum heart rate", &s);
-                            self.cur_lap.raw_floats.insert("maxHr", RawFloatVal::Text(s));
+                            self.cur_lap
+                                .raw_floats
+                                .insert("maxHr", RawFloatVal::Text(s));
                         }
                     }
                 }
@@ -477,12 +494,18 @@ impl<'a> XmlHandler<'a> for TcxHandler<'a> {
                         if is_non_standard_float_text(trimmed) {
                             let s = String::from_utf8_lossy(trimmed).into_owned();
                             self.add_float_finding("lap", "avgCad", "lap cadence", &s);
-                            self.cur_lap.raw_floats.insert("avgCad", RawFloatVal::Text(s));
+                            self.cur_lap
+                                .raw_floats
+                                .insert("avgCad", RawFloatVal::Text(s));
                         }
                     }
                 }
                 TextTarget::LapIntensity => {
-                    self.cur_lap.intensity = if trimmed == b"Resting" { "Resting" } else { "Active" };
+                    self.cur_lap.intensity = if trimmed == b"Resting" {
+                        "Resting"
+                    } else {
+                        "Active"
+                    };
                 }
                 TextTarget::LapTrigger => {
                     self.cur_lap.trigger = match trimmed {
@@ -500,7 +523,9 @@ impl<'a> XmlHandler<'a> for TcxHandler<'a> {
                         if is_non_standard_float_text(trimmed) {
                             let s = String::from_utf8_lossy(trimmed).into_owned();
                             self.add_float_finding("lap", "avgPower", "average power", &s);
-                            self.cur_lap.raw_floats.insert("avgPower", RawFloatVal::Text(s));
+                            self.cur_lap
+                                .raw_floats
+                                .insert("avgPower", RawFloatVal::Text(s));
                         }
                     }
                 }
@@ -510,7 +535,9 @@ impl<'a> XmlHandler<'a> for TcxHandler<'a> {
                         if is_non_standard_float_text(trimmed) {
                             let s = String::from_utf8_lossy(trimmed).into_owned();
                             self.add_float_finding("lap", "maxPower", "maximum power", &s);
-                            self.cur_lap.raw_floats.insert("maxPower", RawFloatVal::Text(s));
+                            self.cur_lap
+                                .raw_floats
+                                .insert("maxPower", RawFloatVal::Text(s));
                         }
                     }
                 }
@@ -530,7 +557,9 @@ impl<'a> XmlHandler<'a> for TcxHandler<'a> {
                         if is_non_standard_float_text(trimmed) {
                             let s = String::from_utf8_lossy(trimmed).into_owned();
                             self.add_float_finding("lap", "maxCad", "maximum cadence", &s);
-                            self.cur_lap.raw_floats.insert("maxCad", RawFloatVal::Text(s));
+                            self.cur_lap
+                                .raw_floats
+                                .insert("maxCad", RawFloatVal::Text(s));
                         }
                     }
                 }
@@ -548,14 +577,16 @@ impl<'a> XmlHandler<'a> for TcxHandler<'a> {
                     if parse_finite_f64(trimmed).is_some() && is_non_standard_float_text(trimmed) {
                         let s = String::from_utf8_lossy(trimmed).into_owned();
                         self.add_float_finding("lap", "steps", "step count", &s);
-                        self.cur_lap.raw_floats.insert("steps", RawFloatVal::Text(s));
+                        self.cur_lap
+                            .raw_floats
+                            .insert("steps", RawFloatVal::Text(s));
                     }
                 }
                 TextTarget::TpTime => {
                     let t = parse_iso_time(trimmed);
                     self.cur_tp.time = t;
                     if let Some(ms) = t {
-                        if self.cur_lap.end_time.is_none() || ms > self.cur_lap.end_time.unwrap() {
+                        if self.cur_lap.end_time.is_none_or(|et| ms > et) {
                             self.cur_lap.end_time = Some(ms);
                         }
                     }
@@ -697,7 +728,9 @@ impl<'a> XmlHandler<'a> for TcxHandler<'a> {
                 } else if let Some((v, raw_s)) = self.cur_lap.avg_run_cad.take() {
                     if let Some(s) = raw_s {
                         self.add_float_finding("lap", "avgCad", "lap cadence", &s);
-                        self.cur_lap.raw_floats.insert("avgCad", RawFloatVal::Text(s));
+                        self.cur_lap
+                            .raw_floats
+                            .insert("avgCad", RawFloatVal::Text(s));
                     }
                     Some(v)
                 } else {
@@ -709,7 +742,9 @@ impl<'a> XmlHandler<'a> for TcxHandler<'a> {
                 } else if let Some((v, raw_s)) = self.cur_lap.max_run_cad.take() {
                     if let Some(s) = raw_s {
                         self.add_float_finding("lap", "maxCad", "maximum cadence", &s);
-                        self.cur_lap.raw_floats.insert("maxCad", RawFloatVal::Text(s));
+                        self.cur_lap
+                            .raw_floats
+                            .insert("maxCad", RawFloatVal::Text(s));
                     }
                     Some(v)
                 } else {

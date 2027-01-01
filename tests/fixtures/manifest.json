@@ -1,0 +1,2258 @@
+{
+  "schemaVersion": 1,
+  "description": "Curated, permissively licensed real-world and edge-case FIT, GPX, and TCX automated test fixtures for Patch Kit.",
+  "sources": {
+    "aaron-schroeder/activereader": {
+      "url": "https://github.com/aaron-schroeder/activereader",
+      "commit": "fafe078e5e9c9183784e1f27ff53e288bd0cc7e9",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2021 Aaron Schroeder",
+      "licenseFile": "LICENSES/aaron-schroeder-activereader-MIT.txt"
+    },
+    "alenrajsp/tcxreader": {
+      "url": "https://github.com/alenrajsp/tcxreader",
+      "commit": "4b0daf5211a7848695918dd84c27ff44891d2e93",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2020 Alen Rajšp",
+      "licenseFile": "LICENSES/alenrajsp-tcxreader-MIT.txt"
+    },
+    "avlisodraude/stride": {
+      "url": "https://github.com/avlisodraude/stride",
+      "commit": "d92a6f9aca0042bc4c61697b7e4fa975c827bdfe",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Eduardo Silva Navarrete",
+      "licenseFile": "LICENSES/avlisodraude-stride-MIT.txt"
+    },
+    "cjoakim/ggps-py": {
+      "url": "https://github.com/cjoakim/ggps-py",
+      "commit": "30ec744984c68b3180f461af78b6a5c60bce8edf",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Chris Joakim",
+      "licenseFile": "LICENSES/cjoakim-ggps-py-MIT.txt"
+    },
+    "dtcooper/python-fitparse": {
+      "url": "https://github.com/dtcooper/python-fitparse",
+      "commit": "d88bb6997138c38d0c578aeaaf4108df0711d1f6",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2011-2025 David Cooper; Copyright (c) 2017-2025 Carey Metcalfe",
+      "licenseFile": "LICENSES/dtcooper-python-fitparse-MIT.txt"
+    },
+    "firefly-cpp/sport-activities-features": {
+      "url": "https://github.com/firefly-cpp/sport-activities-features",
+      "commit": "9f5af1675e5d3b520c012e8648c15d627f0c3e58",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2020-2026 Iztok Fister Jr. et al.",
+      "licenseFile": "LICENSES/firefly-cpp-sport-activities-features-MIT.txt"
+    },
+    "georust/gpx": {
+      "url": "https://github.com/georust/gpx",
+      "commit": "7ad83e33e64350c6a4893243b77bb3e474db56b5",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2017 Brendan Ashworth",
+      "licenseFile": "LICENSES/georust-gpx-MIT.txt"
+    },
+    "placemark/togeojson": {
+      "url": "https://github.com/placemark/togeojson",
+      "commit": "919864c7b21ce91d3e24f67ec2400f497f09bfb6",
+      "license": "BSD-2-Clause",
+      "copyright": "Copyright (c) 2019 Tom MacWright, Mapbox",
+      "licenseFile": "LICENSES/placemark-togeojson-BSD-2-Clause.txt"
+    },
+    "polyvertex/fitdecode": {
+      "url": "https://github.com/polyvertex/fitdecode",
+      "commit": "130028b01974605e33f7d3bb59ce69dd5ef74412",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2018-present Jean-Charles Lefebvre",
+      "licenseFile": "LICENSES/polyvertex-fitdecode-MIT.txt"
+    },
+    "stadelmanma/fitparse-rs": {
+      "url": "https://github.com/stadelmanma/fitparse-rs",
+      "commit": "7980f4599e01109aff3d0fc2dee1ae520cb4b6e5",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2020 Matthew Stadelman",
+      "licenseFile": "LICENSES/stadelmanma-fitparse-rs-MIT.txt"
+    },
+    "tkrajina/gpxpy": {
+      "url": "https://github.com/tkrajina/gpxpy",
+      "commit": "f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf",
+      "license": "Apache-2.0",
+      "copyright": "Copyright 2010-2012 Tomo Krajina and contributors",
+      "licenseFile": "LICENSES/tkrajina-gpxpy-Apache-2.0.txt",
+      "noticeFile": "LICENSES/tkrajina-gpxpy-NOTICE.txt"
+    },
+    "tormoder/fit": {
+      "url": "https://github.com/tormoder/fit",
+      "commit": "e0d27005ab71b74f34a64f9fab836d375fac875b",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2015 Tormod Erevik Lea",
+      "licenseFile": "LICENSES/tormoder-fit-MIT.txt"
+    },
+    "vkurup/python-tcxparser": {
+      "url": "https://github.com/vkurup/python-tcxparser",
+      "commit": "9640e01639f5602107a485db5de9a4ea0309ae9f",
+      "license": "BSD-2-Clause",
+      "copyright": "Copyright (c) 2013-2025 Vinod Kurup",
+      "licenseFile": "LICENSES/vkurup-python-tcxparser-BSD-2-Clause.txt"
+    }
+  },
+  "fixtures": [
+    {
+      "path": "fit/antfs-dump.fit",
+      "format": "FIT",
+      "description": "Compact ANT-FS dump FIT activity (685 points)",
+      "sizeBytes": 1933,
+      "sha256": "fd78336d433be3789be3e0e29ed46a9f1ee82a59879981205d7c2c2e73b9ee99",
+      "source": {
+        "repo": "dtcooper/python-fitparse",
+        "commit": "d88bb6997138c38d0c578aeaaf4108df0711d1f6",
+        "path": "tests/files/antfs-dump.63.fit",
+        "url": "https://github.com/dtcooper/python-fitparse/blob/d88bb6997138c38d0c578aeaaf4108df0711d1f6/tests/files/antfs-dump.63.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2011-2025 David Cooper; Copyright (c) 2017-2025 Carey Metcalfe",
+      "licenseFile": "LICENSES/dtcooper-python-fitparse-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 685,
+        "hasGps": false,
+        "hasTimestamps": false,
+        "laps": 1,
+        "sport": "Running",
+        "streams": ["heart", "calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "fit/chained-activity-settings.fit",
+      "format": "FIT",
+      "description": "Chained FIT file combining activity and settings",
+      "sizeBytes": 853,
+      "sha256": "e1fd88ddaff6f93fd0be7d1c5aeaeac1226304ec0e1e9d03d4e1f292dff5abea",
+      "source": {
+        "repo": "tormoder/fit",
+        "commit": "e0d27005ab71b74f34a64f9fab836d375fac875b",
+        "path": "testdata/chained/activity-settings.fit",
+        "url": "https://github.com/tormoder/fit/blob/e0d27005ab71b74f34a64f9fab836d375fac875b/testdata/chained/activity-settings.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2015 Tormod Erevik Lea",
+      "licenseFile": "LICENSES/tormoder-fit-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 14,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Running",
+        "streams": ["elevation", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "fit/chained-multiple-headers.fit",
+      "format": "FIT",
+      "description": "Chained FIT file with multiple file headers",
+      "sizeBytes": 80854,
+      "sha256": "910454f2718036f2aa8312a41a061231792a4569fc5f30e0c415ad4ebe0b13dd",
+      "source": {
+        "repo": "stadelmanma/fitparse-rs",
+        "commit": "7980f4599e01109aff3d0fc2dee1ae520cb4b6e5",
+        "path": "fitparser/tests/fixtures/sample_mulitple_header.fit",
+        "url": "https://github.com/stadelmanma/fitparse-rs/blob/7980f4599e01109aff3d0fc2dee1ae520cb4b6e5/fitparser/tests/fixtures/sample_mulitple_header.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2020 Matthew Stadelman",
+      "licenseFile": "LICENSES/stadelmanma-fitparse-rs-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 1773,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 5,
+        "sport": "Other",
+        "streams": ["heart", "cadence", "elevation", "calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "fit/compressed-speed-distance.fit",
+      "format": "FIT",
+      "description": "Activity with compressed speed and distance records",
+      "sizeBytes": 5785,
+      "sha256": "bdb23e5a3cde464f02932c0194c4194176001cd5951aed653d2dd5c1a6a04d79",
+      "source": {
+        "repo": "dtcooper/python-fitparse",
+        "commit": "d88bb6997138c38d0c578aeaaf4108df0711d1f6",
+        "path": "tests/files/compressed-speed-distance.fit",
+        "url": "https://github.com/dtcooper/python-fitparse/blob/d88bb6997138c38d0c578aeaaf4108df0711d1f6/tests/files/compressed-speed-distance.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2011-2025 David Cooper; Copyright (c) 2017-2025 Carey Metcalfe",
+      "licenseFile": "LICENSES/dtcooper-python-fitparse-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 754,
+        "hasGps": false,
+        "hasTimestamps": false,
+        "laps": 11,
+        "sport": "Running",
+        "streams": ["heart", "cadence", "calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "fit/coros-pace-2-cycling.fit",
+      "format": "FIT",
+      "description": "COROS PACE 2 cycling activity with misaligned field definitions",
+      "sizeBytes": 258990,
+      "sha256": "1a9c2923f7bc66fadfb812bb9cdf67891b0eb912cfba4da0a55f0e5d423a691d",
+      "source": {
+        "repo": "dtcooper/python-fitparse",
+        "commit": "d88bb6997138c38d0c578aeaaf4108df0711d1f6",
+        "path": "tests/files/coros-pace-2-cycling-misaligned-fields.fit",
+        "url": "https://github.com/dtcooper/python-fitparse/blob/d88bb6997138c38d0c578aeaaf4108df0711d1f6/tests/files/coros-pace-2-cycling-misaligned-fields.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2011-2025 David Cooper; Copyright (c) 2017-2025 Carey Metcalfe",
+      "licenseFile": "LICENSES/dtcooper-python-fitparse-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 11272,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 4,
+        "sport": "Cycling",
+        "streams": [
+          "heart",
+          "cadence",
+          "power",
+          "elevation",
+          "calories",
+          "laps"
+        ],
+        "issues": []
+      }
+    },
+    {
+      "path": "fit/corrupt-chained-crc.fit",
+      "format": "FIT",
+      "description": "Chained FIT file with mismatched CRC",
+      "sizeBytes": 1542,
+      "sha256": "6c794bbbb95240f990d292abfe31303158c2a5667da6f8e21ab76f2711866bde",
+      "source": {
+        "repo": "tormoder/fit",
+        "commit": "e0d27005ab71b74f34a64f9fab836d375fac875b",
+        "path": "testdata/chained/activity-activity-filecrc.fit",
+        "url": "https://github.com/tormoder/fit/blob/e0d27005ab71b74f34a64f9fab836d375fac875b/testdata/chained/activity-activity-filecrc.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2015 Tormod Erevik Lea",
+      "licenseFile": "LICENSES/tormoder-fit-MIT.txt",
+      "expect": {
+        "status": "error",
+        "errorIncludes": "checksum mismatch"
+      }
+    },
+    {
+      "path": "fit/corrupt-chained-header.fit",
+      "format": "FIT",
+      "description": "Chained FIT file with corrupt second header",
+      "sizeBytes": 854,
+      "sha256": "12c9b5bff880497f5bf2bf7235d50f4f632695384c96828dc500685d99c7c032",
+      "source": {
+        "repo": "tormoder/fit",
+        "commit": "e0d27005ab71b74f34a64f9fab836d375fac875b",
+        "path": "testdata/chained/activity-settings-corruptheader.fit",
+        "url": "https://github.com/tormoder/fit/blob/e0d27005ab71b74f34a64f9fab836d375fac875b/testdata/chained/activity-settings-corruptheader.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2015 Tormod Erevik Lea",
+      "licenseFile": "LICENSES/tormoder-fit-MIT.txt",
+      "expect": {
+        "status": "error",
+        "errorIncludes": "not appear to be a valid FIT file"
+      }
+    },
+    {
+      "path": "fit/corrupt-chained-nodata.fit",
+      "format": "FIT",
+      "description": "Chained FIT file where second section has zero data bytes",
+      "sizeBytes": 786,
+      "sha256": "7923e83ef3e25a01d361b2682a1fab974cc1facb603c4f9242623d3a3c2a41b6",
+      "source": {
+        "repo": "dtcooper/python-fitparse",
+        "commit": "d88bb6997138c38d0c578aeaaf4108df0711d1f6",
+        "path": "tests/files/activity-settings-nodata.fit",
+        "url": "https://github.com/dtcooper/python-fitparse/blob/d88bb6997138c38d0c578aeaaf4108df0711d1f6/tests/files/activity-settings-nodata.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2011-2025 David Cooper; Copyright (c) 2017-2025 Carey Metcalfe",
+      "licenseFile": "LICENSES/dtcooper-python-fitparse-MIT.txt",
+      "expect": {
+        "status": "error",
+        "errorIncludes": "ends early"
+      }
+    },
+    {
+      "path": "fit/corrupt-file-crc.fit",
+      "format": "FIT",
+      "description": "Corrupt FIT file with mismatched file CRC",
+      "sizeBytes": 771,
+      "sha256": "37a204d3da4bf402d45421ebf92269de179cf2c3760d478ffe80a832f0e9e351",
+      "source": {
+        "repo": "tormoder/fit",
+        "commit": "e0d27005ab71b74f34a64f9fab836d375fac875b",
+        "path": "testdata/corrupt/activity-filecrc.fit",
+        "url": "https://github.com/tormoder/fit/blob/e0d27005ab71b74f34a64f9fab836d375fac875b/testdata/corrupt/activity-filecrc.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2015 Tormod Erevik Lea",
+      "licenseFile": "LICENSES/tormoder-fit-MIT.txt",
+      "expect": {
+        "status": "error",
+        "errorIncludes": "checksum mismatch"
+      }
+    },
+    {
+      "path": "fit/corrupt-unexpected-eof.fit",
+      "format": "FIT",
+      "description": "Truncated FIT file ending unexpectedly",
+      "sizeBytes": 768,
+      "sha256": "0f0ed028e09aa3efb757c1e2e31b36a4225acdd579f049918b59cdf9ab049b46",
+      "source": {
+        "repo": "tormoder/fit",
+        "commit": "e0d27005ab71b74f34a64f9fab836d375fac875b",
+        "path": "testdata/corrupt/activity-unexpected-eof.fit",
+        "url": "https://github.com/tormoder/fit/blob/e0d27005ab71b74f34a64f9fab836d375fac875b/testdata/corrupt/activity-unexpected-eof.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2015 Tormod Erevik Lea",
+      "licenseFile": "LICENSES/tormoder-fit-MIT.txt",
+      "expect": {
+        "status": "error",
+        "errorIncludes": "ends early"
+      }
+    },
+    {
+      "path": "fit/developer-types-sample.fit",
+      "format": "FIT",
+      "description": "FIT 2.0 activity with developer data fields",
+      "sizeBytes": 147940,
+      "sha256": "9722b5c99e0e7fe3b8371566b04e432679ec8d54d3519c67b5efebaf9f47259e",
+      "source": {
+        "repo": "dtcooper/python-fitparse",
+        "commit": "d88bb6997138c38d0c578aeaaf4108df0711d1f6",
+        "path": "tests/files/developer-types-sample.fit",
+        "url": "https://github.com/dtcooper/python-fitparse/blob/d88bb6997138c38d0c578aeaaf4108df0711d1f6/tests/files/developer-types-sample.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2011-2025 David Cooper; Copyright (c) 2017-2025 Carey Metcalfe",
+      "licenseFile": "LICENSES/dtcooper-python-fitparse-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 3424,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Running",
+        "streams": ["heart", "cadence", "power", "elevation", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "fit/event-timestamp-99-laps.fit",
+      "format": "FIT",
+      "description": "Indoor FIT activity with 99 laps and event timestamps",
+      "sizeBytes": 88904,
+      "sha256": "d9eb932b12fe2d28f8cb0b1e18cd9701927cde0d1eb59edf806eabe9e1b7f4e9",
+      "source": {
+        "repo": "dtcooper/python-fitparse",
+        "commit": "d88bb6997138c38d0c578aeaaf4108df0711d1f6",
+        "path": "tests/files/event_timestamp.fit",
+        "url": "https://github.com/dtcooper/python-fitparse/blob/d88bb6997138c38d0c578aeaaf4108df0711d1f6/tests/files/event_timestamp.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2011-2025 David Cooper; Copyright (c) 2017-2025 Carey Metcalfe",
+      "licenseFile": "LICENSES/dtcooper-python-fitparse-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 4376,
+        "hasGps": false,
+        "hasTimestamps": true,
+        "laps": 99,
+        "sport": "Other",
+        "streams": ["heart", "cadence", "calories", "laps"],
+        "issues": ["repeat"]
+      }
+    },
+    {
+      "path": "fit/garmin-edge-500-cycling.fit",
+      "format": "FIT",
+      "description": "Garmin Edge 500 cycling activity",
+      "sizeBytes": 356829,
+      "sha256": "656b13b54ef57251503a050fa6c1c1f38e1374ba90aa414f9901cd9f1f6d383e",
+      "source": {
+        "repo": "dtcooper/python-fitparse",
+        "commit": "d88bb6997138c38d0c578aeaaf4108df0711d1f6",
+        "path": "tests/files/garmin-edge-500-activity.fit",
+        "url": "https://github.com/dtcooper/python-fitparse/blob/d88bb6997138c38d0c578aeaaf4108df0711d1f6/tests/files/garmin-edge-500-activity.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2011-2025 David Cooper; Copyright (c) 2017-2025 Carey Metcalfe",
+      "licenseFile": "LICENSES/dtcooper-python-fitparse-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 10686,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 9,
+        "sport": "Cycling",
+        "streams": ["heart", "cadence", "elevation", "calories", "laps"],
+        "issues": ["repeat"]
+      }
+    },
+    {
+      "path": "fit/garmin-edge-820-bike.fit",
+      "format": "FIT",
+      "description": "Garmin Edge 820 cycling activity",
+      "sizeBytes": 4229,
+      "sha256": "ae4332ceec567ede98cb2cbb84b735a2f367908b7881ae15783acb2ccca6a8ec",
+      "source": {
+        "repo": "polyvertex/fitdecode",
+        "commit": "130028b01974605e33f7d3bb59ce69dd5ef74412",
+        "path": "tests/files/garmin-edge-820-bike.fit",
+        "url": "https://github.com/polyvertex/fitdecode/blob/130028b01974605e33f7d3bb59ce69dd5ef74412/tests/files/garmin-edge-820-bike.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2018-present Jean-Charles Lefebvre",
+      "licenseFile": "LICENSES/polyvertex-fitdecode-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 15,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Cycling",
+        "streams": ["heart", "cadence", "elevation", "calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "fit/garmin-fenix-2-run.fit",
+      "format": "FIT",
+      "description": "Garmin Fenix 2 running activity",
+      "sizeBytes": 121839,
+      "sha256": "a066d77db247c152c9583bddaecd33d36327bacc0821694ab795fe25671a8327",
+      "source": {
+        "repo": "tormoder/fit",
+        "commit": "e0d27005ab71b74f34a64f9fab836d375fac875b",
+        "path": "testdata/me/activity-small-fenix2-run.fit",
+        "url": "https://github.com/tormoder/fit/blob/e0d27005ab71b74f34a64f9fab836d375fac875b/testdata/me/activity-small-fenix2-run.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2015 Tormod Erevik Lea",
+      "licenseFile": "LICENSES/tormoder-fit-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 2809,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 4,
+        "sport": "Running",
+        "streams": ["heart", "cadence", "elevation", "calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "fit/garmin-fenix-5-bike.fit",
+      "format": "FIT",
+      "description": "Garmin Fenix 5 cycling activity",
+      "sizeBytes": 4664,
+      "sha256": "9206d34ba9c6283eb24337410c66d9d2f9b134d709ba2cf97bb5e20ae28f6314",
+      "source": {
+        "repo": "polyvertex/fitdecode",
+        "commit": "130028b01974605e33f7d3bb59ce69dd5ef74412",
+        "path": "tests/files/garmin-fenix-5-bike.fit",
+        "url": "https://github.com/polyvertex/fitdecode/blob/130028b01974605e33f7d3bb59ce69dd5ef74412/tests/files/garmin-fenix-5-bike.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2018-present Jean-Charles Lefebvre",
+      "licenseFile": "LICENSES/polyvertex-fitdecode-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 19,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Cycling",
+        "streams": ["heart", "elevation", "calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "fit/garmin-fenix-5-run.fit",
+      "format": "FIT",
+      "description": "Garmin Fenix 5 running activity",
+      "sizeBytes": 5597,
+      "sha256": "db12d0986f3b707802480d6a79bc6bf5d3061010ffe98a1b99115dd44e75f5be",
+      "source": {
+        "repo": "polyvertex/fitdecode",
+        "commit": "130028b01974605e33f7d3bb59ce69dd5ef74412",
+        "path": "tests/files/garmin-fenix-5-run.fit",
+        "url": "https://github.com/polyvertex/fitdecode/blob/130028b01974605e33f7d3bb59ce69dd5ef74412/tests/files/garmin-fenix-5-run.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2018-present Jean-Charles Lefebvre",
+      "licenseFile": "LICENSES/polyvertex-fitdecode-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 21,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Running",
+        "streams": ["heart", "cadence", "elevation", "calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "fit/garmin-fenix-5-walk.fit",
+      "format": "FIT",
+      "description": "Garmin Fenix 5 walking activity",
+      "sizeBytes": 5187,
+      "sha256": "1a3e05a7379efc24c458080a3659b21c64b352ca1c5f7de13c687b3783835f38",
+      "source": {
+        "repo": "polyvertex/fitdecode",
+        "commit": "130028b01974605e33f7d3bb59ce69dd5ef74412",
+        "path": "tests/files/garmin-fenix-5-walk.fit",
+        "url": "https://github.com/polyvertex/fitdecode/blob/130028b01974605e33f7d3bb59ce69dd5ef74412/tests/files/garmin-fenix-5-walk.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2018-present Jean-Charles Lefebvre",
+      "licenseFile": "LICENSES/polyvertex-fitdecode-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 17,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Other",
+        "streams": ["heart", "cadence", "elevation", "calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "fit/garmin-fr935-cr.fit",
+      "format": "FIT",
+      "description": "Garmin Forerunner 935 activity",
+      "sizeBytes": 222283,
+      "sha256": "13727a7563f67c35c13eef2b74ed43d205707996e302ed8e00c1b24fabdbff22",
+      "source": {
+        "repo": "polyvertex/fitdecode",
+        "commit": "130028b01974605e33f7d3bb59ce69dd5ef74412",
+        "path": "tests/files/garmin-fr935-cr.fit",
+        "url": "https://github.com/polyvertex/fitdecode/blob/130028b01974605e33f7d3bb59ce69dd5ef74412/tests/files/garmin-fr935-cr.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2018-present Jean-Charles Lefebvre",
+      "licenseFile": "LICENSES/polyvertex-fitdecode-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 7515,
+        "hasGps": false,
+        "hasTimestamps": true,
+        "laps": 89,
+        "sport": "Other",
+        "streams": ["heart", "calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "fit/hrv-activity.fit",
+      "format": "FIT",
+      "description": "Activity containing HRV messages",
+      "sizeBytes": 55568,
+      "sha256": "0abea8845ab09f801d23779676c5af26afdb274ed34725983a493240d59cb2a8",
+      "source": {
+        "repo": "stadelmanma/fitparse-rs",
+        "commit": "7980f4599e01109aff3d0fc2dee1ae520cb4b6e5",
+        "path": "fitparser/tests/fixtures/hrv-activity.fit",
+        "url": "https://github.com/stadelmanma/fitparse-rs/blob/7980f4599e01109aff3d0fc2dee1ae520cb4b6e5/fitparser/tests/fixtures/hrv-activity.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2020 Matthew Stadelman",
+      "licenseFile": "LICENSES/stadelmanma-fitparse-rs-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 1072,
+        "hasGps": false,
+        "hasTimestamps": true,
+        "laps": 15,
+        "sport": "Cycling",
+        "streams": ["heart", "cadence", "power", "calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "fit/indoor-trainer-no-gps.fit",
+      "format": "FIT",
+      "description": "Indoor trainer activity without GPS",
+      "sizeBytes": 28628,
+      "sha256": "1ec64427b0feaa8031e0832426164c1266ae5db939d0f45fcd00cd198c33f0b7",
+      "source": {
+        "repo": "dtcooper/python-fitparse",
+        "commit": "d88bb6997138c38d0c578aeaaf4108df0711d1f6",
+        "path": "tests/files/sample-activity-indoor-trainer.fit",
+        "url": "https://github.com/dtcooper/python-fitparse/blob/d88bb6997138c38d0c578aeaaf4108df0711d1f6/tests/files/sample-activity-indoor-trainer.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2011-2025 David Cooper; Copyright (c) 2017-2025 Carey Metcalfe",
+      "licenseFile": "LICENSES/dtcooper-python-fitparse-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 2263,
+        "hasGps": false,
+        "hasTimestamps": true,
+        "laps": 5,
+        "sport": "Cycling",
+        "streams": [
+          "heart",
+          "cadence",
+          "power",
+          "elevation",
+          "calories",
+          "laps"
+        ],
+        "issues": []
+      }
+    },
+    {
+      "path": "fit/non-activity-sram-settings.fit",
+      "format": "FIT",
+      "description": "Non-activity SRAM device settings FIT file",
+      "sizeBytes": 1287,
+      "sha256": "dcf0cc53deddc77925052529dc1bbfc529dec41600833568473af98e986bfdbe",
+      "source": {
+        "repo": "tormoder/fit",
+        "commit": "e0d27005ab71b74f34a64f9fab836d375fac875b",
+        "path": "testdata/sram/Settings.fit",
+        "url": "https://github.com/tormoder/fit/blob/e0d27005ab71b74f34a64f9fab836d375fac875b/testdata/sram/Settings.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2015 Tormod Erevik Lea",
+      "licenseFile": "LICENSES/tormoder-fit-MIT.txt",
+      "expect": {
+        "status": "error",
+        "errorIncludes": "not an activity recording"
+      }
+    },
+    {
+      "path": "fit/null-compressed-speed-dist.fit",
+      "format": "FIT",
+      "description": "Activity with null compressed speed and distance fields",
+      "sizeBytes": 67518,
+      "sha256": "05eadfbf9e41f8c5bd45de4cb4c0e5840da9428fcd0be46e8e4d330814528daa",
+      "source": {
+        "repo": "polyvertex/fitdecode",
+        "commit": "130028b01974605e33f7d3bb59ce69dd5ef74412",
+        "path": "tests/files/null_compressed_speed_dist.fit",
+        "url": "https://github.com/polyvertex/fitdecode/blob/130028b01974605e33f7d3bb59ce69dd5ef74412/tests/files/null_compressed_speed_dist.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2018-present Jean-Charles Lefebvre",
+      "licenseFile": "LICENSES/polyvertex-fitdecode-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 1808,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Cycling",
+        "streams": [
+          "heart",
+          "cadence",
+          "power",
+          "elevation",
+          "calories",
+          "laps"
+        ],
+        "issues": ["heart"]
+      }
+    },
+    {
+      "path": "fit/sport-activity-sample.fit",
+      "format": "FIT",
+      "description": "Outdoor sport activity FIT sample",
+      "sizeBytes": 13717,
+      "sha256": "54fd9fd6d4017f08af1f557e44cc0dbc3add2efb8d04c81e7e9b48c047ead9d4",
+      "source": {
+        "repo": "firefly-cpp/sport-activities-features",
+        "commit": "9f5af1675e5d3b520c012e8648c15d627f0c3e58",
+        "path": "datasets/fit_format_test_File.FIT",
+        "url": "https://github.com/firefly-cpp/sport-activities-features/blob/9f5af1675e5d3b520c012e8648c15d627f0c3e58/datasets/fit_format_test_File.FIT"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2020-2026 Iztok Fister Jr. et al.",
+      "licenseFile": "LICENSES/firefly-cpp-sport-activities-features-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 366,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 5,
+        "sport": "Running",
+        "streams": ["heart", "cadence", "elevation", "calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "fit/strava-android-truncated.fit",
+      "format": "FIT",
+      "description": "Real-world truncated Strava Android FIT file",
+      "sizeBytes": 78233,
+      "sha256": "87020eec113d654ff8a0ddd00518d50918b24a7b8025055bab9421e9d199a45a",
+      "source": {
+        "repo": "dtcooper/python-fitparse",
+        "commit": "d88bb6997138c38d0c578aeaaf4108df0711d1f6",
+        "path": "tests/files/strava-android-app-201.10-b1218918.fit",
+        "url": "https://github.com/dtcooper/python-fitparse/blob/d88bb6997138c38d0c578aeaaf4108df0711d1f6/tests/files/strava-android-app-201.10-b1218918.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2011-2025 David Cooper; Copyright (c) 2017-2025 Carey Metcalfe",
+      "licenseFile": "LICENSES/dtcooper-python-fitparse-MIT.txt",
+      "expect": {
+        "status": "error",
+        "errorIncludes": "ends early"
+      }
+    },
+    {
+      "path": "fit/stride-climb-run.fit",
+      "format": "FIT",
+      "description": "Climbing run FIT activity",
+      "sizeBytes": 5704,
+      "sha256": "4037f7f6cb3e18b30d6b6ee74447f47fdaf1a1b2de0e0d12b0e60c85f7beef25",
+      "source": {
+        "repo": "avlisodraude/stride",
+        "commit": "d92a6f9aca0042bc4c61697b7e4fa975c827bdfe",
+        "path": "test/fixtures/climb-run.fit",
+        "url": "https://github.com/avlisodraude/stride/blob/d92a6f9aca0042bc4c61697b7e4fa975c827bdfe/test/fixtures/climb-run.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Eduardo Silva Navarrete",
+      "licenseFile": "LICENSES/avlisodraude-stride-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 241,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["heart", "cadence", "elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "fit/stride-multi-session.fit",
+      "format": "FIT",
+      "description": "Multi-session FIT activity",
+      "sizeBytes": 199,
+      "sha256": "3ee25ef212ca63adeaf9287e6885edcff14d35975bafccc4255d0ddf1794c26b",
+      "source": {
+        "repo": "avlisodraude/stride",
+        "commit": "d92a6f9aca0042bc4c61697b7e4fa975c827bdfe",
+        "path": "test/fixtures/multi-session.fit",
+        "url": "https://github.com/avlisodraude/stride/blob/d92a6f9aca0042bc4c61697b7e4fa975c827bdfe/test/fixtures/multi-session.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Eduardo Silva Navarrete",
+      "licenseFile": "LICENSES/avlisodraude-stride-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 3,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Running",
+        "streams": ["heart", "elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "fit/stride-sample-run.fit",
+      "format": "FIT",
+      "description": "601-point running FIT activity (paired with TCX)",
+      "sizeBytes": 13973,
+      "sha256": "e803e06d5258cd6526e55006b22e3bf189b59c4c18789007fe64d42bbebb02cd",
+      "source": {
+        "repo": "avlisodraude/stride",
+        "commit": "d92a6f9aca0042bc4c61697b7e4fa975c827bdfe",
+        "path": "test/fixtures/sample-run.fit",
+        "url": "https://github.com/avlisodraude/stride/blob/d92a6f9aca0042bc4c61697b7e4fa975c827bdfe/test/fixtures/sample-run.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Eduardo Silva Navarrete",
+      "licenseFile": "LICENSES/avlisodraude-stride-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 601,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Running",
+        "streams": ["heart", "cadence", "elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "fit/unterminated-strings.fit",
+      "format": "FIT",
+      "description": "FIT file containing unterminated string fields",
+      "sizeBytes": 3894,
+      "sha256": "f552a9f0cd54204e0d702e0ac240dfde439f34a2b326ffb85b9c92e8ec5c7ace",
+      "source": {
+        "repo": "tormoder/fit",
+        "commit": "e0d27005ab71b74f34a64f9fab836d375fac875b",
+        "path": "testdata/misc/unterminated-strings.fit",
+        "url": "https://github.com/tormoder/fit/blob/e0d27005ab71b74f34a64f9fab836d375fac875b/testdata/misc/unterminated-strings.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2015 Tormod Erevik Lea",
+      "licenseFile": "LICENSES/tormoder-fit-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 33,
+        "hasGps": false,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Cycling",
+        "streams": ["heart", "cadence", "power", "calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "fit/wahoo-elemnt-bolt-dev-id.fit",
+      "format": "FIT",
+      "description": "Wahoo ELEMNT BOLT with missing application_id in developer_data_id",
+      "sizeBytes": 5094,
+      "sha256": "dc8cc83b2a0f89c7ea9921bbbe6e9036306d8ed579ded13915ea3adb13ce112a",
+      "source": {
+        "repo": "polyvertex/fitdecode",
+        "commit": "130028b01974605e33f7d3bb59ce69dd5ef74412",
+        "path": "tests/files/invalid/elemnt-bolt-no-application-id-inside-developer-data-id.fit",
+        "url": "https://github.com/polyvertex/fitdecode/blob/130028b01974605e33f7d3bb59ce69dd5ef74412/tests/files/invalid/elemnt-bolt-no-application-id-inside-developer-data-id.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2018-present Jean-Charles Lefebvre",
+      "licenseFile": "LICENSES/polyvertex-fitdecode-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 132,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Cycling",
+        "streams": ["cadence", "power", "elevation", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "fit/wahoo-elemnt-ride.fit",
+      "format": "FIT",
+      "description": "Wahoo ELEMNT cycling activity",
+      "sizeBytes": 715726,
+      "sha256": "3f73dc39741c63f3883e2db9f80447f421a3845e7313d900a8ec66629b49a656",
+      "source": {
+        "repo": "polyvertex/fitdecode",
+        "commit": "130028b01974605e33f7d3bb59ce69dd5ef74412",
+        "path": "tests/files/2019-02-17-062644-ELEMNT-297E-195-0.fit",
+        "url": "https://github.com/polyvertex/fitdecode/blob/130028b01974605e33f7d3bb59ce69dd5ef74412/tests/files/2019-02-17-062644-ELEMNT-297E-195-0.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2018-present Jean-Charles Lefebvre",
+      "licenseFile": "LICENSES/polyvertex-fitdecode-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 13471,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Cycling",
+        "streams": [
+          "heart",
+          "cadence",
+          "power",
+          "elevation",
+          "calories",
+          "laps"
+        ],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/activereader-course.gpx",
+      "format": "GPX",
+      "description": "4,990-point GPX course track with repeated points",
+      "sizeBytes": 659302,
+      "sha256": "6bb098bbd68c546093d8981e4c0688b41f1893594a0dcbf5d200b47cf4619de6",
+      "source": {
+        "repo": "aaron-schroeder/activereader",
+        "commit": "fafe078e5e9c9183784e1f27ff53e288bd0cc7e9",
+        "path": "tests/testcourse.gpx",
+        "url": "https://github.com/aaron-schroeder/activereader/blob/fafe078e5e9c9183784e1f27ff53e288bd0cc7e9/tests/testcourse.gpx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2021 Aaron Schroeder",
+      "licenseFile": "LICENSES/aaron-schroeder-activereader-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 4990,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["elevation"],
+        "issues": ["repeat"]
+      }
+    },
+    {
+      "path": "gpx/activereader-sample.gpx",
+      "format": "GPX",
+      "description": "Sample GPX activity from activereader",
+      "sizeBytes": 17744,
+      "sha256": "345e0c1a79f222bf214a6219f8eaceb9881ba6cf28863c1fae9f5fb86c7d2fb5",
+      "source": {
+        "repo": "aaron-schroeder/activereader",
+        "commit": "fafe078e5e9c9183784e1f27ff53e288bd0cc7e9",
+        "path": "tests/testdata.gpx",
+        "url": "https://github.com/aaron-schroeder/activereader/blob/fafe078e5e9c9183784e1f27ff53e288bd0cc7e9/tests/testdata.gpx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2021 Aaron Schroeder",
+      "licenseFile": "LICENSES/aaron-schroeder-activereader-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 46,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Running",
+        "streams": ["heart", "cadence", "elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/apple-watch-route.gpx",
+      "format": "GPX",
+      "description": "Apple Watch route GPX export",
+      "sizeBytes": 10327,
+      "sha256": "b876d767fd2b33778a020793926703296ed0bd2aa80e0ff1d367d6d07ddbb7db",
+      "source": {
+        "repo": "placemark/togeojson",
+        "commit": "919864c7b21ce91d3e24f67ec2400f497f09bfb6",
+        "path": "test/data/apple_watch_route.gpx",
+        "url": "https://github.com/placemark/togeojson/blob/919864c7b21ce91d3e24f67ec2400f497f09bfb6/test/data/apple_watch_route.gpx"
+      },
+      "license": "BSD-2-Clause",
+      "copyright": "Copyright (c) 2019 Tom MacWright, Mapbox",
+      "licenseFile": "LICENSES/placemark-togeojson-BSD-2-Clause.txt",
+      "expect": {
+        "status": "valid",
+        "points": 44,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/brouter-with-link.gpx",
+      "format": "GPX",
+      "description": "BRouter cycling route GPX",
+      "sizeBytes": 11840,
+      "sha256": "d05360d17f23a7d252ec0d1890dc2ccec1b0778c72f1bf2b06d5404a8629bfef",
+      "source": {
+        "repo": "tkrajina/gpxpy",
+        "commit": "f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf",
+        "path": "test_files/brouter_with_link.gpx",
+        "url": "https://github.com/tkrajina/gpxpy/blob/f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf/test_files/brouter_with_link.gpx"
+      },
+      "license": "Apache-2.0",
+      "copyright": "Copyright 2010-2012 Tomo Krajina and contributors",
+      "licenseFile": "LICENSES/tkrajina-gpxpy-Apache-2.0.txt",
+      "noticeFile": "LICENSES/tkrajina-gpxpy-NOTICE.txt",
+      "expect": {
+        "status": "valid",
+        "points": 169,
+        "hasGps": true,
+        "hasTimestamps": false,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/caltopo-export.gpx",
+      "format": "GPX",
+      "description": "CalTopo GPX export",
+      "sizeBytes": 1772,
+      "sha256": "edd400e945cf3cc20dcb70f7bfc69280b0e1090399b9769a16648424575e9b5f",
+      "source": {
+        "repo": "georust/gpx",
+        "commit": "7ad83e33e64350c6a4893243b77bb3e474db56b5",
+        "path": "tests/fixtures/caltopo-export.gpx",
+        "url": "https://github.com/georust/gpx/blob/7ad83e33e64350c6a4893243b77bb3e474db56b5/tests/fixtures/caltopo-export.gpx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2017 Brendan Ashworth",
+      "licenseFile": "LICENSES/georust-gpx-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 6,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["elevation"],
+        "issues": ["repeat"]
+      }
+    },
+    {
+      "path": "gpx/dav-track-5k.gpx",
+      "format": "GPX",
+      "description": "5K track run GPX (paired with TCX)",
+      "sizeBytes": 39915,
+      "sha256": "8bb392a1e0d26d31b824c7149c9cb2bebad7066eaac3fd6a7bc986645b2ddea7",
+      "source": {
+        "repo": "cjoakim/ggps-py",
+        "commit": "30ec744984c68b3180f461af78b6a5c60bce8edf",
+        "path": "data/dav_track_5k.gpx",
+        "url": "https://github.com/cjoakim/ggps-py/blob/30ec744984c68b3180f461af78b6a5c60bce8edf/data/dav_track_5k.gpx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Chris Joakim",
+      "licenseFile": "LICENSES/cjoakim-ggps-py-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 245,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/empty-ele.gpx",
+      "format": "GPX",
+      "description": "GPX containing an empty <ele/> element",
+      "sizeBytes": 585,
+      "sha256": "6008c72750c977f03a1808d1458f700389a5ad986fb7a9e177c1cb6a4040c35d",
+      "source": {
+        "repo": "placemark/togeojson",
+        "commit": "919864c7b21ce91d3e24f67ec2400f497f09bfb6",
+        "path": "test/data/empty_ele.gpx",
+        "url": "https://github.com/placemark/togeojson/blob/919864c7b21ce91d3e24f67ec2400f497f09bfb6/test/data/empty_ele.gpx"
+      },
+      "license": "BSD-2-Clause",
+      "copyright": "Copyright (c) 2019 Tom MacWright, Mapbox",
+      "licenseFile": "LICENSES/placemark-togeojson-BSD-2-Clause.txt",
+      "expect": {
+        "status": "valid",
+        "points": 2,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": [],
+        "issues": ["repeat"]
+      }
+    },
+    {
+      "path": "gpx/empty-segment.gpx",
+      "format": "GPX",
+      "description": "Track containing an empty <trkseg> alongside populated segments",
+      "sizeBytes": 2158,
+      "sha256": "2a48b06b106b2ce1ff14c91d907765101a7238e4db3fa954fd210867aefc27f0",
+      "source": {
+        "repo": "tkrajina/gpxpy",
+        "commit": "f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf",
+        "path": "test_files/track-with-empty-segment.gpx",
+        "url": "https://github.com/tkrajina/gpxpy/blob/f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf/test_files/track-with-empty-segment.gpx"
+      },
+      "license": "Apache-2.0",
+      "copyright": "Copyright 2010-2012 Tomo Krajina and contributors",
+      "licenseFile": "LICENSES/tkrajina-gpxpy-Apache-2.0.txt",
+      "noticeFile": "LICENSES/tkrajina-gpxpy-NOTICE.txt",
+      "expect": {
+        "status": "valid",
+        "points": 9,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/garmin-activity.gpx",
+      "format": "GPX",
+      "description": "Garmin activity GPX track",
+      "sizeBytes": 367086,
+      "sha256": "6fcec98463020575898d02426b6c8183d1d16ed29ff5b880e93f58a46444d51a",
+      "source": {
+        "repo": "georust/gpx",
+        "commit": "7ad83e33e64350c6a4893243b77bb3e474db56b5",
+        "path": "tests/fixtures/garmin-activity.gpx",
+        "url": "https://github.com/georust/gpx/blob/7ad83e33e64350c6a4893243b77bb3e474db56b5/tests/fixtures/garmin-activity.gpx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2017 Brendan Ashworth",
+      "licenseFile": "LICENSES/georust-gpx-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 988,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Running",
+        "streams": ["heart", "cadence", "elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/gpx10-all-fields.gpx",
+      "format": "GPX",
+      "description": "GPX 1.0 schema covering all fields",
+      "sizeBytes": 3716,
+      "sha256": "139b0410e433957cd891869870fb29098838de2229fc5043917dd03feb458359",
+      "source": {
+        "repo": "tkrajina/gpxpy",
+        "commit": "f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf",
+        "path": "test_files/gpx1.0_with_all_fields.gpx",
+        "url": "https://github.com/tkrajina/gpxpy/blob/f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf/test_files/gpx1.0_with_all_fields.gpx"
+      },
+      "license": "Apache-2.0",
+      "copyright": "Copyright 2010-2012 Tomo Krajina and contributors",
+      "licenseFile": "LICENSES/tkrajina-gpxpy-Apache-2.0.txt",
+      "noticeFile": "LICENSES/tkrajina-gpxpy-NOTICE.txt",
+      "expect": {
+        "status": "valid",
+        "points": 1,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/gpx10-with-speed.gpx",
+      "format": "GPX",
+      "description": "GPX 1.0 track containing per-point <speed> elements",
+      "sizeBytes": 745,
+      "sha256": "e02179a6a273c77f4d19af3299334b394adcfe2981276d8cdb9069c1de607c71",
+      "source": {
+        "repo": "tkrajina/gpxpy",
+        "commit": "f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf",
+        "path": "test_files/track_with_speed.gpx",
+        "url": "https://github.com/tkrajina/gpxpy/blob/f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf/test_files/track_with_speed.gpx"
+      },
+      "license": "Apache-2.0",
+      "copyright": "Copyright 2010-2012 Tomo Krajina and contributors",
+      "licenseFile": "LICENSES/tkrajina-gpxpy-Apache-2.0.txt",
+      "noticeFile": "LICENSES/tkrajina-gpxpy-NOTICE.txt",
+      "expect": {
+        "status": "valid",
+        "points": 3,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/gpx11-all-fields.gpx",
+      "format": "GPX",
+      "description": "GPX 1.1 schema covering all fields",
+      "sizeBytes": 5247,
+      "sha256": "d5a0db5b0ab16b924996817d88bbb8617a304622ac21fd895bf4bdab9a8cc2ff",
+      "source": {
+        "repo": "tkrajina/gpxpy",
+        "commit": "f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf",
+        "path": "test_files/gpx1.1_with_all_fields.gpx",
+        "url": "https://github.com/tkrajina/gpxpy/blob/f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf/test_files/gpx1.1_with_all_fields.gpx"
+      },
+      "license": "Apache-2.0",
+      "copyright": "Copyright 2010-2012 Tomo Krajina and contributors",
+      "licenseFile": "LICENSES/tkrajina-gpxpy-Apache-2.0.txt",
+      "noticeFile": "LICENSES/tkrajina-gpxpy-NOTICE.txt",
+      "expect": {
+        "status": "valid",
+        "points": 1,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/invalid-empty-trk.gpx",
+      "format": "GPX",
+      "description": "GPX with empty track and zero trackpoints",
+      "sizeBytes": 339,
+      "sha256": "4ba41ddff7f0ba5fdebd84bd881c5cc7c213ea33c290fcfbcb204352fadb49ad",
+      "source": {
+        "repo": "placemark/togeojson",
+        "commit": "919864c7b21ce91d3e24f67ec2400f497f09bfb6",
+        "path": "test/data/empty_trk.gpx",
+        "url": "https://github.com/placemark/togeojson/blob/919864c7b21ce91d3e24f67ec2400f497f09bfb6/test/data/empty_trk.gpx"
+      },
+      "license": "BSD-2-Clause",
+      "copyright": "Copyright (c) 2019 Tom MacWright, Mapbox",
+      "licenseFile": "LICENSES/placemark-togeojson-BSD-2-Clause.txt",
+      "expect": {
+        "status": "error",
+        "errorIncludes": "No trackpoints"
+      }
+    },
+    {
+      "path": "gpx/invalid-unicode-bom-waypoints-only.gpx",
+      "format": "GPX",
+      "description": "UTF-8 BOM GPX containing only waypoints and no trackpoints",
+      "sizeBytes": 438,
+      "sha256": "c3abfd432512a98aba54341a6908af613ac45e7214031941ae2a223d7de6ec78",
+      "source": {
+        "repo": "tkrajina/gpxpy",
+        "commit": "f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf",
+        "path": "test_files/unicode_with_bom.gpx",
+        "url": "https://github.com/tkrajina/gpxpy/blob/f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf/test_files/unicode_with_bom.gpx"
+      },
+      "license": "Apache-2.0",
+      "copyright": "Copyright 2010-2012 Tomo Krajina and contributors",
+      "licenseFile": "LICENSES/tkrajina-gpxpy-Apache-2.0.txt",
+      "noticeFile": "LICENSES/tkrajina-gpxpy-NOTICE.txt",
+      "expect": {
+        "status": "error",
+        "errorIncludes": "No trackpoints"
+      }
+    },
+    {
+      "path": "gpx/invalid-waypoints-only.gpx",
+      "format": "GPX",
+      "description": "Waypoint-only GPX with no track or route points",
+      "sizeBytes": 1946,
+      "sha256": "eff24dc7b4d61cb8e2555436f006c36212480dc32c685392973742483df8773b",
+      "source": {
+        "repo": "placemark/togeojson",
+        "commit": "919864c7b21ce91d3e24f67ec2400f497f09bfb6",
+        "path": "test/data/wpt.gpx",
+        "url": "https://github.com/placemark/togeojson/blob/919864c7b21ce91d3e24f67ec2400f497f09bfb6/test/data/wpt.gpx"
+      },
+      "license": "BSD-2-Clause",
+      "copyright": "Copyright (c) 2019 Tom MacWright, Mapbox",
+      "licenseFile": "LICENSES/placemark-togeojson-BSD-2-Clause.txt",
+      "expect": {
+        "status": "error",
+        "errorIncludes": "No trackpoints"
+      }
+    },
+    {
+      "path": "gpx/missing-values.gpx",
+      "format": "GPX",
+      "description": "GPX with partially missing trackpoint fields",
+      "sizeBytes": 1789,
+      "sha256": "7839d835fe09a4001450d9c7bab31e858e8cbc08d42396df4f9b8899ee531aa3",
+      "source": {
+        "repo": "placemark/togeojson",
+        "commit": "919864c7b21ce91d3e24f67ec2400f497f09bfb6",
+        "path": "test/data/gpx_missing_values.gpx",
+        "url": "https://github.com/placemark/togeojson/blob/919864c7b21ce91d3e24f67ec2400f497f09bfb6/test/data/gpx_missing_values.gpx"
+      },
+      "license": "BSD-2-Clause",
+      "copyright": "Copyright (c) 2019 Tom MacWright, Mapbox",
+      "licenseFile": "LICENSES/placemark-togeojson-BSD-2-Clause.txt",
+      "expect": {
+        "status": "valid",
+        "points": 9,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["heart", "cadence"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/multitrack.gpx",
+      "format": "GPX",
+      "description": "GPX file with multiple tracks",
+      "sizeBytes": 17315,
+      "sha256": "a64e3005131786ea7bbe815a62ea3a5ff18830fababba4c69decd74d391be0ff",
+      "source": {
+        "repo": "placemark/togeojson",
+        "commit": "919864c7b21ce91d3e24f67ec2400f497f09bfb6",
+        "path": "test/data/multitrackgpx.gpx",
+        "url": "https://github.com/placemark/togeojson/blob/919864c7b21ce91d3e24f67ec2400f497f09bfb6/test/data/multitrackgpx.gpx"
+      },
+      "license": "BSD-2-Clause",
+      "copyright": "Copyright (c) 2019 Tom MacWright, Mapbox",
+      "licenseFile": "LICENSES/placemark-togeojson-BSD-2-Clause.txt",
+      "expect": {
+        "status": "valid",
+        "points": 117,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/no-elevations.gpx",
+      "format": "GPX",
+      "description": "Real track without elevation values",
+      "sizeBytes": 29044,
+      "sha256": "d5e6fb001203f4515cb7778dd86035fbedf250c47d6b74ebb72fcda63fd2bbb8",
+      "source": {
+        "repo": "tkrajina/gpxpy",
+        "commit": "f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf",
+        "path": "test_files/cerknicko-jezero-without-elevations.gpx",
+        "url": "https://github.com/tkrajina/gpxpy/blob/f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf/test_files/cerknicko-jezero-without-elevations.gpx"
+      },
+      "license": "Apache-2.0",
+      "copyright": "Copyright 2010-2012 Tomo Krajina and contributors",
+      "licenseFile": "LICENSES/tkrajina-gpxpy-Apache-2.0.txt",
+      "noticeFile": "LICENSES/tkrajina-gpxpy-NOTICE.txt",
+      "expect": {
+        "status": "valid",
+        "points": 296,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": [],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/osm-track.gpx",
+      "format": "GPX",
+      "description": "OpenStreetMap GPS trace",
+      "sizeBytes": 30606,
+      "sha256": "045c0bb92e704e51226cd55fc9f6178a696b50dd60af750c626f3d4086e02d37",
+      "source": {
+        "repo": "placemark/togeojson",
+        "commit": "919864c7b21ce91d3e24f67ec2400f497f09bfb6",
+        "path": "test/data/osm.gpx",
+        "url": "https://github.com/placemark/togeojson/blob/919864c7b21ce91d3e24f67ec2400f497f09bfb6/test/data/osm.gpx"
+      },
+      "license": "BSD-2-Clause",
+      "copyright": "Copyright (c) 2019 Tom MacWright, Mapbox",
+      "licenseFile": "LICENSES/placemark-togeojson-BSD-2-Clause.txt",
+      "expect": {
+        "status": "valid",
+        "points": 420,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": [],
+        "issues": ["repeat"]
+      }
+    },
+    {
+      "path": "gpx/osmand-bad-coordinates.gpx",
+      "format": "GPX",
+      "description": "OsmAnd+ GPX containing non-numeric lat/lon attributes ('undefined')",
+      "sizeBytes": 833,
+      "sha256": "387611dc9011f2186ac9b9062a83848c9262add0586aad9edb90668f7c467764",
+      "source": {
+        "repo": "placemark/togeojson",
+        "commit": "919864c7b21ce91d3e24f67ec2400f497f09bfb6",
+        "path": "test/data/bad.gpx",
+        "url": "https://github.com/placemark/togeojson/blob/919864c7b21ce91d3e24f67ec2400f497f09bfb6/test/data/bad.gpx"
+      },
+      "license": "BSD-2-Clause",
+      "copyright": "Copyright (c) 2019 Tom MacWright, Mapbox",
+      "licenseFile": "LICENSES/placemark-togeojson-BSD-2-Clause.txt",
+      "expect": {
+        "status": "valid",
+        "points": 2,
+        "hasGps": false,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": [],
+        "issues": ["repeat"]
+      }
+    },
+    {
+      "path": "gpx/outdooractive-export.gpx",
+      "format": "GPX",
+      "description": "Outdooractive GPX export",
+      "sizeBytes": 3763,
+      "sha256": "0fd53d02330e0c5d046e434ce9e1e1bfaa403bdd531a9639df7b268ba2a64456",
+      "source": {
+        "repo": "georust/gpx",
+        "commit": "7ad83e33e64350c6a4893243b77bb3e474db56b5",
+        "path": "tests/fixtures/outdooractive-export.gpx",
+        "url": "https://github.com/georust/gpx/blob/7ad83e33e64350c6a4893243b77bb3e474db56b5/tests/fixtures/outdooractive-export.gpx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2017 Brendan Ashworth",
+      "licenseFile": "LICENSES/georust-gpx-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 9,
+        "hasGps": true,
+        "hasTimestamps": false,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/partial-timestamps.gpx",
+      "format": "GPX",
+      "description": "Real GPX 1.0 track with partially missing timestamps (291 untimed + 5 timed points)",
+      "sizeBytes": 25850,
+      "sha256": "de901607a7b0e02b2a1a644bfca19ec4c08efd5f3113d6be58192e00ee05e6f0",
+      "source": {
+        "repo": "tkrajina/gpxpy",
+        "commit": "f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf",
+        "path": "test_files/cerknicko-without-times.gpx",
+        "url": "https://github.com/tkrajina/gpxpy/blob/f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf/test_files/cerknicko-without-times.gpx"
+      },
+      "license": "Apache-2.0",
+      "copyright": "Copyright 2010-2012 Tomo Krajina and contributors",
+      "licenseFile": "LICENSES/tkrajina-gpxpy-Apache-2.0.txt",
+      "noticeFile": "LICENSES/tkrajina-gpxpy-NOTICE.txt",
+      "expect": {
+        "status": "valid",
+        "points": 296,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/pre-1970-timestamps.gpx",
+      "format": "GPX",
+      "description": "GPX 1.0 track with pre-1970 (1901) high-precision fractional timestamps",
+      "sizeBytes": 23290,
+      "sha256": "ed9fe789e69b47349fda26001a68f5eddec878cd0d48b3c241811c2bfa2c7f7d",
+      "source": {
+        "repo": "tkrajina/gpxpy",
+        "commit": "f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf",
+        "path": "test_files/Mojstrovka.gpx",
+        "url": "https://github.com/tkrajina/gpxpy/blob/f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf/test_files/Mojstrovka.gpx"
+      },
+      "license": "Apache-2.0",
+      "copyright": "Copyright 2010-2012 Tomo Krajina and contributors",
+      "licenseFile": "LICENSES/tkrajina-gpxpy-Apache-2.0.txt",
+      "noticeFile": "LICENSES/tkrajina-gpxpy-NOTICE.txt",
+      "expect": {
+        "status": "valid",
+        "points": 184,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["elevation"],
+        "issues": ["repeat"]
+      }
+    },
+    {
+      "path": "gpx/route-only.gpx",
+      "format": "GPX",
+      "description": "Route-only GPX using <rte>/<rtept> fallback",
+      "sizeBytes": 4382,
+      "sha256": "140b474f34e2e40be8909c6a60e349e62c6e83ee3315b944e48a2731cdc5c295",
+      "source": {
+        "repo": "tkrajina/gpxpy",
+        "commit": "f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf",
+        "path": "test_files/route.gpx",
+        "url": "https://github.com/tkrajina/gpxpy/blob/f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf/test_files/route.gpx"
+      },
+      "license": "Apache-2.0",
+      "copyright": "Copyright 2010-2012 Tomo Krajina and contributors",
+      "licenseFile": "LICENSES/tkrajina-gpxpy-Apache-2.0.txt",
+      "noticeFile": "LICENSES/tkrajina-gpxpy-NOTICE.txt",
+      "expect": {
+        "status": "valid",
+        "points": 55,
+        "hasGps": true,
+        "hasTimestamps": false,
+        "laps": 0,
+        "sport": "Other",
+        "streams": [],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/run-gpxtpx.gpx",
+      "format": "GPX",
+      "description": "Running GPX with Garmin TrackPointExtension sensors",
+      "sizeBytes": 11449,
+      "sha256": "547bf01b60378f71aa779b8cb6e78a875f191d7bb86549218ad6390c9687a5e7",
+      "source": {
+        "repo": "placemark/togeojson",
+        "commit": "919864c7b21ce91d3e24f67ec2400f497f09bfb6",
+        "path": "test/data/run_gpxtpx.gpx",
+        "url": "https://github.com/placemark/togeojson/blob/919864c7b21ce91d3e24f67ec2400f497f09bfb6/test/data/run_gpxtpx.gpx"
+      },
+      "license": "BSD-2-Clause",
+      "copyright": "Copyright (c) 2019 Tom MacWright, Mapbox",
+      "licenseFile": "LICENSES/placemark-togeojson-BSD-2-Clause.txt",
+      "expect": {
+        "status": "valid",
+        "points": 42,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["heart", "elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/strava-activity.gpx",
+      "format": "GPX",
+      "description": "Strava GPX export",
+      "sizeBytes": 3082,
+      "sha256": "898ee259a8340f2f607366bb74baff0ec53b09aa1e1ddbc7194f827351f6c3e3",
+      "source": {
+        "repo": "placemark/togeojson",
+        "commit": "919864c7b21ce91d3e24f67ec2400f497f09bfb6",
+        "path": "test/data/strava.gpx",
+        "url": "https://github.com/placemark/togeojson/blob/919864c7b21ce91d3e24f67ec2400f497f09bfb6/test/data/strava.gpx"
+      },
+      "license": "BSD-2-Clause",
+      "copyright": "Copyright (c) 2019 Tom MacWright, Mapbox",
+      "licenseFile": "LICENSES/placemark-togeojson-BSD-2-Clause.txt",
+      "expect": {
+        "status": "valid",
+        "points": 3,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["heart", "cadence", "power", "elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/strava-route.gpx",
+      "format": "GPX",
+      "description": "Strava route GPX",
+      "sizeBytes": 10661,
+      "sha256": "0b735eb71eea07a7beb3c6559b942f08b8dc379cad3b8210f96c70c29415ea56",
+      "source": {
+        "repo": "georust/gpx",
+        "commit": "7ad83e33e64350c6a4893243b77bb3e474db56b5",
+        "path": "tests/fixtures/strava_route_example.gpx",
+        "url": "https://github.com/georust/gpx/blob/7ad83e33e64350c6a4893243b77bb3e474db56b5/tests/fixtures/strava_route_example.gpx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2017 Brendan Ashworth",
+      "licenseFile": "LICENSES/georust-gpx-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 113,
+        "hasGps": true,
+        "hasTimestamps": false,
+        "laps": 0,
+        "sport": "Running",
+        "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/stride-climb.gpx",
+      "format": "GPX",
+      "description": "Climbing run GPX track",
+      "sizeBytes": 2363,
+      "sha256": "2910a70d1cc2130f4e700ebf1e15367f2c2891fb24f730b4a72d0fc9c378200c",
+      "source": {
+        "repo": "avlisodraude/stride",
+        "commit": "d92a6f9aca0042bc4c61697b7e4fa975c827bdfe",
+        "path": "test/fixtures/gpx-climb.gpx",
+        "url": "https://github.com/avlisodraude/stride/blob/d92a6f9aca0042bc4c61697b7e4fa975c827bdfe/test/fixtures/gpx-climb.gpx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Eduardo Silva Navarrete",
+      "licenseFile": "LICENSES/avlisodraude-stride-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 17,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/stride-malformed-lat.gpx",
+      "format": "GPX",
+      "description": "GPX mixing valid trackpoints with a malformed latitude attribute",
+      "sizeBytes": 622,
+      "sha256": "c0770d0c14c00569edde70d2f4de185f120f40663f8cbd6e8c2deb85335f4576",
+      "source": {
+        "repo": "avlisodraude/stride",
+        "commit": "d92a6f9aca0042bc4c61697b7e4fa975c827bdfe",
+        "path": "test/fixtures/gpx-malformed-lat.gpx",
+        "url": "https://github.com/avlisodraude/stride/blob/d92a6f9aca0042bc4c61697b7e4fa975c827bdfe/test/fixtures/gpx-malformed-lat.gpx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Eduardo Silva Navarrete",
+      "licenseFile": "LICENSES/avlisodraude-stride-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 3,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Running",
+        "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/stride-multi-trk-second-name.gpx",
+      "format": "GPX",
+      "description": "Multi-track GPX where only the second track has a <name>",
+      "sizeBytes": 636,
+      "sha256": "fea91d35a0827aec938205ef85d24fc88a6030791b96edc843e2a4ad71a0aa1a",
+      "source": {
+        "repo": "avlisodraude/stride",
+        "commit": "d92a6f9aca0042bc4c61697b7e4fa975c827bdfe",
+        "path": "test/fixtures/gpx-multi-trk-second-name.gpx",
+        "url": "https://github.com/avlisodraude/stride/blob/d92a6f9aca0042bc4c61697b7e4fa975c827bdfe/test/fixtures/gpx-multi-trk-second-name.gpx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Eduardo Silva Navarrete",
+      "licenseFile": "LICENSES/avlisodraude-stride-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 3,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Cycling",
+        "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/stride-multi-trk.gpx",
+      "format": "GPX",
+      "description": "GPX with multiple <trk> elements",
+      "sizeBytes": 1066,
+      "sha256": "9b5f55647b38151ef3a1ce558b8e3019c2e0d35ecd46e62d79a8f8dd5f289b8a",
+      "source": {
+        "repo": "avlisodraude/stride",
+        "commit": "d92a6f9aca0042bc4c61697b7e4fa975c827bdfe",
+        "path": "test/fixtures/gpx-multi-trk.gpx",
+        "url": "https://github.com/avlisodraude/stride/blob/d92a6f9aca0042bc4c61697b7e4fa975c827bdfe/test/fixtures/gpx-multi-trk.gpx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Eduardo Silva Navarrete",
+      "licenseFile": "LICENSES/avlisodraude-stride-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 5,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Running",
+        "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/stride-prefixed-run.gpx",
+      "format": "GPX",
+      "description": "GPX using prefixed XML namespace elements (<gpx:gpx>)",
+      "sizeBytes": 735,
+      "sha256": "40f30eee9f9b65fbccb05ed4c45510be87eb19a5182410059b438b646f520192",
+      "source": {
+        "repo": "avlisodraude/stride",
+        "commit": "d92a6f9aca0042bc4c61697b7e4fa975c827bdfe",
+        "path": "test/fixtures/prefixed-run.gpx",
+        "url": "https://github.com/avlisodraude/stride/blob/d92a6f9aca0042bc4c61697b7e4fa975c827bdfe/test/fixtures/prefixed-run.gpx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Eduardo Silva Navarrete",
+      "licenseFile": "LICENSES/avlisodraude-stride-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 2,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["heart"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/stride-single-trk-multi-seg.gpx",
+      "format": "GPX",
+      "description": "Single-track GPX split across multiple <trkseg> segments",
+      "sizeBytes": 891,
+      "sha256": "7bce32aa44bf4769762de03fc7e5a42d3a3833c891021b6e495484406019efbe",
+      "source": {
+        "repo": "avlisodraude/stride",
+        "commit": "d92a6f9aca0042bc4c61697b7e4fa975c827bdfe",
+        "path": "test/fixtures/gpx-single-trk-multi-seg.gpx",
+        "url": "https://github.com/avlisodraude/stride/blob/d92a6f9aca0042bc4c61697b7e4fa975c827bdfe/test/fixtures/gpx-single-trk-multi-seg.gpx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Eduardo Silva Navarrete",
+      "licenseFile": "LICENSES/avlisodraude-stride-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 5,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Running",
+        "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/subsecond-timestamps.gpx",
+      "format": "GPX",
+      "description": "Track with sub-second ISO timestamps",
+      "sizeBytes": 983,
+      "sha256": "62be2ac02a85e1e44f78160883501ace86f4569236b3955eef96fd5dc73c9d6c",
+      "source": {
+        "repo": "tkrajina/gpxpy",
+        "commit": "f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf",
+        "path": "test_files/track-with-less-sec-time.gpx",
+        "url": "https://github.com/tkrajina/gpxpy/blob/f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf/test_files/track-with-less-sec-time.gpx"
+      },
+      "license": "Apache-2.0",
+      "copyright": "Copyright 2010-2012 Tomo Krajina and contributors",
+      "licenseFile": "LICENSES/tkrajina-gpxpy-Apache-2.0.txt",
+      "noticeFile": "LICENSES/tkrajina-gpxpy-NOTICE.txt",
+      "expect": {
+        "status": "valid",
+        "points": 2,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Running",
+        "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/wahoo-example.gpx",
+      "format": "GPX",
+      "description": "Wahoo activity GPX",
+      "sizeBytes": 711,
+      "sha256": "80fdbe73083af712e39df72e15c3526e6c81b26cd94c0081731650d46dc7c6b9",
+      "source": {
+        "repo": "georust/gpx",
+        "commit": "7ad83e33e64350c6a4893243b77bb3e474db56b5",
+        "path": "tests/fixtures/wahoo_example.gpx",
+        "url": "https://github.com/georust/gpx/blob/7ad83e33e64350c6a4893243b77bb3e474db56b5/tests/fixtures/wahoo_example.gpx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2017 Brendan Ashworth",
+      "licenseFile": "LICENSES/georust-gpx-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 3,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": [],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/xml-comments.gpx",
+      "format": "GPX",
+      "description": "GPX containing inline XML comments",
+      "sizeBytes": 525,
+      "sha256": "17d067d284d4993cb8de8a911ce09292c82d8d16967cf336644dbf20dea9396c",
+      "source": {
+        "repo": "tkrajina/gpxpy",
+        "commit": "f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf",
+        "path": "test_files/gpx-with-node-with-comments.gpx",
+        "url": "https://github.com/tkrajina/gpxpy/blob/f8a8a9c9f0086ebc65f5c7ffb22deace91e172bf/test_files/gpx-with-node-with-comments.gpx"
+      },
+      "license": "Apache-2.0",
+      "copyright": "Copyright 2010-2012 Tomo Krajina and contributors",
+      "licenseFile": "LICENSES/tkrajina-gpxpy-Apache-2.0.txt",
+      "noticeFile": "LICENSES/tkrajina-gpxpy-NOTICE.txt",
+      "expect": {
+        "status": "valid",
+        "points": 1,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "tcx/activereader-sample.tcx",
+      "format": "TCX",
+      "description": "Multi-lap TCX activity from activereader",
+      "sizeBytes": 38847,
+      "sha256": "7cf68523b7e20247ccf0859c77b6239a2e5ee60915c247a9facc10c3270b8196",
+      "source": {
+        "repo": "aaron-schroeder/activereader",
+        "commit": "fafe078e5e9c9183784e1f27ff53e288bd0cc7e9",
+        "path": "tests/testdata.tcx",
+        "url": "https://github.com/aaron-schroeder/activereader/blob/fafe078e5e9c9183784e1f27ff53e288bd0cc7e9/tests/testdata.tcx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2021 Aaron Schroeder",
+      "licenseFile": "LICENSES/aaron-schroeder-activereader-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 49,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 4,
+        "sport": "Running",
+        "streams": ["heart", "cadence", "elevation", "calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "tcx/cross-country-skiing.tcx",
+      "format": "TCX",
+      "description": "Cross-country skiing TCX activity",
+      "sizeBytes": 343269,
+      "sha256": "a8487d0a4342954f0c75bfd07952b82d5285aa27f67ce3ffce1cea0faf087a43",
+      "source": {
+        "repo": "alenrajsp/tcxreader",
+        "commit": "4b0daf5211a7848695918dd84c27ff44891d2e93",
+        "path": "tcxreader/tests/data/cross-country-skiing_activity_1.tcx",
+        "url": "https://github.com/alenrajsp/tcxreader/blob/4b0daf5211a7848695918dd84c27ff44891d2e93/tcxreader/tests/data/cross-country-skiing_activity_1.tcx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2020 Alen Rajšp",
+      "licenseFile": "LICENSES/alenrajsp-tcxreader-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 486,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 2,
+        "sport": "Other",
+        "streams": ["heart", "cadence", "elevation", "calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "tcx/dav-track-5k.tcx",
+      "format": "TCX",
+      "description": "5K track run TCX (paired with GPX)",
+      "sizeBytes": 152806,
+      "sha256": "47787924035ff0b7130f2c68edb9de4eea954004a4eb50d7ae7123da677939b4",
+      "source": {
+        "repo": "cjoakim/ggps-py",
+        "commit": "30ec744984c68b3180f461af78b6a5c60bce8edf",
+        "path": "data/dav_track_5k.tcx",
+        "url": "https://github.com/cjoakim/ggps-py/blob/30ec744984c68b3180f461af78b6a5c60bce8edf/data/dav_track_5k.tcx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Chris Joakim",
+      "licenseFile": "LICENSES/cjoakim-ggps-py-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 245,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 4,
+        "sport": "Running",
+        "streams": ["cadence", "elevation", "calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "tcx/dead-end.tcx",
+      "format": "TCX",
+      "description": "Short TCX edge-case activity",
+      "sizeBytes": 16834,
+      "sha256": "d8444e847e00286756a804769fd6e8671a78e819f39898a53722f5a42d617c19",
+      "source": {
+        "repo": "firefly-cpp/sport-activities-features",
+        "commit": "9f5af1675e5d3b520c012e8648c15d627f0c3e58",
+        "path": "tests/data/dead_end.tcx",
+        "url": "https://github.com/firefly-cpp/sport-activities-features/blob/9f5af1675e5d3b520c012e8648c15d627f0c3e58/tests/data/dead_end.tcx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2020-2026 Iztok Fister Jr. et al.",
+      "licenseFile": "LICENSES/firefly-cpp-sport-activities-features-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 48,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Cycling",
+        "streams": ["elevation", "laps"],
+        "issues": ["jump", "repeat"]
+      }
+    },
+    {
+      "path": "tcx/fitbit-bad-coordinates.tcx",
+      "format": "TCX",
+      "description": "Fitbit Versa TCX with timezone offsets (+01:00) and invalid coordinate strings",
+      "sizeBytes": 3749,
+      "sha256": "cf086c809c922aa89b64096cdcd8eb8e5710192f1b50abb6585b41f367499d93",
+      "source": {
+        "repo": "placemark/togeojson",
+        "commit": "919864c7b21ce91d3e24f67ec2400f497f09bfb6",
+        "path": "test/data/bad.tcx",
+        "url": "https://github.com/placemark/togeojson/blob/919864c7b21ce91d3e24f67ec2400f497f09bfb6/test/data/bad.tcx"
+      },
+      "license": "BSD-2-Clause",
+      "copyright": "Copyright (c) 2019 Tom MacWright, Mapbox",
+      "licenseFile": "LICENSES/placemark-togeojson-BSD-2-Clause.txt",
+      "expect": {
+        "status": "valid",
+        "points": 4,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 2,
+        "sport": "Cycling",
+        "streams": ["heart", "elevation", "calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "tcx/garmin-connect-activity.tcx",
+      "format": "TCX",
+      "description": "Garmin Connect TCX export",
+      "sizeBytes": 203850,
+      "sha256": "5efc46074770ecf26e9849a26e9d895bb757369eb91062b7163f955cd73027c3",
+      "source": {
+        "repo": "placemark/togeojson",
+        "commit": "919864c7b21ce91d3e24f67ec2400f497f09bfb6",
+        "path": "test/data/garmin_connect.tcx",
+        "url": "https://github.com/placemark/togeojson/blob/919864c7b21ce91d3e24f67ec2400f497f09bfb6/test/data/garmin_connect.tcx"
+      },
+      "license": "BSD-2-Clause",
+      "copyright": "Copyright (c) 2019 Tom MacWright, Mapbox",
+      "licenseFile": "LICENSES/placemark-togeojson-BSD-2-Clause.txt",
+      "expect": {
+        "status": "valid",
+        "points": 317,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Cycling",
+        "streams": ["cadence", "power", "elevation", "calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "tcx/garmin-run.tcx",
+      "format": "TCX",
+      "description": "Garmin running activity with laps and heart rate",
+      "sizeBytes": 184221,
+      "sha256": "75ef1eb3aad7a906471f17a1f5cf9c34af151b00f368625fae3921139dd48071",
+      "source": {
+        "repo": "vkurup/python-tcxparser",
+        "commit": "9640e01639f5602107a485db5de9a4ea0309ae9f",
+        "path": "tests/files/test.tcx",
+        "url": "https://github.com/vkurup/python-tcxparser/blob/9640e01639f5602107a485db5de9a4ea0309ae9f/tests/files/test.tcx"
+      },
+      "license": "BSD-2-Clause",
+      "copyright": "Copyright (c) 2013-2025 Vinod Kurup",
+      "licenseFile": "LICENSES/vkurup-python-tcxparser-BSD-2-Clause.txt",
+      "expect": {
+        "status": "valid",
+        "points": 384,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 3,
+        "sport": "Running",
+        "streams": ["heart", "elevation", "calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "tcx/invalid-courses-only.tcx",
+      "format": "TCX",
+      "description": "TCX containing only <Courses> and no <Activities>",
+      "sizeBytes": 10520,
+      "sha256": "408973b702852a4bae6132cb9e0e37f3cbf2a377877f9978ea3822c734d150a2",
+      "source": {
+        "repo": "placemark/togeojson",
+        "commit": "919864c7b21ce91d3e24f67ec2400f497f09bfb6",
+        "path": "test/data/tcx-courses.tcx",
+        "url": "https://github.com/placemark/togeojson/blob/919864c7b21ce91d3e24f67ec2400f497f09bfb6/test/data/tcx-courses.tcx"
+      },
+      "license": "BSD-2-Clause",
+      "copyright": "Copyright (c) 2019 Tom MacWright, Mapbox",
+      "licenseFile": "LICENSES/placemark-togeojson-BSD-2-Clause.txt",
+      "expect": {
+        "status": "error",
+        "errorIncludes": "No activities"
+      }
+    },
+    {
+      "path": "tcx/mapmyride-biking.tcx",
+      "format": "TCX",
+      "description": "MapMyRide cycling TCX export",
+      "sizeBytes": 880563,
+      "sha256": "42e1e79501e6df550118a9abd18ddf7f8b560e913c286b946beb01920b95bfbe",
+      "source": {
+        "repo": "alenrajsp/tcxreader",
+        "commit": "4b0daf5211a7848695918dd84c27ff44891d2e93",
+        "path": "tcxreader/tests/data/mapmyride_biking.tcx",
+        "url": "https://github.com/alenrajsp/tcxreader/blob/4b0daf5211a7848695918dd84c27ff44891d2e93/tcxreader/tests/data/mapmyride_biking.tcx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2020 Alen Rajšp",
+      "licenseFile": "LICENSES/alenrajsp-tcxreader-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 3112,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Cycling",
+        "streams": ["elevation", "calories", "laps"],
+        "issues": ["number"]
+      }
+    },
+    {
+      "path": "tcx/missing-values.tcx",
+      "format": "TCX",
+      "description": "TCX trackpoints with missing optional fields",
+      "sizeBytes": 4685,
+      "sha256": "380774850b08ae235eb43a9ae39627907a92d8115cc380391f5f8db2c1334c5b",
+      "source": {
+        "repo": "placemark/togeojson",
+        "commit": "919864c7b21ce91d3e24f67ec2400f497f09bfb6",
+        "path": "test/data/tcx_missing_values.tcx",
+        "url": "https://github.com/placemark/togeojson/blob/919864c7b21ce91d3e24f67ec2400f497f09bfb6/test/data/tcx_missing_values.tcx"
+      },
+      "license": "BSD-2-Clause",
+      "copyright": "Copyright (c) 2019 Tom MacWright, Mapbox",
+      "licenseFile": "LICENSES/placemark-togeojson-BSD-2-Clause.txt",
+      "expect": {
+        "status": "valid",
+        "points": 14,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 3,
+        "sport": "Cycling",
+        "streams": ["heart", "cadence", "power", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "tcx/no-hr.tcx",
+      "format": "TCX",
+      "description": "TCX activity without heart rate sensor data",
+      "sizeBytes": 150031,
+      "sha256": "61e4a570ce7dc460563a17a53c12abe935a19d20e0cb722168cd06427edd169a",
+      "source": {
+        "repo": "vkurup/python-tcxparser",
+        "commit": "9640e01639f5602107a485db5de9a4ea0309ae9f",
+        "path": "tests/files/no_hr.tcx",
+        "url": "https://github.com/vkurup/python-tcxparser/blob/9640e01639f5602107a485db5de9a4ea0309ae9f/tests/files/no_hr.tcx"
+      },
+      "license": "BSD-2-Clause",
+      "copyright": "Copyright (c) 2013-2025 Vinod Kurup",
+      "licenseFile": "LICENSES/vkurup-python-tcxparser-BSD-2-Clause.txt",
+      "expect": {
+        "status": "valid",
+        "points": 384,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 3,
+        "sport": "Running",
+        "streams": ["elevation", "calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "tcx/pool-swim.tcx",
+      "format": "TCX",
+      "description": "Indoor pool swim TCX without GPS",
+      "sizeBytes": 11623,
+      "sha256": "fe7667929aa73aa66965fec223ac404b4e0d68d26afb83a756580a296371c64e",
+      "source": {
+        "repo": "firefly-cpp/sport-activities-features",
+        "commit": "9f5af1675e5d3b520c012e8648c15d627f0c3e58",
+        "path": "tests/data/pool_swim-activity_1.tcx",
+        "url": "https://github.com/firefly-cpp/sport-activities-features/blob/9f5af1675e5d3b520c012e8648c15d627f0c3e58/tests/data/pool_swim-activity_1.tcx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2020-2026 Iztok Fister Jr. et al.",
+      "licenseFile": "LICENSES/firefly-cpp-sport-activities-features-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 32,
+        "hasGps": false,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Other",
+        "streams": ["calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "tcx/sample-minimal.tcx",
+      "format": "TCX",
+      "description": "Compact multi-lap TCX sample",
+      "sizeBytes": 9539,
+      "sha256": "11f2c847cd2571d8e5e7ac658ba90d6636d644887adc5921215613fa9b8ab6ba",
+      "source": {
+        "repo": "placemark/togeojson",
+        "commit": "919864c7b21ce91d3e24f67ec2400f497f09bfb6",
+        "path": "test/data/sample.tcx",
+        "url": "https://github.com/placemark/togeojson/blob/919864c7b21ce91d3e24f67ec2400f497f09bfb6/test/data/sample.tcx"
+      },
+      "license": "BSD-2-Clause",
+      "copyright": "Copyright (c) 2019 Tom MacWright, Mapbox",
+      "licenseFile": "LICENSES/placemark-togeojson-BSD-2-Clause.txt",
+      "expect": {
+        "status": "valid",
+        "points": 19,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Running",
+        "streams": ["power", "elevation", "calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "tcx/short-activity.tcx",
+      "format": "TCX",
+      "description": "Short Garmin Connect TCX activity",
+      "sizeBytes": 58607,
+      "sha256": "eb8f5287e0384f941d4a92cfe72da4be8271c3e13a6298592b1c24c89a72cb0b",
+      "source": {
+        "repo": "cjoakim/ggps-py",
+        "commit": "30ec744984c68b3180f461af78b6a5c60bce8edf",
+        "path": "data/activity_10101108916.tcx",
+        "url": "https://github.com/cjoakim/ggps-py/blob/30ec744984c68b3180f461af78b6a5c60bce8edf/data/activity_10101108916.tcx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Chris Joakim",
+      "licenseFile": "LICENSES/cjoakim-ggps-py-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 85,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Running",
+        "streams": ["heart", "cadence", "elevation", "calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "tcx/stride-sample-run.tcx",
+      "format": "TCX",
+      "description": "601-point running TCX activity (paired with FIT)",
+      "sizeBytes": 354418,
+      "sha256": "5a971cd1d15853b55cf029aaaacf6fec27d90c6cc34210c11facfe99028d3351",
+      "source": {
+        "repo": "avlisodraude/stride",
+        "commit": "d92a6f9aca0042bc4c61697b7e4fa975c827bdfe",
+        "path": "test/fixtures/sample-run.tcx",
+        "url": "https://github.com/avlisodraude/stride/blob/d92a6f9aca0042bc4c61697b7e4fa975c827bdfe/test/fixtures/sample-run.tcx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Eduardo Silva Navarrete",
+      "licenseFile": "LICENSES/avlisodraude-stride-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 601,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Running",
+        "streams": ["heart", "cadence", "elevation", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "tcx/sup-paddleboard.tcx",
+      "format": "TCX",
+      "description": "Stand-up paddleboarding TCX (Sport=Other)",
+      "sizeBytes": 68115,
+      "sha256": "5434e2af6027f93e990619655b49c918cdcdd8eb66aebf400b298bae77f51867",
+      "source": {
+        "repo": "vkurup/python-tcxparser",
+        "commit": "9640e01639f5602107a485db5de9a4ea0309ae9f",
+        "path": "tests/files/sup_activity_1.tcx",
+        "url": "https://github.com/vkurup/python-tcxparser/blob/9640e01639f5602107a485db5de9a4ea0309ae9f/tests/files/sup_activity_1.tcx"
+      },
+      "license": "BSD-2-Clause",
+      "copyright": "Copyright (c) 2013-2025 Vinod Kurup",
+      "licenseFile": "LICENSES/vkurup-python-tcxparser-BSD-2-Clause.txt",
+      "expect": {
+        "status": "valid",
+        "points": 111,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 2,
+        "sport": "Other",
+        "streams": ["heart", "calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "tcx/tour-hr.tcx",
+      "format": "TCX",
+      "description": "Touring TCX with heart rate and extensions",
+      "sizeBytes": 293710,
+      "sha256": "ab1d81f202653b5c16ea70d5b5421c08ab8ea83c19986581584c765126ffc41d",
+      "source": {
+        "repo": "placemark/togeojson",
+        "commit": "919864c7b21ce91d3e24f67ec2400f497f09bfb6",
+        "path": "test/data/tour_hr.tcx",
+        "url": "https://github.com/placemark/togeojson/blob/919864c7b21ce91d3e24f67ec2400f497f09bfb6/test/data/tour_hr.tcx"
+      },
+      "license": "BSD-2-Clause",
+      "copyright": "Copyright (c) 2019 Tom MacWright, Mapbox",
+      "licenseFile": "LICENSES/placemark-togeojson-BSD-2-Clause.txt",
+      "expect": {
+        "status": "valid",
+        "points": 465,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Cycling",
+        "streams": ["heart", "elevation", "calories", "laps"],
+        "issues": []
+      }
+    }
+  ]
+}

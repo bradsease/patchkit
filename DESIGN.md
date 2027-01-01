@@ -6,7 +6,7 @@ Open [the interactive study](design/mockups.html) to see the empty Files step. T
 
 ## Design intent
 
-Someone may arrive with the only copy of a long ride. Make it easy to see what happened to the recording, decide which changes to keep and download a new file. Leave the original untouched. Put **No uploads** beside the main controls and keep **Files stay on this device. Nothing is uploaded.** visible below the editor, including on phones.
+Someone may arrive with the only copy of a long ride. Make it easy to see what happened to the recording, decide which changes to keep and download a new file. Leave the original untouched. Keep **Files stay on this device. Nothing is uploaded.** visible below the editor, including on phones.
 
 Show one step at a time. Keep the four step names visible so someone who only wants a conversion can go straight from Files to Export. Preserve choices when moving between steps. Show the consequences of a change wherever the affected value appears.
 
