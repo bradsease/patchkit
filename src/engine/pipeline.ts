@@ -703,7 +703,7 @@ function computeOutputActivity(
         label = `${formatGapDuration(ovMs)} overlap`;
         midpointTime = Math.round((overlapStartTime + overlapEndTime) / 2);
 
-        if (prevRef !== undefined) {
+        if (prevRef !== undefined && prev.canTrimByDistance) {
           overlapPrevEndDist = findDistanceAtTime(
             prevRef.file.points,
             overlapStartTime,
@@ -733,7 +733,7 @@ function computeOutputActivity(
           }
         }
 
-        if (nextRef !== undefined) {
+        if (nextRef !== undefined && next.canTrimByDistance) {
           overlapNextStartDist = findDistanceAtTime(
             nextRef.file.points,
             overlapEndTime,

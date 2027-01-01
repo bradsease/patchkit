@@ -467,3 +467,19 @@ test('UI resolves overlapping files independently in Trim & Join via 1-click han
   assert.ok(!h.els.screen.innerHTML.includes('class="overlap-bar"'));
   assert.ok(h.els.screen.innerHTML.includes('2 sections joined'));
 });
+
+test('compiled styles.css keeps base .btn rules and disables pointer events on hidden range inputs', () => {
+  const css = fs.readFileSync(path.join(repoRoot, 'styles.css'), 'utf8');
+  assert.ok(
+    /\.btn,\s*\.icon\s*\{[\s\S]*?border:\s*1px solid var\(--line\)/.test(css),
+    'Base .btn, .icon rule must define border and button styling',
+  );
+  assert.ok(
+    /\.handle input\s*\{[\s\S]*?pointer-events:\s*none;/.test(css),
+    'Hidden keyboard range input must disable pointer-events to prevent touch oscillation',
+  );
+  assert.ok(
+    /\.graph\s*\{[\s\S]*?touch-action:\s*none;/.test(css),
+    'Trim graph must set touch-action: none for smooth touch dragging',
+  );
+});

@@ -199,13 +199,6 @@ p {
 }
 
 .btn,
-.btn.sm {
-  height: 30px;
-  padding: 0 10px;
-  font-size: 12px;
-  border-radius: 7px;
-}
-
 .icon {
   display: inline-flex;
   align-items: center;
@@ -217,6 +210,7 @@ p {
   padding: 0 14px;
   gap: 8px;
   font-size: 13px;
+  white-space: nowrap;
   transition: filter 0.12s, border-color 0.12s;
 }
 
@@ -589,6 +583,7 @@ progress {
   background: var(--surface);
   color: var(--ink);
   white-space: nowrap;
+  max-width: 100%;
 }
 
 .chip.dashed {
@@ -702,6 +697,11 @@ progress {
   min-width: 0;
 }
 
+.act-actions {
+  margin-left: auto;
+  gap: 6px;
+}
+
 .act-num {
   width: 26px;
   height: 26px;
@@ -768,6 +768,10 @@ progress {
 .slice-graph {
   margin: 10px 8px 0;
   height: 92px;
+}
+
+.slice-box .axis {
+  margin: 7px 8px 0;
 }
 
 .ov-zone {
@@ -850,6 +854,15 @@ progress {
   flex-wrap: wrap;
 }
 
+.pull-bar .chip {
+  height: auto;
+  min-height: 30px;
+  padding: 5px 10px;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
 .pull-label {
   font-size: 12px;
   color: var(--muted);
@@ -872,9 +885,10 @@ progress {
   gap: 7px;
 }
 
-.add-act-btn:hover {
+#app .add-act-btn:hover {
   border-color: var(--a);
   background: var(--tint);
+  filter: none;
 }
 
 /* Multi-activity export list */
@@ -1043,22 +1057,11 @@ progress {
 }
 
 /* Trim & Join distance scale */
-.plot {
-  margin: 14px 0 12px;
-}
-
-.key {
-  color: var(--muted);
-  font-size: 12px;
-  margin-bottom: 7px;
-  gap: 5px;
-}
-
 .graph {
   margin: 0 8px;
   height: 118px;
   position: relative;
-  touch-action: pan-y;
+  touch-action: none;
   cursor: ew-resize;
   color: var(--a);
   background: repeating-linear-gradient(
@@ -1067,6 +1070,7 @@ progress {
     transparent 1px 33%
   );
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .trace {
@@ -1075,6 +1079,7 @@ progress {
   width: 100%;
   height: 100%;
   overflow: visible;
+  pointer-events: none;
 }
 
 .cut {
@@ -1094,31 +1099,6 @@ progress {
   right: 0;
 }
 
-.marker {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  border-left: 1px dashed var(--muted);
-  pointer-events: none;
-}
-
-.marker span {
-  position: absolute;
-  transform: translateX(-50%);
-  white-space: nowrap;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--ink);
-  font-size: 11px;
-  font-weight: 600;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  padding: 3px 7px;
-  border-radius: 6px;
-  top: 2px;
-}
-
 .handle {
   position: absolute;
   top: 0;
@@ -1126,6 +1106,17 @@ progress {
   background: var(--a);
   width: 2px;
   transform: translateX(-1px);
+  touch-action: none;
+}
+
+.handle::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -13px;
+  width: 28px;
+  cursor: ew-resize;
 }
 
 .handle b {
@@ -1141,6 +1132,7 @@ progress {
   place-items: center;
   border-radius: 5px;
   box-shadow: 0 0 0 2px var(--surface);
+  pointer-events: none;
 }
 
 .handle b::before {
@@ -1159,7 +1151,7 @@ progress {
   width: 22px;
   height: calc(100% + 8px);
   margin: 0;
-  cursor: ew-resize;
+  pointer-events: none;
 }
 
 .handle:focus-within b {
@@ -1523,15 +1515,9 @@ progress {
   .stream > svg {
     display: none;
   }
-  .tools .btn.sm {
-  height: 30px;
-  padding: 0 10px;
-  font-size: 12px;
-  border-radius: 7px;
-}
-
-.icon {
+  .tools .icon {
     width: 32px;
+    height: 32px;
   }
   .tools .units button {
     width: 27px;

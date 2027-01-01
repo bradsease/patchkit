@@ -474,7 +474,7 @@ export function initApp(): void {
     return `<header class="hero">
       ${mountainsIllustration()}
       <h1 tabindex="-1" id="stepHeading">${titles[state.step]}</h1>
-      <p>${escapeHtml(desc)}</p>
+      <p data-hero-desc>${escapeHtml(desc)}</p>
     </header>`;
   }
 
@@ -659,8 +659,12 @@ export function initApp(): void {
                   total > 0
                     ? Math.max(2, ((sl.trimEnd - sl.trimStart) / total) * 100)
                     : 100;
+                const covTitle =
+                  total > 0
+                    ? `Activity ${aIdx + 1}: ${distanceNumber(sl.trimStart, state.imperial)}–${formatDistance(sl.trimEnd, state.imperial)}`
+                    : `Activity ${aIdx + 1}: full recording`;
                 segs.push(
-                  `<div class="cov-seg" data-cov-slice="${escapeHtml(sl.id)}" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%;background:${color}"></div>`,
+                  `<div class="cov-seg" data-cov-slice="${escapeHtml(sl.id)}" data-cov-activity="${aIdx + 1}" title="${escapeHtml(covTitle)}" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%;background:${color}"></div>`,
                 );
               }
             });
@@ -734,7 +738,7 @@ export function initApp(): void {
           const l = (os.trimStart / total) * 100;
           const w = Math.max(1, ((os.trimEnd - os.trimStart) / total) * 100);
           otherUseHtml.push(
-            `<div class="other-use" style="left:${l.toFixed(2)}%;width:${w.toFixed(2)}%;background:${oColor}" title="Used in Activity ${oIdx + 1}"></div>`,
+            `<div class="other-use" data-other-slice="${escapeHtml(os.id)}" style="left:${l.toFixed(2)}%;width:${w.toFixed(2)}%;background:${oColor}" title="Used in Activity ${oIdx + 1}"></div>`,
           );
         }
       });
@@ -859,8 +863,8 @@ export function initApp(): void {
                   <span class="small">Trim either file or snap handoff:</span>
                 </div>
                 <div class="overlap-actions">
-                  ${tr.overlapPrevEndDist !== null ? `<button type="button" class="chip" data-resolve-overlap="trimA" data-activity-id="${escapeHtml(act.id)}" data-prev-slice="${escapeHtml(tr.prevSliceId)}" data-next-slice="${escapeHtml(tr.nextSliceId)}">Trim 1st to ${escapeHtml(startStr)}</button>` : ''}
-                  ${tr.overlapNextStartDist !== null ? `<button type="button" class="chip" data-resolve-overlap="trimB" data-activity-id="${escapeHtml(act.id)}" data-prev-slice="${escapeHtml(tr.prevSliceId)}" data-next-slice="${escapeHtml(tr.nextSliceId)}">Trim 2nd from ${escapeHtml(endStr)}</button>` : ''}
+                  ${tr.overlapPrevEndDist !== null ? `<button type="button" class="chip" data-resolve-overlap="trimA" data-activity-id="${escapeHtml(act.id)}" data-prev-slice="${escapeHtml(tr.prevSliceId)}" data-next-slice="${escapeHtml(tr.nextSliceId)}">Trim earlier to ${escapeHtml(startStr)}</button>` : ''}
+                  ${tr.overlapNextStartDist !== null ? `<button type="button" class="chip" data-resolve-overlap="trimB" data-activity-id="${escapeHtml(act.id)}" data-prev-slice="${escapeHtml(tr.prevSliceId)}" data-next-slice="${escapeHtml(tr.nextSliceId)}">Trim later from ${escapeHtml(endStr)}</button>` : ''}
                   ${tr.midpointPrevDist !== null && tr.midpointNextDist !== null ? `<button type="button" class="chip" data-resolve-overlap="mid" data-activity-id="${escapeHtml(act.id)}" data-prev-slice="${escapeHtml(tr.prevSliceId)}" data-next-slice="${escapeHtml(tr.nextSliceId)}">Meet at ${escapeHtml(midStr)}</button>` : ''}
                 </div>
               </div>`;
@@ -886,10 +890,10 @@ export function initApp(): void {
           <span class="act-num" style="background:${color}">${actIdx + 1}</span>
           <div style="min-width:0">
             <strong>Activity ${actIdx + 1} · <span data-activity-kept="${escapeHtml(act.id)}">${escapeHtml(formatDistance(act.keptDistance, state.imperial))}</span></strong>
-            <span class="small muted act-sub">${escapeHtml(subtitle)}</span>
+            <span class="small muted act-sub" data-activity-sub="${escapeHtml(act.id)}">${escapeHtml(subtitle)}</span>
           </div>
         </div>
-        <div class="flex" style="gap:6px">
+        <div class="flex act-actions">
           ${badgeHtml}
           ${p.activities.length > 1 ? `<button type="button" class="icon" data-remove-activity="${escapeHtml(act.id)}" aria-label="Remove Activity ${actIdx + 1}" title="Remove Activity ${actIdx + 1}">${icon('close', 15)}</button>` : ''}
         </div>
@@ -1008,9 +1012,10 @@ export function initApp(): void {
           const durText = formatDuration(act.durationMs);
           const sizeText = formatFileSize(act.estimatedBytes);
           const sourceDesc = act.slices
-            .map(
-              (sl) =>
-                `${sl.filename} (${distanceNumber(sl.trimStart, state.imperial)}–${formatDistance(sl.trimEnd, state.imperial)})`,
+            .map((sl) =>
+              sl.canTrimByDistance
+                ? `${sl.filename} (${distanceNumber(sl.trimStart, state.imperial)}–${formatDistance(sl.trimEnd, state.imperial)})`
+                : `${sl.filename} (full recording)`,
             )
             .join(' + ');
 
@@ -1087,6 +1092,12 @@ export function initApp(): void {
         restoreRef = `[data-stream="${activeEl.dataset.stream}"]`;
       } else if (activeEl.dataset.fix) {
         restoreRef = `[data-fix="${cssEscape(activeEl.dataset.fix)}"]`;
+      } else if (
+        activeEl instanceof HTMLInputElement &&
+        activeEl.dataset.range &&
+        activeEl.dataset.sliceId
+      ) {
+        restoreRef = `input[data-range="${activeEl.dataset.range}"][data-slice-id="${cssEscape(activeEl.dataset.sliceId)}"]`;
       } else if (
         activeEl instanceof HTMLInputElement &&
         activeEl.name === 'exportFormat'
@@ -1242,6 +1253,18 @@ export function initApp(): void {
       );
     }
 
+    const actSub = screen.querySelector(
+      `[data-activity-sub="${cssEscape(act.id)}"]`,
+    );
+    if (actSub !== null) {
+      const durText = formatDuration(compAct.durationMs);
+      const clockRange =
+        compAct.startTime !== null && compAct.endTime !== null
+          ? ` · ${formatClockTime(compAct.startTime)}–${formatClockTime(compAct.endTime)}`
+          : '';
+      actSub.textContent = `${durText}${clockRange}`;
+    }
+
     const totalKept = screen.querySelector('[data-kept]');
     if (totalKept !== null) {
       totalKept.textContent = formatDistance(
@@ -1250,10 +1273,37 @@ export function initApp(): void {
       );
     }
 
+    const heroDesc = screen.querySelector('[data-hero-desc]');
+    if (heroDesc !== null && state.step === 2) {
+      heroDesc.textContent = `${plural(state.loadedFiles.length, 'input file')} → ${plural(state.pipeline.nonEmptyActivities.length, 'output activity', 'output activities')} · ${formatDistance(state.pipeline.keptDistance, state.imperial)} kept`;
+    }
+
     const covSeg = screen.querySelector(`[data-cov-slice="${escId}"]`);
     if (covSeg instanceof HTMLElement && total > 0) {
-      covSeg.style.left = `${((compSl.trimStart / total) * 100).toFixed(2)}%`;
-      covSeg.style.width = `${Math.max(2, ((compSl.trimEnd - compSl.trimStart) / total) * 100).toFixed(2)}%`;
+      const leftPct = (compSl.trimStart / total) * 100;
+      const widthPct = Math.max(
+        2,
+        ((compSl.trimEnd - compSl.trimStart) / total) * 100,
+      );
+      covSeg.style.left = `${leftPct.toFixed(2)}%`;
+      covSeg.style.width = `${widthPct.toFixed(2)}%`;
+      const actNum = covSeg.dataset.covActivity ?? '1';
+      covSeg.title = `Activity ${actNum}: ${distanceNumber(compSl.trimStart, state.imperial)}–${formatDistance(compSl.trimEnd, state.imperial)}`;
+    }
+
+    const otherUses = screen.querySelectorAll(`[data-other-slice="${escId}"]`);
+    if (total > 0) {
+      const leftPct = (compSl.trimStart / total) * 100;
+      const widthPct = Math.max(
+        1,
+        ((compSl.trimEnd - compSl.trimStart) / total) * 100,
+      );
+      for (const bar of otherUses) {
+        if (bar instanceof HTMLElement) {
+          bar.style.left = `${leftPct.toFixed(2)}%`;
+          bar.style.width = `${widthPct.toFixed(2)}%`;
+        }
+      }
     }
   }
 
@@ -1273,57 +1323,86 @@ export function initApp(): void {
 
       const total = compSl.totalDistance;
       let dragging: TrimSide | null = null;
+      let activePointerId: number | null = null;
 
-      const posToMeters = (e: PointerEvent): number => {
+      const posToMeters = (clientX: number): number => {
         const rect = node.getBoundingClientRect();
         const frac = Math.max(
           0,
-          Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)),
+          Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)),
         );
         return frac * total;
       };
 
+      const finishDrag = (e: PointerEvent): void => {
+        if (dragging === null || e.pointerId !== activePointerId) return;
+        try {
+          if (node.hasPointerCapture(e.pointerId)) {
+            node.releasePointerCapture(e.pointerId);
+          }
+        } catch {
+          // Ignore pointer capture release errors on detached/unsupported targets
+        }
+        dragging = null;
+        activePointerId = null;
+        window.removeEventListener('pointermove', onWindowMove);
+        window.removeEventListener('pointerup', finishDrag);
+        window.removeEventListener('pointercancel', finishDrag);
+        // Full re-render refreshes overlap shading, handoff controls, and activity badges
+        render();
+      };
+
+      const onWindowMove = (e: PointerEvent): void => {
+        if (dragging === null || e.pointerId !== activePointerId) return;
+        e.preventDefault();
+        updateSliceTrimDom(
+          activityId,
+          sliceId,
+          dragging,
+          posToMeters(e.clientX),
+        );
+      };
+
       node.onpointerdown = (e: PointerEvent): void => {
+        if (activePointerId !== null) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
         e.preventDefault();
         const found = findMutableSlice(activityId, sliceId);
         if (found === null) return;
-        const m = posToMeters(e);
-        const distStart = Math.abs(m - found.sl.trimStart);
-        const distEnd = Math.abs(m - found.sl.trimEnd);
-        dragging = distStart <= distEnd ? 'start' : 'end';
 
-        const activeRange = node.querySelector(
-          `input[data-range="${dragging}"]`,
-        );
-        if (activeRange instanceof HTMLElement) {
-          activeRange.focus({ preventScroll: true });
+        const targetEl = e.target instanceof Element ? e.target : null;
+        const hitStart = targetEl?.closest('[data-handle-start]') !== null;
+        const hitEnd = targetEl?.closest('[data-handle-end]') !== null;
+        const m = posToMeters(e.clientX);
+
+        if (hitStart && !hitEnd) {
+          dragging = 'start';
+        } else if (hitEnd && !hitStart) {
+          dragging = 'end';
+        } else {
+          const distStart = Math.abs(m - found.sl.trimStart);
+          const distEnd = Math.abs(m - found.sl.trimEnd);
+          dragging = distStart <= distEnd ? 'start' : 'end';
         }
-        node.setPointerCapture(e.pointerId);
+
+        activePointerId = e.pointerId;
+        if (e.pointerType !== 'touch') {
+          const activeRange = node.querySelector(
+            `input[data-range="${dragging}"]`,
+          );
+          if (activeRange instanceof HTMLElement) {
+            activeRange.focus({ preventScroll: true });
+          }
+        }
+        try {
+          node.setPointerCapture(e.pointerId);
+        } catch {
+          // Window listeners below handle devices without pointer capture
+        }
+        window.addEventListener('pointermove', onWindowMove);
+        window.addEventListener('pointerup', finishDrag);
+        window.addEventListener('pointercancel', finishDrag);
         updateSliceTrimDom(activityId, sliceId, dragging, m);
-      };
-
-      node.onpointermove = (e: PointerEvent): void => {
-        if (dragging !== null && node.hasPointerCapture(e.pointerId)) {
-          updateSliceTrimDom(activityId, sliceId, dragging, posToMeters(e));
-        }
-      };
-
-      node.onpointerup = (e: PointerEvent): void => {
-        if (dragging !== null && node.hasPointerCapture(e.pointerId)) {
-          node.releasePointerCapture(e.pointerId);
-        }
-        if (dragging !== null) {
-          dragging = null;
-          // Full re-render refreshes overlap shading, handoff controls, and activity headers
-          render();
-        }
-      };
-
-      node.onpointercancel = (): void => {
-        if (dragging !== null) {
-          dragging = null;
-          render();
-        }
       };
     }
   }
@@ -1453,7 +1532,10 @@ export function initApp(): void {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function downloadSingleActivity(act: OutputActivityResult): void {
+  function downloadSingleActivity(
+    act: OutputActivityResult,
+    focusSelector = '#downloadBtn',
+  ): void {
     if (act.exportActivity === null) return;
     const enabledSet = new Set<StreamKey>(act.activeStreams);
     const encoded = encodeActivityFile(act.exportActivity, state.exportFormat, {
@@ -1463,7 +1545,7 @@ export function initApp(): void {
     const blob = new Blob([encoded.content], { type: encoded.mimeType });
     triggerBlobDownload(blob, act.outputFilename);
     state.visitedSteps.add(3);
-    render('#downloadBtn');
+    render(focusSelector);
     toast(`Downloaded ${act.outputFilename}`);
   }
 
@@ -1953,7 +2035,10 @@ export function initApp(): void {
         (a) => a.id === d.downloadActivity,
       );
       if (act !== undefined) {
-        downloadSingleActivity(act);
+        downloadSingleActivity(
+          act,
+          `[data-download-activity="${cssEscape(act.id)}"]`,
+        );
       }
       return;
     }
