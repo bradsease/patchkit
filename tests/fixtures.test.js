@@ -427,6 +427,81 @@ test('real-world repair fixtures toggle float, GPS jump, and duplicate fixes acc
     detectIssues(edgeReparsed).filter((i) => i.type === 'repeat').length,
     0,
   );
+
+  // 4. Real-world FIT with all-zero HR stream (null-compressed-speed-dist.fit)
+  const zeroHrBuf = fs.readFileSync(
+    path.join(fixturesDir, 'fit/null-compressed-speed-dist.fit'),
+  );
+  const zeroHrAct = parseActivityFile(
+    zeroHrBuf,
+    'null-compressed-speed-dist.fit',
+    'zhr',
+  );
+  assert.ok(zeroHrAct.availableStreams.includes('heart'));
+  const zeroHrIssues = detectIssues(zeroHrAct);
+  assert.deepEqual(
+    zeroHrIssues.map((i) => i.type),
+    ['heart'],
+  );
+  assert.equal(zeroHrIssues[0].allInvalid, true);
+  assert.equal(zeroHrIssues[0].invalidCount, 1808);
+
+  // Toggle OFF -> raw 0 bpm values and heart stream preserved
+  const zeroHrOff = computePipeline({
+    loadedFiles: [{ raw: zeroHrAct, issues: zeroHrIssues }],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'FIT',
+  });
+  assert.ok(zeroHrOff.availableStreams.includes('heart'));
+  assert.ok(zeroHrOff.keptPoints.every((p) => p.hr === 0));
+  const zeroHrOffFit = parseFit(
+    encodeActivityFile(zeroHrOff.exportActivity, 'FIT', {
+      enabledStreams: new Set(zeroHrOff.activeStreams),
+    }).content,
+    'off.fit',
+    'zhr-off',
+  );
+  assert.ok(zeroHrOffFit.availableStreams.includes('heart'));
+  assert.ok(zeroHrOffFit.points.every((p) => p.hr === 0));
+
+  // Toggle ON -> trackpoints preserved, HR cleared, availableStreams drops heart across FIT, TCX, GPX
+  const zeroHrOn = computePipeline({
+    loadedFiles: [{ raw: zeroHrAct, issues: zeroHrIssues }],
+    selectedRepairIds: new Set([zeroHrIssues[0].id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'FIT',
+  });
+  assert.equal(zeroHrOn.keptPoints.length, 1808);
+  assert.ok(zeroHrOn.keptPoints.every((p) => p.hr === null));
+  assert.ok(!zeroHrOn.availableStreams.includes('heart'));
+  assert.ok(!zeroHrOn.activeStreams.includes('heart'));
+
+  for (const fmt of ['FIT', 'TCX', 'GPX']) {
+    const out = encodeActivityFile(zeroHrOn.exportActivity, fmt, {
+      enabledStreams: new Set(zeroHrOn.activeStreams),
+    });
+    const rt =
+      fmt === 'FIT'
+        ? parseFit(out.content, 'fixed.fit', 'zhr-fit')
+        : fmt === 'TCX'
+          ? parseTcx(out.content, 'fixed.tcx', 'zhr-tcx')
+          : parseGpx(out.content, 'fixed.gpx', 'zhr-gpx');
+    assert.equal(rt.points.length, 1808, `${fmt}: preserves all trackpoints`);
+    assert.ok(
+      rt.points.every((p) => p.hr === null),
+      `${fmt}: omits all zero HR values`,
+    );
+    assert.ok(
+      !rt.availableStreams.includes('heart'),
+      `${fmt}: drops empty heart stream`,
+    );
+    assert.equal(detectIssues(rt).length, 0, `${fmt}: zero issues after fix`);
+  }
 });
 
 test('cross-format paired 5K activity agrees across GPX and TCX, and real files merge and trim cleanly', () => {

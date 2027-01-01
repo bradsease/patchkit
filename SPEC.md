@@ -42,6 +42,7 @@ The app guides users through four steps: **Files → Repair → Trim & Join → 
   - **Nonstandard float fields that should be integers** — values encoded as floating-point numbers where the format specification expects integers.
   - **GPS jump spikes** — sudden unrealistic location jumps caused by poor signal.
   - **Duplicate trackpoints** — redundant consecutive points.
+  - **Invalid heart rate readings** — sensor dropouts (`0 bpm` or `< 30 bpm`) and impossible spikes (`> 220 bpm`).
 - Users can toggle each repair on or off individually, or apply all detected fixes at once.
 - The repair summary, file status badges, trim summary, and export summary update immediately to reflect the active selection.
 - When no issues are detected, the user sees a clear confirmation that the file is ready for export.
@@ -90,7 +91,7 @@ The app guides users through four steps: **Files → Repair → Trim & Join → 
 ## 5. Done When (v1)
 
 - [ ] The app starts empty and lets a user drop real `.fit`, `.gpx`, and `.tcx` files to see accurate filename, format, distance, and duration summaries.
-- [ ] Each supported issue type (nonstandard float fields that should be integers, GPS jump spikes, duplicate trackpoints) can be detected, toggled on/off, and reflected in the exported file.
+- [ ] Each supported issue type (nonstandard float fields that should be integers, GPS jump spikes, duplicate trackpoints, invalid heart rate readings) can be detected, toggled on/off, and reflected in the exported file.
 - [ ] Start/end trimming removes the expected portions from the exported file and updates the kept distance.
 - [ ] Users can toggle individual data streams (e.g., heart rate) on or off and see the choice reflected in the exported file.
 - [ ] Users can remove individual files from the queue before exporting.
