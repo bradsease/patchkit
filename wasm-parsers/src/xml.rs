@@ -52,15 +52,12 @@ fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     let mut i = 0;
     let limit = haystack.len() - nlen;
     while i <= limit {
-        if let Some(rel) = find_byte(&haystack[i..=limit], first) {
-            let pos = i + rel;
-            if &haystack[pos..pos + nlen] == needle {
-                return Some(pos);
-            }
-            i = pos + 1;
-        } else {
-            return None;
+        let rel = find_byte(&haystack[i..=limit], first)?;
+        let pos = i + rel;
+        if &haystack[pos..pos + nlen] == needle {
+            return Some(pos);
         }
+        i = pos + 1;
     }
     None
 }
@@ -208,7 +205,13 @@ impl<'a> AttrSlice<'a> {
 }
 
 pub trait XmlHandler<'a> {
-    fn on_start(&mut self, local: &'a [u8], attrs: AttrSlice<'a>, depth: usize, self_closing: bool) -> Result<(), String>;
+    fn on_start(
+        &mut self,
+        local: &'a [u8],
+        attrs: AttrSlice<'a>,
+        depth: usize,
+        self_closing: bool,
+    ) -> Result<(), String>;
     fn on_text(&mut self, raw: &'a [u8], is_cdata: bool);
     fn on_end(&mut self, local: &'a [u8], depth: usize);
 }
@@ -289,8 +292,8 @@ pub fn scan_xml<'a, H: XmlHandler<'a>>(input: &'a [u8], handler: &mut H) -> Resu
 
         // DOCTYPE
         if rem.len() >= 9 && rem[..9].eq_ignore_ascii_case(b"<!DOCTYPE") {
-            let end_rel = find_byte(&rem[9..], b'>')
-                .ok_or_else(|| "Unterminated DOCTYPE".to_string())?;
+            let end_rel =
+                find_byte(&rem[9..], b'>').ok_or_else(|| "Unterminated DOCTYPE".to_string())?;
             pos += 9 + end_rel + 1;
             continue;
         }
@@ -412,7 +415,12 @@ pub fn scan_xml<'a, H: XmlHandler<'a>>(input: &'a [u8], handler: &mut H) -> Resu
         }
 
         let local = local_name(tag_name);
-        handler.on_start(local, AttrSlice(&bytes[attr_start..attr_end]), depth, self_closing)?;
+        handler.on_start(
+            local,
+            AttrSlice(&bytes[attr_start..attr_end]),
+            depth,
+            self_closing,
+        )?;
 
         if self_closing {
             handler.on_end(local, depth);

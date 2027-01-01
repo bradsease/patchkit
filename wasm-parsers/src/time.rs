@@ -49,29 +49,16 @@ pub fn parse_finite_f64(raw: &[u8]) -> Option<f64> {
     }
     let text = core::str::from_utf8(s).ok()?;
     let n = text.parse::<f64>().ok()?;
-    if n.is_finite() { Some(n) } else { None }
+    if n.is_finite() {
+        Some(n)
+    } else {
+        None
+    }
 }
 
 const POW10: [f64; 19] = [
-    1.0,
-    1e1,
-    1e2,
-    1e3,
-    1e4,
-    1e5,
-    1e6,
-    1e7,
-    1e8,
-    1e9,
-    1e10,
-    1e11,
-    1e12,
-    1e13,
-    1e14,
-    1e15,
-    1e16,
-    1e17,
-    1e18,
+    1.0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
+    1e17, 1e18,
 ];
 
 /// Fast exact parser for simple ASCII decimals with <= 15 significant digits (fits exact in f64).

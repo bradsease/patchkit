@@ -9,8 +9,8 @@ pub mod tcx;
 pub mod time;
 pub mod xml;
 
-use std::cell::UnsafeCell;
 use model::POINT_STRIDE;
+use std::cell::UnsafeCell;
 
 struct ScratchBuffers {
     input: Vec<u8>,
@@ -59,12 +59,7 @@ pub extern "C" fn alloc_args(len: usize) -> *mut u8 {
     })
 }
 
-fn dispatch_parse(
-    format: u32,
-    input_len: usize,
-    filename_len: usize,
-    id_len: usize,
-) -> i32 {
+fn dispatch_parse(format: u32, input_len: usize, filename_len: usize, id_len: usize) -> i32 {
     with_scratch(|s| {
         let input_len = input_len.min(s.input.len());
         let args_len = (filename_len + id_len).min(s.args.len());
@@ -140,11 +135,15 @@ mod tests {
 
     #[test]
     fn test_parse_sdk_activity_fit() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../specs/fit/sdk/examples/Activity.fit");
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../specs/fit/sdk/examples/Activity.fit"
+        );
         let bytes = std::fs::read(path).expect("read Activity.fit");
         let mut pts = Vec::new();
         let mut meta = Vec::new();
-        fit::parse_fit(&bytes, "Activity.fit", "sdk", &mut pts, &mut meta).expect("parse Activity.fit");
+        fit::parse_fit(&bytes, "Activity.fit", "sdk", &mut pts, &mut meta)
+            .expect("parse Activity.fit");
 
         assert_eq!(pts.len() / POINT_STRIDE, 3601);
         assert_eq!(pts[model::IDX_HR], 126.0);

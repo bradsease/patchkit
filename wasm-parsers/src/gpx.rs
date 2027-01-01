@@ -13,7 +13,11 @@ fn infer_sport(type_str: &str) -> &'static str {
     let lower = type_str.to_ascii_lowercase();
     if lower.contains("run") || lower == "9" {
         "Running"
-    } else if lower.contains("cycl") || lower.contains("bik") || lower.contains("rid") || lower == "1" {
+    } else if lower.contains("cycl")
+        || lower.contains("bik")
+        || lower.contains("rid")
+        || lower == "1"
+    {
         "Cycling"
     } else {
         "Other"
@@ -371,7 +375,8 @@ impl<'a> XmlHandler<'a> for GpxHandler<'a> {
                 }
                 TextTarget::RteName => {
                     if !trimmed.is_empty() && self.rte_activity_name.is_none() {
-                        self.rte_activity_name = Some(String::from_utf8_lossy(trimmed).into_owned());
+                        self.rte_activity_name =
+                            Some(String::from_utf8_lossy(trimmed).into_owned());
                     }
                 }
                 TextTarget::RteNumber => {
@@ -397,7 +402,9 @@ impl<'a> XmlHandler<'a> for GpxHandler<'a> {
                     if !trimmed.is_empty() && is_non_standard_float_text(trimmed) {
                         let s = String::from_utf8_lossy(trimmed).into_owned();
                         self.add_float_finding("trackpoint", "dgpsid", "DGPS station ID", &s);
-                        self.cur_pt.raw_floats.insert("dgpsid", RawFloatVal::Text(s));
+                        self.cur_pt
+                            .raw_floats
+                            .insert("dgpsid", RawFloatVal::Text(s));
                     }
                 }
                 TextTarget::ExtHr => {
@@ -658,7 +665,9 @@ pub fn parse_gpx(
 
     // Fallback to <rte>/<rtept> if no <trkpt> existed
     if handler.points_buf.is_empty() && !handler.rte_points_buf.is_empty() {
-        handler.points_buf.extend_from_slice(&handler.rte_points_buf);
+        handler
+            .points_buf
+            .extend_from_slice(&handler.rte_points_buf);
         if handler.activity_name.is_none() {
             handler.activity_name = handler.rte_activity_name.take();
         }

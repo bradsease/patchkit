@@ -364,13 +364,13 @@ pub fn finalize_and_serialize(
             }
         }
         if let Some(ls) = lap.start_time {
-            if start_time.is_none() || ls < start_time.unwrap() {
+            if start_time.is_none_or(|st| ls < st) {
                 start_time = Some(ls);
                 has_timestamps = true;
             }
         }
         if let Some(le) = lap.end_time {
-            if end_time.is_none() || le > end_time.unwrap() {
+            if end_time.is_none_or(|et| le > et) {
                 end_time = Some(le);
                 has_timestamps = true;
             }
@@ -580,31 +580,43 @@ pub fn finalize_and_serialize(
         need_comma = true;
     }
     if let Some(v) = sm.product {
-        if need_comma { j.comma(); }
+        if need_comma {
+            j.comma();
+        }
         j.kv_f64("product", v);
         need_comma = true;
     }
     if let Some(v) = sm.serial_number {
-        if need_comma { j.comma(); }
+        if need_comma {
+            j.comma();
+        }
         j.kv_f64("serialNumber", v);
         need_comma = true;
     }
     if sm.has_time_created_field {
-        if need_comma { j.comma(); }
+        if need_comma {
+            j.comma();
+        }
         j.kv_opt_f64("timeCreated", sm.time_created);
         need_comma = true;
     }
     if let Some(v) = sm.local_offset_sec {
-        if need_comma { j.comma(); }
+        if need_comma {
+            j.comma();
+        }
         j.kv_f64("localOffsetSec", v);
         need_comma = true;
     }
     if let Some(ref c) = sm.creator {
-        if need_comma { j.comma(); }
+        if need_comma {
+            j.comma();
+        }
         j.kv_str("creator", c);
         need_comma = true;
     }
-    if need_comma { j.comma(); }
+    if need_comma {
+        j.comma();
+    }
     j.kv_bool("hadExplicitLaps", sm.had_explicit_laps);
     if sm.has_track_raw_number_field {
         j.comma();
