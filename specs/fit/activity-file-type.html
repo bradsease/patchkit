@@ -1,0 +1,215 @@
+<h1 id="activityfile">Activity File</h1>
+
+<p>When a person uses their wearable device or cycling computer to record their activities, chances are that data is stored in a FIT Activity file. FIT Activity files are also a common format used by web APIs to transfer activity data between fitness platforms. This makes FIT Activity files the most common of all FIT file types.</p>
+
+<p>Activity files are used to record date &amp; time, sport type, lap &amp; split data, GPS track, sensor data, and events for an active session. Many fitness devices and apps record Activity files in real time while others may export data stored in a proprietary format to a FIT file after the activity recording is complete.</p>
+
+<p>See the <a href="/fit/cookbook/decoding-activity-files/">Decoding Activity Files</a> and <a href="/fit/cookbook/encoding-activity-files/">Encoding Activity Files</a> recipes for example programs for working with Activity files.</p>
+
+<h2 id="messages">Messages</h2>
+
+<p>There is a set of required message types that are expected to be included in every Activity file. There are also message types that are commonly found in Activity files but not required; as with all FIT files, any valid messages may be included in Activity files as needed.</p>
+
+<h3 id="requiredmessages">Required Messages</h3>
+
+<p>The following are the required messages for an Activity file.</p>
+
+<table>
+<colgroup>
+<col style="text-align:center;"/>
+<col style="text-align:left;"/>
+</colgroup>
+
+<thead>
+<tr>
+	<th style="text-align:center;"> Message </th>
+	<th style="text-align:left;"> Purpose              </th>
+</tr>
+</thead>
+
+<tbody>
+<tr>
+	<td style="text-align:center;"> File Id </td>
+	<td style="text-align:left;"> The File Id message is required by all FIT file types and is expected to be the first message in the file. For Activity files, the Type property should be set to 4. The order of the File Id message in the file and the Type property help to quickly identify the file type before fully decoding the file.<br />The File Id message also contains the Manufacturer Id and Product Id of the device or platform that created the file. Manufacturers Ids are assigned by Garmin and each manufacturer defines their own list of Product Ids. The FIT SDK includes a list of Manufacturer Ids and a list of Garmin Product Ids. </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> Activity </td>
+	<td style="text-align:left;"> A single Activity message is required in a FIT Activity file. Included in the Activity message are the Local Timestamp and Session Count properties. The Local Timestamp is used to determine the time zone offset that can be applied to all timestamps in the file. Most devices record FIT files in real time and the session count will be unknown until the end of the recording. Because of this, the Activity message will often be the last message in the file.<br />It is possible that the Activity message will be missing if the file is truncated or corrupted, so dependencies on the Activity message in post processing of Activity files should be keep to a minimum. </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> Session </td>
+	<td style="text-align:left;"> Activity files will contain one or more Session messages. A Session message is a Summary message type. Start Time, Total Elapsed Time, Total Timer Time, and Timestamp are required fields for all summary messages. Session messages define almost 150 fields that can provide information related to the activity. This includes the start time; sport &amp; sub sport type; summary values such as total duration, distance, and elevation gain; pool length; starting location; and GPS bounding box. Session messages will typically contain a subset of these fields based on whether a specific feature of the device was used, sport type, and what sensors were in use during the recording of the activity.<br />When a user is engaged in a multi-sport activity, the summary data for each leg of the activity, including transitions, will be stored in separate Session messages within the same Activity file. </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> Lap  </td>
+	<td style="text-align:left;"> Lap messages represent laps or intervals within the session. A Lap message is a Summary message type. Start Time, Total Elapsed Time, Total Timer Time, and Timestamp are required fields for all summary messages. An Activity file should contain at least one Lap message for every Session message, but will likely contain multiple Lap messages per Session message representing various time or distance based splits. Laps may be marked manually by the user or automatically by the recording device. Lap messages should be sequential and non-overlapping, and the sum of the total elapsed time and distance values for all Lap messages should equal the total elapsed time and distance for the corresponding Session message. </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> Record </td>
+	<td style="text-align:left;"> Record messages are where the moment-by-moment GPS coordinate, speed, distance, heart rate, power, etc. values are stored within Activity files. Records contain timestamps with a one-second resolution, although devices may store data at a lower rate. Devices may also use the <a href="https://support.garmin.com/en-US/?faq=s4w6kZmbmK0P6l20SgpW28">Smart Recording</a> technique resulting in Record messages being recorded at irregular time intervals. The data found in Record messages is commonly displayed to users in the form of charts and as tracks on a map.<br />Timestamp and at least one other value are required for each Record message. </td>
+</tr>
+</tbody>
+</table>
+
+<h3 id="optionalmessages">Optional Messages</h3>
+
+<p>Activity files may contain additional messages other than the required messages. Optional messages may depend on whether a specific feature of a device was used, whether the user was performing a workout or following a course, or what sensors were in use during the recording of the activity.</p>
+
+<p>These are optional message types commonly found in Activity files. Activity files may contain additional messages not listed here.</p>
+
+<table>
+<colgroup>
+<col style="text-align:center;"/>
+<col style="text-align:left;"/>
+</colgroup>
+
+<thead>
+<tr>
+	<th style="text-align:center;"> Message   </th>
+	<th style="text-align:left;"> Purpose              </th>
+</tr>
+</thead>
+
+<tbody>
+<tr>
+	<td style="text-align:center;"> Device&nbsp;Info </td>
+	<td style="text-align:left;"> Device Info messages are used in Activity files to store information about the device or platform that created the activity and other hardware accessories or sensors that may have been used. Device Info messages may include the manufacturer ID, name, description, serial number, software version, and battery status of the accessory. Not all properties will be reported for all accessories.<br />It is a best practice to include a Device Info message in a FIT Activity file, with additional information describing the device or platform that created the Activity file. This is in addition to the Manufacturer Id and Product Id values in the File Id message. For this Device Info message the device index property should be set to 0 (Creator), the Manufacturer Id should be given, and a display friendly product name should provided. Software version is optional but recommended. </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> Event    </td>
+	<td style="text-align:left;"> Event messages are used to indicate that something notable occurred at a point in time during the recording of an activity. Events can indicate when the timer was started or stopped, when a workout step was completed, if the users deviated from a course they were following, gear changes for electronic shifting systems, or Cycling Dynamics events like the rider standing or sitting. The complete list of Event Types is defined in the Event enum. </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> Length   </td>
+	<td style="text-align:left;"> Length messages are used with track and pool workouts to provide summary information for each lap of a track completed or length of a pool swam. A Length message is a Summary message type. Start Time, Total Elapsed Time, Total Timer Time, and Timestamp are required fields for all summary messages. The Length Type field is also required for all Length messages. </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> Segment&nbsp;Lap </td>
+	<td style="text-align:left;"> Segment Lap messages are used to mark sections of the route corresponding to predetermined GPS tracks and are typically created by the community for virtual racing. See the Garmin Support Center for more information on <a href="https://support.garmin.com/en-US/?faq=PH8600FL9d9MDCiYaJbg0A">segments</a>. Segment Lap is a Summary message type. Start Time, Total Elapsed Time, Total Timer Time, and Timestamp are required fields for all summary messages. </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> User&nbsp;Profile </td>
+	<td style="text-align:left;"> The User Profile message provides information about the user at the time the activity was recorded. This may include age, gender, weight, height, and resting heart rate. An Activity file should contain a maximum of one User Profile message. The User Profile message does not have a timestamp and can occur at any point in the file. </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> Zone&nbsp;Target </td>
+	<td style="text-align:left;"> Some sport zone target values are calculated according to user parameters such as maximum or threshold heart rate or power values. Zone Target messages are used to store the current values at the time the activity was recorded. An Activity file should contain a maximum of one Zone Target message. The Zone Target message does not have a timestamp and can occur at any point in the file. </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> Workout   </td>
+	<td style="text-align:left;"> An Activity file may contain Workout and Workout Step messages describing the structured training associated with the activity. An Activity file should contain a maximum of one Workout message. The Workout message does not have a timestamp and can occur at any point in the file. See the <a href="/fit/file-types/workout/">Workout File</a> description for more information on Workout messages. </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> Workout&nbsp;Step </td>
+	<td style="text-align:left;"> When a Workout message is included in an Activity file, one or more Workout Step messages should also be included. The Workout Step messages describe the individual steps that make up the workout. The Workout Step message does not have a timestamp and can occur at any point in the file, however they should be in sequential order. When performing a workout during an activity, the device will typically include a Lap message for each workout step completed, and the Lap message&#8217;s Workout Step Index field will contain the index in to the list of Workout Step messages associated with the lap. See the <a href="/fit/file-types/workout/">Workout File</a> description for more information on Workout Step messages. </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> HR    </td>
+	<td style="text-align:left;"> HR messages contain compressed heart rate samples. HR messages are commonly used by heart rate monitors that use a &#8220;store and forward&#8221; data recording method. See <a href="/fit/cookbook/decoding-activity-files/">Decoding Activity Files</a> for an example of how to expand compressed HR data. </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> HRV    </td>
+	<td style="text-align:left;"> HRV messages are used to record heart rate variability data. The HRV messages contain an array of RR intervals and are interleaved with record and event messages in chronological order. Note that HRV data is not timestamped, and shall be synchronized by checking successive RR intervals as they occur between other timestamped messages. </td>
+</tr>
+</tbody>
+</table>
+
+<p>Refer to the FIT Profile for a complete list of messages and message properties.</p>
+
+<h2 id="activityfilestructure">Activity File Structure</h2>
+
+<p>An Activity file is expected to adhere to the following guidelines:</p>
+
+<ul>
+<li>An Activity file shall contain all of the required messages.</li>
+<li>An Activity file shall include one File Id message</li>
+<li> The File Id message shall be the first message in the file.</li>
+<li> The Type property must be set to 4 (Activity). It is recommended to use the corresponding enum or #define value in each SDK.</li>
+<li> The Manufacturer Id property shall be set.</li>
+<li>An Activity file shall include one Activity message.</li>
+<li>An Activity file shall include at least one Session message.</li>
+<li>Multiple Laps may be recorded for a single Session.</li>
+<li>Multiple Lengths may be recorded for a single Lap.</li>
+<li>Start Time, Total Elapsed Time, Total Timer Time, and Timestamp fields are required for all Summary messages.</li>
+</ul>
+
+<h3 id="messagesequence">Message Sequence</h3>
+
+<p>The sequence of messages in an Activity file typically follows one of two patterns: summary first or summary last.</p>
+
+<p>With the summary first message pattern, all of the summary messages are grouped together at the beginning of the file, followed by the moment-by-moment messages like Records and Events.</p>
+
+<p>Whereas with the summary last sequence pattern, the summary messages are written to the file as they occur during the recording of the activity. With this pattern, the summary messages are written to the file at the end of the time interval that they represent.</p>
+
+<h4 id="examplemessageorderingforsummaryfirstfilerecordingofactivityfiles">Example Message Ordering for Summary First File Recording of Activity Files</h4>
+
+<p>With summary first message sequencing, the order of messages is the same for both single-sport and multi-sport activities. The file begins with the required File Id and and the optional Device Info messages. The summary messages are grouped by type, starting with Sessions and then Laps, and ordered by the message start times. After the summary messages the moment-by-moment messages are written to the file in ascending chronological order.</p>
+
+<p>The following is the typical sequence of messages for the summary first message pattern:</p>
+
+<ol>
+<li><p>File Id [1]</p></li>
+<li><p>Device Info [1&#8230;n]</p></li>
+<li><p>Activity [1]</p></li>
+<li><p>Session [1&#8230;n]</p></li>
+<li><p>Lap [1&#8230;n]</p></li>
+<li><p>Lengths [1&#8230;n]</p></li>
+<li><p>Records and Event messages interleaved by time stamp [1&#8230;n]</p></li>
+</ol>
+
+<p>In the use case of someone participating in a multi-sport event, the file may contain a session representing each leg of the event and the transitions.</p>
+
+<h4 id="examplemessageorderingforsummarylastfilerecordingofasingle-sportactivity">Example Message Ordering for Summary Last File Recording of a Single-Sport Activity</h4>
+
+<p>The following is the typical sequence of messages for a single-sport activity using the summary last message pattern:</p>
+
+<ul>
+<li>File Id</li>
+<li>Device Info</li>
+<li>Event Timer Start</li>
+<li>Records&#8230;</li>
+<li>Lap</li>
+<li>Records&#8230;</li>
+<li>Event Timer Stop</li>
+<li>&#8230;gap in time</li>
+<li>Event Timer Start</li>
+<li>Records&#8230;</li>
+<li>Event Timer Stop</li>
+<li>Lap</li>
+<li>Session</li>
+<li>Activity</li>
+</ul>
+
+<h4 id="examplemessageorderingforsummarylastfilerecordingofamulti-sportactivity">Example Message Ordering for Summary Last File Recording of a Multi-Sport Activity</h4>
+
+<p>The message sequence is similar to a single session activity with the File Id and Device Info messages at the beginning of the file, followed by Event, Record, and Lap messages. At the end of each leg of the event, the current lap and session are closed and the corresponding messages are saved to the file. This pattern continues until the final leg of the event is completed. The file concludes with the final Lap and Session messages, and then Activity message.</p>
+
+<p>The following is the typical sequence of messages for an Olympic distance triathlon using the summary last message pattern:</p>
+
+<ul>
+<li>File Id</li>
+<li>Device Info</li>
+<li>Event Timer Start</li>
+<li>Records&#8230;</li>
+<li>&#8230; 1500 meter swim later</li>
+<li>Lap</li>
+<li>Session - Sport Type Swim</li>
+<li>Records&#8230;</li>
+<li>&#8230; few records</li>
+<li>Lap</li>
+<li>Session - Sport Type Transition</li>
+<li>Records&#8230;</li>
+<li>&#8230; 40 kilometer bike later</li>
+<li>Lap</li>
+<li>Session - Sport Type Bike</li>
+<li>Records&#8230;</li>
+<li>&#8230; few records</li>
+<li>Lap</li>
+<li>Session - Sport Type Transition</li>
+<li>Records&#8230;</li>
+<li>&#8230; 10 kilometer run later</li>
+<li>Event Timer Stop</li>
+<li>Lap</li>
+<li>Session - Sport Type Run</li>
+<li>Activity - Session Count = 5</li>
+</ul>

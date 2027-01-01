@@ -1,0 +1,21 @@
+# Patch Kit
+
+Patch Kit is a browser-based editor for repairing, trimming, joining and converting FIT, GPX and TCX activity files. Files stay on your device. No account is required, and zero network requests are made while loading, processing, or exporting files.
+
+## Run locally
+
+Open [index.html](index.html) directly in a browser, or serve the repository root with any static HTTP server (for example `python3 -m http.server`).
+
+## Workflow
+
+1. **Files** — Add one or more `.fit`, `.gpx`, or `.tcx` recordings and check their distance, duration, health, and any gaps or timing conflicts between them.
+2. **Repair** — Review and toggle plain-English fixes for GPS jumps, repeated trackpoints, and decimal values saved in whole-number fields.
+3. **Trim & Join** — Adjust start and end cut positions on the distance scale or numeric inputs, preserve pauses between joined files, and choose which sensor streams to include.
+4. **Export** — Choose `.fit`, `.tcx`, or `.gpx` (defaulting to the first input format), review any data loss warnings with confirmation before downloading, and download a spec-compliant file.
+
+## Development
+
+- Build the standalone browser bundle (`app.js` and `styles.css` from `src/`): `npm run build`
+- Run the automated test suite (requires Node.js 18+): `npm test`
+- Design study archive: [design/mockups.html](design/mockups.html)
+- Product specification: [SPEC.md](SPEC.md) · Design specification: [DESIGN.md](DESIGN.md)

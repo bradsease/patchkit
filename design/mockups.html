@@ -1,0 +1,708 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Patch Kit · Design studies</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0; color:var(--foreground,#24282d); font:14px/1.45 var(--font-sans,Arial,sans-serif)}
+button,select,input {font:inherit;color:inherit}
+button,select {cursor:pointer}
+button {border:none;background:none;padding:0;font-weight:600}
+button:disabled {cursor:default;opacity:.52}
+:focus-visible {outline:3px solid var(--focus,#467df7);outline-offset:3px}
+svg {display:block;flex:none}
+h1,h2,h3,p {margin:0}
+.flex,.btn,.badge,.brand,.toggle,.steps,.study,.tools,.step,.stat,.stream,.small-link {display:flex;align-items:center;gap:8px}
+.between,.study,.stream {justify-content:space-between}
+.wrap {flex-wrap:wrap}
+.grow {flex:1;min-width:0}
+.study,.note {max-width:1090px;margin:auto}
+.study {padding:8px 0;flex-wrap:wrap}
+.picker {display:flex;gap:3px;flex-wrap:wrap}
+.picker button,.study select {font-size:13px;border-radius:7px;padding:8px 11px;font-weight:550}
+.picker button[aria-pressed=true] {color:var(--background,white);background:var(--foreground,#26282d)}
+.picker button:hover {box-shadow:inset 0 0 0 1px currentColor}
+.study select {max-width:100%;border:1px solid var(--border,#c6c8ce);background:var(--card,white)}
+.note {font-size:13px;padding:0 0 12px;color:var(--muted-foreground,#555a63)}
+/* Each study owns its palette inside the review surface. */
+#app {
+  --paper:#f6f4ec;--surface:#fffef9;--soft:#f1f3ea;--ink:#192f29;--muted:#54665f;
+  --line:#dbe0d5;--rule:#afbbaf;--a:#12634e;--on:white;--tint:#e1efe6;
+  --warn:#925017;--warnbg:#fff0d9;--sun:#e79050;--focus:#b05a0d;
+  --r:14px;--btn:9px;--gap:24px;--title:Georgia,'Times New Roman',serif;
+  font:14px/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;
+  font-variant-numeric:tabular-nums;color:var(--ink);background:var(--paper);
+  padding:0 clamp(16px,4%,56px) 32px;border-radius:var(--radius,12px);isolation:isolate;position:relative;
+}
+#app.dark {
+  color-scheme:dark;--paper:#11221e;--surface:#1a2e28;--soft:#233b33;--ink:#f7f7ed;--muted:#b2c6bc;
+  --line:#344c43;--rule:#607b6e;--a:#92e1b8;--on:#0d3024;--tint:#25493c;
+  --warn:#ffcb88;--warnbg:#473322;--focus:#ffc081
+}
+#app.b {
+  --paper:#edf0f1;--surface:#fff;--soft:#f3f5f5;--ink:#161b21;--muted:#545f65;--line:#d8dfe0;
+  --rule:#929e9f;--a:#446806;--on:white;--tint:#e8f4ce;--r:8px;--btn:6px;--title:Arial,sans-serif;--sun:#91bc2d
+}
+#app.b.dark {
+  --paper:#101316;--surface:#191d21;--soft:#21262b;--ink:#f5f7fa;--muted:#abb4bc;--line:#33393e;
+  --rule:#57616a;--a:#c1f675;--on:#142004;--tint:#303f24;--focus:#e3f6d2
+}
+#app.c {
+  --paper:#f6f7fc;--surface:white;--soft:#f3f5fc;--ink:#131d3e;--muted:#56627b;--line:#dae0ee;
+  --rule:#9ba6c2;--a:#244dd9;--on:#fff;--tint:#e7edff;--r:16px;--btn:30px;--title:Arial,sans-serif;--sun:#4266e7
+}
+#app.c.dark {
+  --paper:#101629;--surface:#192239;--soft:#222e49;--ink:#f4f6ff;--muted:#b0bddb;--line:#354261;
+  --rule:#69779a;--a:#a6c2ff;--on:#0d2254;--tint:#263d70
+}
+.shell {max-width:840px;margin:auto}
+.mast {padding:21px 0;gap:12px}
+.brand {font:bold 25px/1 var(--title);letter-spacing:-1px;gap:9px}
+.logo {color:var(--a);width:39px;height:34px}
+.tools {gap:12px}
+.muted, .stat {color:var(--muted)}
+.stat,.small,.small-link {font-size:13px}
+.stat {gap:6px}
+.tools .stat {padding-right:7px;font-size:12px}
+.btn,.icon {display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:var(--btn);height:40px;background:var(--surface);padding:0 14px;gap:8px;font-size:13px}
+.icon {width:36px;height:36px;padding:0;flex:none}
+.units {display:flex;padding:3px;border-radius:var(--btn);background:var(--surface);border:1px solid var(--line)}
+.units button {font-size:12px;border-radius:calc(var(--btn) * .72);height:28px;width:36px;color:var(--muted)}
+.units [aria-pressed=true] {color:var(--a);background:var(--tint)}
+.primary {color:var(--on);background:var(--a);border-color:transparent;height:44px;font-size:14px;padding:0 19px}
+.small-link {color:var(--a);min-height:36px;gap:6px}
+#app button:not(:disabled):hover {filter:brightness(.93);border-color:var(--a)}
+#app .small-link:hover {text-decoration:underline}
+.steps {gap:0;justify-content:space-between;padding:12px 0 22px}
+.step {font-size:14px;min-height:38px;color:var(--muted);text-align:left}
+.step i,.number {font:600 13px/1 Arial,sans-serif;display:grid;place-items:center;background:var(--surface);width:29px;height:29px;border-radius:50%;border:1px solid var(--rule);flex:none}
+.step[aria-current],.done {color:var(--a)}
+.step[aria-current] i,.number {background:var(--a);color:var(--on);border-color:transparent}
+.done i {background:var(--tint);color:var(--a);border-color:transparent}
+.step:hover span:first-of-type {text-decoration:underline}
+.wire {height:1px;flex:1;margin:0 clamp(8px,2.5%,32px);background:var(--line)}
+.done + .wire {background:var(--a);opacity:.5}
+.panel {background:var(--surface);border-radius:var(--r);border:1px solid var(--line);min-width:0}
+.a .panel {box-shadow:0 4px 12px #152e1810}
+.hero {padding:28px var(--gap) 24px;position:relative;isolation:isolate;overflow:hidden;border-radius:var(--r) var(--r) 0 0}
+h1 {font:bold 34px/1.15 var(--title);letter-spacing:-1.1px}
+h2 {font-size:16px;line-height:1.3;letter-spacing:-.35px}
+.hero p {font-size:14px;color:var(--muted);margin-top:7px}
+.scenery {position:absolute;right:0;bottom:0;width:48%;height:auto;z-index:-1}
+.a .hero {border-bottom:1px solid var(--line);padding-right:36%;background:linear-gradient(to right,var(--surface) 48%,var(--soft))}
+.content {padding:var(--gap)}
+.content>section+section {margin-top:22px;border-top:1px solid var(--line);padding-top:20px}
+.foot {padding:17px var(--gap);border-top:1px solid var(--line);gap:14px;display:flex;align-items:center;justify-content:space-between}
+.foot .small-link {color:var(--muted)}
+.bottom {display:flex;justify-content:center;gap:7px;align-items:center;margin-top:18px;color:var(--muted);font-size:12px}
+.big {font-size:28px;letter-spacing:-1.1px;font-weight:650;line-height:1.15}
+.big small {font-size:15px;letter-spacing:0;font-weight:500}
+.accent {color:var(--a)}
+/* File list and health check */
+.drop {text-align:center;border:1px dashed var(--rule);border-radius:var(--r);padding:38px 16px;background:var(--soft)}
+.drop.drag,.drop:hover {border-color:var(--a);background:var(--tint)}
+.drop>.art {width:56px;height:56px;display:grid;place-items:center;background:var(--surface);color:var(--a);border-radius:50%;margin:auto auto 14px}
+.drop h2 {font: bold 22px/1.2 var(--title);letter-spacing:-.65px}
+.drop p {margin:6px 0 20px}
+.drop.more {padding:12px 8px;display:flex;align-items:center;justify-content:center;gap:10px;margin-top:16px}
+.drop.more p {margin:0}
+.row {display:flex;gap:13px;align-items:center;padding:17px 0}
+.row+.row {border-top:1px solid var(--line)}
+.row:last-child {padding-bottom:0}
+.row strong,.stream {font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.row p,.explain {font-size:13px;color:var(--muted);margin-top:3px}
+.type,.tile {width:44px;height:44px;border-radius:var(--btn);background:var(--soft);color:var(--a);font:bold 12px monospace;display:grid;place-items:center;flex:none}
+.tile {background:var(--tint)}
+.badge {display:inline-flex;color:var(--a);background:var(--tint);font-size:12px;gap:5px;font-weight:600;padding:4px 9px;border-radius:6px}
+.warn {color:var(--warn);background:var(--warnbg)}
+.alert,.join,.clean {display:flex;align-items:start;gap:9px;font-size:13px;padding:12px;border-radius:var(--btn)}
+.alert {margin:0 0 14px}
+.alert svg,.join svg,.clean svg {margin-top:1px}
+.join,.clean {color:var(--a);background:var(--tint);margin-top:16px}
+.pause {display:flex;gap:12px;align-items:center;color:var(--muted);font-size:12px}
+.pause:before,.pause:after {content:"";border-top:1px dashed var(--rule);flex:1}
+.pause:before {max-width:42px}
+.switch {width:40px;height:24px;flex:none;border-radius:32px;border:1px solid var(--rule);background:var(--soft);padding:3px}
+.switch:before {content:'';display:block;border-radius:50%;background:var(--muted);width:16px;height:16px}
+.switch[aria-checked=true] {border-color:var(--a);background:var(--a)}
+.switch[aria-checked=true]:before {background:var(--on);margin-left:auto}
+.repair {cursor:pointer}
+/* Distance editor */
+.plot {margin:14px 0 12px}
+.graph {margin:0 7px;height:118px;position:relative;touch-action:pan-y;cursor:ew-resize;color:var(--a);background:repeating-linear-gradient(0deg,var(--line) 0 1px,transparent 1px 33%)}
+.trace {position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.cut {position:absolute;top:0;bottom:0;background:var(--surface);opacity:.77;pointer-events:none}
+.start {left:0}
+.end {right:0}
+.marker {position:absolute;top:0;bottom:0;border-left:1px dashed var(--muted)}
+.marker span {position:absolute;transform:translateX(-50%);white-space:nowrap;display:flex;align-items:center;gap:4px;color:var(--ink);font-size:11px;font-weight:600;background:var(--surface);border:1px solid var(--line);padding:3px 7px;border-radius:6px;top:2px}
+.handle {position:absolute;top:0;bottom:-1px;background:var(--a);width:2px;transform:translateX(-1px)}
+.handle b {position:absolute;background:var(--a);color:var(--on);width:17px;height:32px;top:50%;left:50%;transform:translate(-50%,-50%);display:grid;place-items:center;border-radius:5px;box-shadow:0 0 0 2px var(--surface)}
+.handle b:before {content:"";display:block;width:3px;height:12px;border:solid currentColor;border-width:0 1px}
+.handle input {position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0}
+.handle:focus-within b {outline:3px solid var(--focus);outline-offset:3px}
+.axis {display:flex;justify-content:space-between;color:var(--muted);font-size:11px;margin-top:7px}
+.fields {display:flex;gap:14px;align-items:center;justify-content:space-between;margin:16px 0 0}
+.field {display:flex;align-items:center;font-size:13px;font-weight:550;gap:9px}
+.amount {display:flex;border:1px solid var(--line);border-radius:var(--btn);align-items:center;padding:0 9px;background:var(--surface);gap:4px;color:var(--muted);font-size:12px}
+.amount input {max-width:61px;min-width:0;width:6em;appearance:textfield;padding:8px 0;background:none;border:0;font-weight:600;color:var(--ink);font-size:14px;font-variant-numeric:tabular-nums}
+.amount input::-webkit-inner-spin-button,.amount input::-webkit-outer-spin-button {appearance:none;margin:0}
+.amount input:focus-visible {outline:none}
+.amount:focus-within {outline:2px solid var(--focus)}
+input[type=range] {accent-color:var(--a);cursor:pointer;min-width:0}
+.streams {display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:13px}
+.stream {background:var(--surface);border:1px solid var(--line);border-radius:var(--btn);padding:12px;font-size:13px;gap:9px;min-height:44px;text-align:left;color:var(--muted)}
+.stream[aria-pressed=true] {color:var(--ink)}
+.stream[aria-pressed=true] svg {color:var(--a)}
+.stream i {width:17px;height:17px;border-radius:5px;border:1px solid var(--rule);display:grid;place-items:center;margin-left:auto;flex:none}
+.stream[aria-pressed=true] i {background:var(--a);border-color:transparent}
+.stream[aria-pressed=true] i svg {color:var(--on)}
+/* Export */
+.format {display:flex;gap:12px;align-items:center;cursor:pointer;padding:15px;border:1px solid var(--line);border-radius:var(--btn);margin-top:10px}
+.format:has(:checked) {background:var(--tint);border-color:var(--a)}
+.format input {accent-color:var(--a);width:18px;height:18px;flex:none;margin:0}
+.format .small {color:var(--muted);font-weight:400;display:block}
+.format b {font-size:15px}
+.output {background:var(--soft);border-radius:var(--btn);padding:16px;margin-top:18px;overflow-wrap:anywhere}
+.output p {margin-top:4px}
+.output+.alert {margin-top:12px;margin-bottom:0}
+.confirm {margin-top:14px;padding:18px;border:1px solid var(--warn);background:var(--warnbg);border-radius:var(--btn)}
+.confirm p {margin:8px 0 16px}
+.toast {position:absolute;left:50%;transform:translateX(-50%);bottom:6px;width:max-content;max-width:94%;background:var(--ink);color:var(--surface);font-size:13px;padding:10px 16px;border-radius:10px;box-shadow:0 3px 12px #0002;z-index:5;pointer-events:none}
+.toast:empty {display:none}
+progress {accent-color:var(--a);max-width:100%;margin-top:12px}
+/* Studio uses a persistent step rail and output readout. */
+.b .shell {max-width:1100px}
+.b .mast {border-bottom:1px solid var(--line);margin-bottom:24px}
+.b .brand {font:italic 900 24px/1 Arial,sans-serif;letter-spacing:-1.4px}
+.b .body {display:grid;grid-template-columns:minmax(166px,24%) minmax(0,1fr);gap:22px}
+.b .steps {flex-direction:column;align-items:stretch;gap:4px;padding:0}
+.b .step {align-items:flex-start;padding:15px 12px;gap:12px;border-radius:var(--r);color:var(--ink)}
+.b .step[aria-current] {background:var(--tint);color:var(--a)}
+.b .step i {font:12px monospace;border:none;background:none;color:var(--muted);width:20px;height:21px}
+.b .step[aria-current] i,.b .done i {color:var(--a)}
+.b .step small {display:block;font-weight:400;color:var(--muted);margin-top:4px;font-size:12px}
+.b .wire {display:none}
+.b .hero {padding-bottom:0}
+.b h1,.c h1 {font-weight:700;font-size:28px}
+.b h2,.b .axis,.b .label,.b .badge,.b .type,.b .big,.b .marker span,.b .amount input,.b .field {font-family:'SFMono-Regular',Consolas,'Liberation Mono',monospace}
+.b h2,.b .label {text-transform:uppercase;font-size:11px;letter-spacing:1.2px;color:var(--muted)}
+.b .big {font-size:31px;margin-top:4px}
+.b .graph {height:140px;background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:10% 25%}
+.b .marker {border-color:var(--ink)}
+.b .stream {background:var(--soft);padding:10px;gap:7px}
+.b .stream i {border-radius:50%;height:15px;width:15px}
+.b .row .tile {border-radius:5px}
+.b .bottom {display:none}
+.readout {border-top:1px solid var(--line);padding:22px 10px 0;margin-top:20px}
+.readout .stat {margin:11px 0;justify-content:space-between;font-size:12px}
+.readout strong {color:var(--ink);font-weight:500}
+.readout .stat b {color:var(--a);font-weight:500}
+.readout .stat .issue {color:var(--warn)}
+.b .step[aria-current] small {display:none}
+.key {color:var(--muted);font-size:12px;margin-top:6px;gap:5px}
+/* Checklist uses inline summaries in closed rows. */
+.c .shell {max-width:710px}
+.c .brand {font:800 24px/1 Arial,sans-serif;letter-spacing:-1.3px}
+.c .body {margin-top:8px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 8px 24px #22376e0a}
+.fold+.fold {border-top:1px solid var(--line)}
+.fold-title {display:flex;align-items:center;gap:13px;width:100%;padding:19px var(--gap);text-align:left}
+.fold-title .number {width:28px;height:28px;font-size:13px;background:var(--soft);color:var(--muted);border:none}
+.fold-title.done .number {color:var(--a);background:var(--tint)}
+.fold-title[aria-expanded=true] .number {background:var(--a);color:var(--on)}
+.fold-title strong {font-size:16px;letter-spacing:-.4px;color:var(--ink)}
+.fold-title[aria-expanded=true] strong {font-size:21px;letter-spacing:-.75px}
+.fold-title .summary {font-size:13px;color:var(--muted);margin-left:auto;font-weight:400}
+.c .content {padding-top:0}
+.c .foot {padding-top:0;border:0;padding-bottom:23px}
+.c .streams {display:flex;flex-wrap:wrap;gap:8px}
+.c .stream {display:inline-flex;min-height:38px;padding:8px 12px}
+.c .stream[aria-pressed=true] {background:var(--tint);border-color:transparent;color:var(--a)}
+.c .stream i {border-radius:50%}
+.c .fields {display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.c .fold:nth-child(3) [aria-expanded=true] .summary {visibility:hidden}
+.c .field {display:grid;grid-template-columns:52px 1fr auto;gap:14px}
+.c .field input[type=range] {width:100%;margin:0}
+.c .amount,.c .type,.c .tile,.c .output,.c .format,.c .alert,.c .join,.c .confirm,.c .clean {border-radius:10px}
+.c .big {font-size:24px}
+.c .hero {display:none}
+@media(max-width:900px) {
+  #app {padding-left:16px;padding-right:16px;--gap:20px}
+  .b .body {gap:13px}
+  .b .step {padding:13px 8px;gap:7px}
+  .b .streams {grid-template-columns:1fr 1fr}
+}
+@media(max-width:680px) {
+  .b .body {display:block}
+  .b .mast {margin-bottom:14px}
+  .b .steps {flex-direction:row;gap:6px;padding-bottom:14px}
+  .b .step {padding:10px 5px;flex:1;justify-content:center;align-items:center;gap:4px}
+  .b .step small {display:none}
+  .b .step i {font-size:11px}
+  .readout {display:flex;align-items:center;gap:12px;flex-wrap:wrap;border:none;padding:0;margin:12px 0}
+  .readout .stat {margin:0;gap:4px}
+  .b .streams {grid-template-columns:repeat(3,1fr)}
+}
+@media(max-width:610px) {
+  .study {gap:8px}
+  .picker {width:100%;justify-content:space-between}
+  .picker button {flex:1;white-space:nowrap;padding:9px 3px;font-size:12px}
+  .study select {width:100%}
+  #app {--gap:16px;padding:0 12px 24px;font-size:13px}
+  .tools .stat,.wide {display:none}
+  .tools,.brand {gap:6px}
+  #app .brand {font-size:21px}
+  .logo {width:31px;height:28px}
+  .mast {padding:16px 1px}
+  .units button {width:31px}
+  .step {font-size:12px;flex-direction:column;gap:4px}
+  .step i {height:23px;width:23px;font-size:11px}
+  .steps {padding:0 3px 15px}
+  .wire {margin:-19px 0 0}
+  .hero {padding:19px var(--gap)}
+  #app h1 {font-size:26px}
+  .a .hero {padding-right:var(--gap)}
+  .hero p {margin-top:5px;font-size:12px;max-width:65%}
+  .b .hero p {max-width:none}
+  .scenery {width:45%}
+  .row {gap:9px;flex-wrap:wrap}
+  .row .tile {display:none}
+  .row strong,.row p {font-size:13px}
+  .row p {font-size:12px}
+  .row .badge {font-size:11px;padding:3px 5px;gap:3px}
+  .row .badge svg {display:none}
+  .row .type {display:none}
+  .field {flex-direction:column;gap:4px;align-items:flex-start}
+  .fields {gap:6px}
+  .amount input {width:54px}
+  .amount {padding:0 7px}
+  .field+.field {align-items:flex-end}
+  #app .streams {grid-template-columns:1fr 1fr;gap:7px}
+  #app .stream {font-size:12px;gap:6px;padding:9px 8px}
+  .stream>svg {width:16px}
+  .axis span:nth-child(even) {display:none}
+  .foot {gap:7px}
+  .foot .primary {padding:0 13px;font-size:13px}
+  .small,.small-link {font-size:12px}
+  .drop {padding:28px 12px}
+  .drop h2 {font-size:20px}
+  .drop.more {flex-wrap:wrap}
+  .big,.b .big {font-size:24px}
+  .graph,.b .graph {height:107px}
+  .fold-title {display:grid;grid-template-columns:auto 1fr auto;column-gap:10px;row-gap:0;padding:15px var(--gap)}
+  .fold-title .number {grid-row:1/3}
+  .c .fold:nth-child(3) [aria-expanded=true] .summary {display:none}
+  .fold-title strong {grid-area:1/2}
+  .fold-title .summary {grid-area:2/2;margin-left:0;font-size:12px}
+  .fold-title>svg {grid-area:1/3/3}
+  .c .field {gap:8px;grid-template-columns:38px 1fr auto;align-items:center}
+  .c .field .amount input {width:48px}
+  .c .stream {flex:1 0 42%}
+  .b .step {padding:6px 1px;white-space:nowrap}
+  .b .step:nth-child(5) {flex:1.35}
+  .b .steps {gap:0}
+  .b .readout .label {display:none}
+  .b .readout {gap:5px 10px}
+  .b .bottom {display:flex}
+}
+@media(max-width:380px) {
+  #app {padding-inline:8px;--gap:12px}
+  .stream>svg {display:none}
+  .picker button {font-size:11px}
+  .tools .icon {width:32px}
+  .tools .units button {width:26px}
+  .mast,.tools {gap:4px}
+  .step {font-size:11px}
+  .foot .primary {padding:0 10px}
+  .bottom {font-size:11px}
+}
+</style>
+</head>
+<body>
+<div class="study">
+  <div class="picker" role="group" aria-label="Compare designs">
+    <button data-design="a" aria-pressed="true">A · Field guide</button>
+    <button data-design="b" aria-pressed="false">B · Studio</button>
+    <button data-design="c" aria-pressed="false">C · Checklist</button>
+  </div>
+  <select id="scene" aria-label="Preview a simulated state">
+    <option value="" disabled selected>Preview a scenario…</option>
+    <option value="empty">First visit</option>
+    <option value="loading">Reading a large file</option>
+    <option value="files">Two files</option>
+    <option value="invalid">Rejected file</option>
+    <option value="overlap">Overlapping times</option>
+    <option value="indoor">Indoor activity</option>
+    <option value="missing">Missing timestamps</option>
+    <option value="repair">Review issues</option>
+    <option value="trim">Trim a joined ride</option>
+    <option value="loss">Conversion with data loss</option>
+  </select>
+</div>
+<p class="note" id="note"></p>
+<div id="app">
+  <main id="screen" class="shell"></main>
+  <div class="toast" role="status" id="toast"></div>
+</div>
+<script>
+const $ = s => document.querySelector(s);
+const icons = {
+  check:'M5 12l4 4L19 6', close:'M6 6l12 12M18 6L6 18',
+  next:'M4 12h16m-7-7 7 7-7 7',back:'M20 12H4m7-7-7 7 7 7',down:'m6 9 6 6 6-6',up:'m6 15 6-6 6 6',
+  lock:'M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2zm1 0V7a5 5 0 1 1 10 0v3m-5 4v3',
+  moon:'M20.7 14A9 9 0 0 1 10 3.3 9 9 0 1 0 20.7 14Z',
+  sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+  plus:'M5 12h14M12 5v14',upload:'M12 16V3M6 9l6-6 6 6M4 15v5h16v-5',
+  download:'M12 3v13m-6-6 6 6 6-6M4 16v5h16v-5',
+  alert:'M12 8v5m0 3v.2M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
+  pause:'M9 5v14M15 5v14', reset:'M3 4v6h6M4 9a9 9 0 1 1 1 9',
+  heart:'M12 21 3.8 13C-2 6.7 6 0 12 6.4 18 0 26 6.7 20.2 13Z',
+  cadence:'M3 13A9 9 0 1 1 7 20M12 13l5-6M10 13a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+  power:'M14 2 4 14h7l-1 8 10-12h-7Z',
+  elevation:'m2 19 8-15 5 9 3-5 5 11ZM7 10l3 2 3-2',
+  calories:'M12 22C4 22 1.5 14 7 8l2 3c2-3 3-6 2-9 4 2 9 8 9 13 0 4-3 7-8 7Zm0 0c-5-2-2-6 0-8 2 2 5 6 0 8Z',
+  laps:'M5 22V4q4-2 8 0t7 0v10q-3 2-7 0t-8 0',
+  jump:'M2 13h5l3-10 4 18 3-10 2 2h3',
+  repeat:'M9 9h11v12H9zM5 15H3V3h12v2',
+  number:'M4 8h16M4 16h16M10 3 7 21M17 3l-3 18',
+  join:'m4 3 8 8 8-8m-8 8v10m-4-4 4 4 4-4'
+};
+function icon(name,n=18) {
+  return '<svg aria-hidden="true" width="'+n+'" height="'+n+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[name]+'"/></svg>';
+}
+function brand() {
+  const marks = {
+    a:'<circle cx="31" cy="9" r="6" fill="var(--sun)"/><path d="M0 31 16 4l7 12 4-5 15 20H0Z" fill="currentColor"/><path d="m6 27 10-18 4 8-4-2-2 5-1-1ZM19 29l8-13 8 11-8-7Z" fill="var(--paper)"/>',
+    b:'<path d="M1 30 17 4h7L8 30Zm13 0L30 4h7L21 30Zm13 0 8-13 8 13Z" fill="currentColor"/>',
+    c:'<path d="M3 30 16 6q4-6 8 0l14 24H27l-6-11-6 11Z" fill="currentColor"/><circle cx="33" cy="7" r="4" fill="currentColor"/>'
+  };
+  return `<div class="brand"><svg class="logo" viewBox="0 0 43 35" aria-hidden="true">${marks[design]}</svg>Patch Kit</div>`;
+}
+// Decorative paper-cut ridges on the guide's step headers.
+function mountains() {
+  let forest = '';
+  for(let i=0;i<82;i++) {
+    const x = 4*i+38, y = 125-0.00061*x*x+5*Math.sin(i*.18);
+    const h = 8+((i*37)%23)*(x/310);
+    forest += `<path transform="translate(${x} ${y}) scale(${h/40})" d="M0-40 6-25 3-26 9-14 6-15 12-2 2-4 2 1h-4v-5l-10 2 6-13-3 1 6-12-3 1Z"/>`;
+  }
+  return `<svg class="scenery" aria-hidden="true" viewBox="0 0 350 124" preserveAspectRatio="xMaxYMax meet">
+    <defs><linearGradient id="mist"><stop stop-color="var(--surface)"/><stop offset=".53" stop-color="var(--surface)" stop-opacity="0"/></linearGradient></defs>
+    <circle fill="var(--sun)" cx="225" cy="44" r="24"/>
+    <path fill="var(--a)" opacity=".13" d="M0 99 42 83 81 73 100 60 129 71 160 49 201 66 233 49 252 56 310 15 350 42V124H0Z"/>
+    <path fill="var(--a)" opacity=".31" d="M0 117 71 91 94 88 151 51 163 54 185 35 214 66 228 71 240 78 290 56 350 38V124H0Z"/>
+    <path fill="var(--surface)" opacity=".88" d="m128 69 23-18 12 3 22-19 23 25-17-11 1 7-9-10-19 16 8-11-8 6-9-2-7 7 1-6Z"/>
+    <g fill="var(--a)"><path opacity=".50" d="M0 124 61 97 113 86 141 75 173 81 205 92 243 74 263 72 299 49 315 52 350 28V124Z"/>
+    <path opacity=".76" d="M28 124 120 104 170 93 206 99 258 87 305 64 350 57V124Z"/>
+    <g opacity=".94">${forest}<path d="M66 124 164 110 222 93 254 86 306 71 350 46V124Z"/></g></g>
+    <g fill="none" stroke="var(--a)" opacity=".67" stroke-width="1.2"><path d="M83 40q5-1 8 3 1-4 7-5m9-9q4-1 6 2 1-3 6-4m-1 19q4-1 6 2 1-3 5-4"/></g>
+    <path fill="url(#mist)" d="M0 0h350v124H0Z"/></svg>`;
+}
+const steps=['Files','Repair','Trim & Join','Export'];
+const streams={heart:'Heart rate',cadence:'Cadence',power:'Power',elevation:'Elevation',calories:'Calories',laps:'Laps'};
+const formats={
+  FIT:'Compact Garmin format. Keeps all included data.',
+  TCX:'Keeps heart rate, cadence, calories and laps.',
+  GPX:'Works with a wide range of mapping and activity apps.'
+};
+const issues={
+  jump:['Remove a GPS jump','A sudden jump adds 0.6 km to the ride and inflates the speed.'],
+  repeat:['Remove repeated points','Six points were recorded twice. They can distort your pace.'],
+  number:['Use whole numbers','A lap count was saved with a decimal. Some apps can’t read it.']
+};
+const ride={name:'ridge-loop.fit',km:22.8,time:'1 h 08 min',issues:['jump','number'],data:Object.keys(streams)};
+const home={name:'ride-home.gpx',km:11.4,time:'34 min',issues:['repeat'],data:['elevation']};
+const indoor={name:'trainer.tcx',km:18.4,time:'45 min',issues:[],data:['heart','cadence','calories'],note:'No GPS data · Indoor ride'};
+const noTime={...home,name:'morning.gpx',time:'Duration unavailable',note:'No timestamps · Distance trimming is available.',issues:[]};
+let design='a', theme={a:false,b:true,c:false}, miles=false, files, fixed, disabled, format, step, start, end, state, confirmLoss;
+const unit=()=>miles?'mi':'km';
+const scale=()=>miles?0.621371:1;
+const num=km=>(km*scale()).toFixed(2);
+const distance=km=>num(km)+' '+unit();
+const fileKm=f=>f.km+(f.issues.includes('jump')&&!fixed.has('jump')?.6:0);
+const total=()=>files.reduce((sum,f)=>sum+fileKm(f),0);
+const available=()=>Object.keys(streams).filter(k=>files.some(f=>f.data.includes(k)));
+const active=()=>available().filter(k=>!disabled.has(k));
+const found=()=>files.flatMap(f=>f.issues);
+const count=(n,word,plural=word+'s')=>n+' '+(n===1?word:plural);
+const fixes=()=>count(fixed.size,'fix','fixes');
+const ext=f=>f.name.split('.').pop().toUpperCase();
+const missing=()=>active().filter(k=>format==='TCX'?k==='power':format==='GPX'&&['calories','laps','power'].includes(k));
+const list=keys=>new Intl.ListFormat('en').format(keys.map(k=>streams[k].toLowerCase()));
+const kept=()=>Number(num(end))-Number(num(start));
+const keptText=()=>kept().toFixed(2)+' '+unit();
+const joined=()=>files.length>1 && start<fileKm(files[0]) && end>fileKm(files[0]);
+const gap=()=>state==='overlap'?'4 min overlap':'8 min pause';
+function scenario(id) {
+  state=id;
+  files=id==='empty'||id==='loading'?[]:id==='indoor'?[indoor]:id==='missing'?[noTime]:[ride,home];
+  fixed=new Set(['trim','loss'].includes(id)?found():[]);
+  disabled=new Set();
+  start=['trim','loss'].includes(id)?2.4:0;
+  end=total()-(start?1.2:0);
+  step=({repair:1,trim:2,loss:3})[id]||0;
+  format=id==='loss'?'TCX':files.length?ext(files[0]):'FIT';
+  confirmLoss=false;
+  $('#scene').value='';
+  $('#toast').textContent='';
+  render();
+}
+function mast() {
+  const dark=theme[design];
+  return `<header class="mast flex between">${brand()}
+    <div class="tools"><span class="stat">${icon('lock',14)} No uploads</span>
+    <div class="units" role="group" aria-label="Distance units">${['km','mi'].map((u,i)=>`<button data-unit="${i}" aria-pressed="${u===unit()}">${u}</button>`).join('')}</div>
+    <button class="icon" id="theme" aria-label="Switch to ${dark?'light':'dark'} mode" title="Switch to ${dark?'light':'dark'} mode">${icon(dark?'sun':'moon',17)}</button></div>
+  </header>`;
+}
+function summary(i) {
+  if(!files.length) return ['FIT, GPX or TCX','Check for issues','Choose what to keep','Choose a format'][i];
+  return [
+    count(files.length,'file')+' · '+distance(total()),
+    found().length?fixed.size+' of '+found().length+' fixes selected':'No issues found',
+    keptText()+' kept',format+' · '+count(active().length,'stream')
+  ][i];
+}
+function nav() {
+  const studio=design==='b';
+  return `<nav class="steps" aria-label="Activity editor">${steps.map((name,i)=>`<button data-step="${i}" class="step ${i<step?'done':''}" ${i===step?'aria-current="step"':''} ${i&&!files.length?'disabled':''}>
+    <i>${i<step?icon('check',15):studio?'0'+(i+1):i+1}</i><span>${name}${studio?`<small data-summary="${i}">${summary(i)}</small>`:''}</span></button>`).join('<span class="wire"></span>')}</nav>`;
+}
+function readout() {
+  if(!files.length) return '';
+  return `<aside class="readout"><span class="label">Source files</span>${files.map(f=>{
+    const n=f.issues.filter(k=>!fixed.has(k)).length;
+    return `<div class="stat"><strong>${f.name}</strong><b class="${n?'issue':''}">${n?count(n,'issue'):'Ready'}</b></div>`;
+  }).join('')}</aside>`;
+}
+function header() {
+  const titles=[files.length?'Activity files':'Add an activity','Review repairs','Trim & join','Export activity'];
+  const desc=[files.length?summary(0):'Repair, trim and convert activity files in your browser.',found().length?summary(1):'Your activity is ready for export.',summary(0)+' · '+fixes()+' selected',count(files.length,'file')+' → 1 activity · '+keptText()];
+  if(design==='b' && step===2) desc[2]='Drag the handles or enter start and end distances.';
+  return `<header class="hero">${design==='a'?mountains():''}<h1>${titles[step]}</h1><p>${desc[step]}</p></header>`;
+}
+const alertBox=msg=>`<div class="alert warn">${icon('alert',17)}<span>${msg}</span></div>`;
+function fileView() {
+  if(state==='loading') return `<div class="drop"><h2>Reading ridge-loop.fit…</h2><progress aria-label="Reading file" value="62" max="100"></progress><p>62% · Checking activity data on this device</p><button id="cancel" class="btn">Cancel</button></div>`;
+  const more=files.length>0;
+  return `${state==='invalid'?alertBox('Couldn’t open evening.fit. The file ends early. Try exporting it again from your device. Your other files are still here.'):''}
+  ${state==='overlap'?alertBox('The second activity starts 4 minutes before the first ends. Remove one file to continue.'):''}
+  ${files.map((f,i)=>{
+    const left=f.issues.filter(k=>!fixed.has(k)).length;
+    return `${i?`<div class="pause">${gap()}</div>`:''}
+    <div class="row"><span class="type">${ext(f)}</span><div class="grow"><strong>${f.name}</strong><p>${distance(fileKm(f))} · ${f.time}</p>${f.note?`<p>${f.note}</p>`:''}</div>
+    <span class="badge ${left?'warn':''}">${left?icon('alert',14)+count(left,'issue'):icon('check',14)+'Ready'}</span>
+    <button data-remove="${i}" class="icon" aria-label="Remove ${f.name}">${icon('close',16)}</button></div>`;
+  }).join('')}
+  ${files.length>1&&state!=='overlap'?`<p class="join">${icon('join')}The two files will join on export. The 8 min pause stays in the activity.</p>`:''}
+  <div class="drop ${more?'more':''}" id="drop">
+    ${more?'':`<div class="art">${icon('upload',27)}</div><h2>Drop activity files here</h2>`}
+    <p class="muted small">${more?'Drop more files here or browse':'FIT, GPX or TCX · One or more files'}</p>
+    <button id="add" class="btn ${more?'':'primary'}">${icon('plus',17)}${more?'Add files':'Choose files'}</button>
+  </div>`;
+}
+function repairView() {
+  if(!found().length) return `<div class="clean">${icon('check')}No issues found. You can export this activity as it is.</div>`;
+  return `<div class="flex between"><h2>${count(found().length,'issue')} found</h2><button class="btn" id="fix" ${fixed.size===found().length?'disabled':''}>${icon('check',16)} Apply all fixes</button></div>
+    ${files.map(f=>f.issues.map(k=>`<div class="row repair">
+      <span class="tile">${icon(k,21)}</span><div class="grow"><strong>${issues[k][0]}</strong><p>${issues[k][1]}</p><p>${f.name}</p></div>
+      <button class="switch" role="switch" aria-label="${issues[k][0]}" aria-checked="${fixed.has(k)}" data-fix="${k}"></button>
+    </div>`).join('')).join('')}
+    <div class="join">${icon('check',17)}${fixes()} selected · ${distance(total())} after repairs</div>`;
+}
+// Illustrative elevation samples, with a distance-only fallback for indoor files.
+function profile() {
+  if(!available().includes('elevation')) return '<rect x="0" y="48" width="600" height="9" rx="4" fill="currentColor"/>';
+  const heights=[77,72,73,58,63,51,45,32,40,26,18,37,39,50,48,57,65,58,44,51,46,30,38,28,42,51,44,64,73,69,77,68,53,46,55,60,68,65,74,78,68,61,54,63,51,44,49,37,29,34,24,32,46,50,63,70,68,76,71,82,77];
+  const points=Array.from({length:301},(_,i)=>{
+    const idx=Math.floor(i/5);
+    return [i*2,heights[idx]+((heights[idx+1]??0)-heights[idx])*(i%5)/5+Math.cos(i*14)*1.6+Math.sin(i*29)*1.2];
+  });
+  if(design==='b') return points.filter((_,i)=>i%2===0).map(([x,y])=>`<rect fill="currentColor" opacity=".86" x="${x}" y="${y}" width="2.6" height="${100-y}"/>`).join('');
+  const line='M'+points.map(([x,y])=>x+' '+y.toFixed(1)).join('L');
+  return `<defs><linearGradient x1="0" x2="0" y1="0" y2="1" id="shade"><stop stop-color="currentColor" stop-opacity=".41"/><stop offset="1" stop-color="currentColor" stop-opacity=".08"/></linearGradient></defs>
+    <path d="${line} V100H0Z" fill="url(#shade)"/><path d="${line}" stroke="currentColor" fill="none" stroke-width="1.9" vector-effect="non-scaling-stroke"/>`;
+}
+const pct=v=>v/total()*100+'%';
+const range=(k,v)=>`<input type="range" aria-label="${k} position" data-range="${k}" min="0" max="${total().toFixed(2)}" value="${v}" step=".01" aria-valuetext="${distance(v)}">`;
+function graph() {
+  return `<div class="plot">${available().includes('elevation')?`<div class="key flex" style="margin-bottom:7px">${icon('elevation',15)} Elevation · ${miles?'394–984 ft':'120–300 m'}</div>`:''}<div class="graph" id="graph">
+    <svg class="trace" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="${available().includes('elevation')?'Elevation by distance':'Recorded distance'}">${profile()}</svg>
+    <div class="cut start" style="width:${pct(start)}"></div><div class="cut end" style="width:${pct(total()-end)}"></div>
+    ${files.length>1?`<div class="marker" style="left:${pct(fileKm(files[0]))}"><span>${icon('pause',13)}8 min pause</span></div>`:''}
+    ${[['Start',start],['End',end]].map(([k,v])=>`<div class="handle" id="${k}" style="left:${pct(v)}"><b></b>${range(k,v)}</div>`).join('')}
+    </div>
+    <div class="axis">${Array.from({length:5},(_,i)=>`<span>${i===0?'0 '+unit():i===4?distance(total()):(total()*scale()*i/4).toFixed(1)}</span>`).join('')}</div>
+  </div>`;
+}
+function pauseCopy() {
+  return joined()?'Files join on export. The 8 min pause is preserved.':'Only one recording falls inside this range.';
+}
+function trimView() {
+  const keys=available();
+  return `<section>
+    <div class="flex between"><div>${design==='b'?'<h2>Kept distance</h2>':''}
+    <div class="big accent"><span data-kept>${keptText()}</span>${design==='b'?'':' <small>kept</small>'}</div></div>
+    <button class="small-link" id="reset">${icon('reset',15)} Reset trim</button></div>
+    ${design==='c'?'':graph()}
+    <div class="fields">${[['Start',start],['End',end]].map(([k,v])=>`<div class="field"><label for="dist${k}">${k}</label>
+    ${design==='c'?range(k,v):''}<div class="amount"><input id="dist${k}" data-dist="${k}" type="number" min="0" max="${num(total())}" step=".01" value="${num(v)}" aria-label="${k} in ${unit()}">${unit()}</div></div>`).join('')}</div>
+    ${files.length>1?`<div class="stat" style="margin-top:16px">${icon('join',16)}<span id="gap">${pauseCopy()}</span></div>`:''}
+    </section>
+    <section>
+      <div class="flex between"><h2>Data to include</h2><span class="small muted">${active().length} of ${keys.length} selected</span></div>
+      <div class="streams">${keys.map(k=>`<button class="stream" data-stream="${k}" aria-pressed="${!disabled.has(k)}">${icon(k,17)}${streams[k]}<i>${disabled.has(k)?'':icon('check',13)}</i></button>`).join('')}</div>
+    </section>`;
+}
+function exportView() {
+  const lost=missing();
+  const filename=files[0].name.split('.')[0]+(files.length>1?'_joined':'_edited')+'.'+format.toLowerCase();
+  const size=Math.round(({FIT:105,TCX:276,GPX:305})[format]*(end-start)/34.2*(.7+active().length*.05));
+  return `<h2>Output format</h2>
+    ${Object.entries(formats).map(([k,info])=>`<label class="format">
+    <input type="radio" name="format" value="${k}" ${format===k?'checked':''}><span><b>${k}</b>${k===ext(files[0])?' <span class="small muted" style="display:inline"> · Matches first file</span>':''}
+    <span class="small">${info}</span></span></label>`).join('')}
+    <div class="output">
+      <div class="flex between wrap"><strong>${filename}</strong><span class="small muted">~${Math.max(1,size)} KB</span></div>
+      <p class="small">${keptText()} · ${fixes()} applied${joined()?' · 8 min pause kept':''}</p>
+      <p class="small muted">Included data · ${list(active().filter(k=>!lost.includes(k)))||'No optional data'}</p>
+    </div>
+    ${lost.length&&!confirmLoss?alertBox('This '+format+' export will leave out '+list(lost)+'.'):''}
+    ${confirmLoss?`<section class="confirm" aria-labelledby="confirm-title" role="group"><h2 id="confirm-title">Download without ${list(lost)}?</h2>
+    <p>Switch to FIT to keep all selected data. Your original files stay unchanged.</p>
+    <div class="flex wrap"><button id="backFormat" class="btn">Go back</button><button class="btn primary" id="proceed">Download anyway</button></div></section>`:''}`;
+}
+function foot() {
+  if(!files.length||confirmLoss) return '';
+  return `<footer class="foot">${step?`<button class="small-link" data-step="${step-1}">${icon('back',16)} Back</button>`:'<span class="small muted">1 activity on export</span>'}
+    ${step===3?`<button class="btn primary" id="download">${icon('download')}Download ${format}</button>`:
+      `<button class="btn primary" data-step="${step+1}" ${state==='overlap'?'disabled':''}>${['Review repairs','Trim & Join','Review export'][step]}${icon('next',17)}</button>`}
+  </footer>`;
+}
+function render() {
+  const focused=document.activeElement;
+  const identity=['step','stream','fix','unit','design','remove'].find(k=>focused?.dataset[k]!=null);
+  const ref=focused?.id?'#'+focused.id:identity?`[data-${identity}="${focused.dataset[identity]}"]`:focused?.name==='format'?'input:checked':null;
+  $('#note').textContent=({a:'One step at a time.',b:'Track file status as you edit, with a sidebar on wide screens.',c:'Expand a step to edit it. See the other choices at a glance.'})[design]+' Files and downloads are simulated.';
+  $('#app').className=design+(theme[design]?' dark':'');
+  document.querySelectorAll('[data-design]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.design===design));
+  const panel=`<div class="content">${[fileView,repairView,trimView,exportView][step]()}</div>${foot()}`;
+  const accordion=design==='c';
+  const body=accordion?steps.map((name,i)=>`<section class="fold">
+    <button class="fold-title ${i<step?'done':''}" data-step="${i}" aria-expanded="${step===i}" ${i&&(!files.length||state==='overlap')?'disabled':''}>
+    <span class="number">${i<step?icon('check',15):i+1}</span><strong>${name}</strong><span class="summary" data-summary="${i}">${summary(i)}</span>${icon(step===i?'up':'down',16)}</button>
+    ${i===step?panel:''}</section>`).join(''):
+    `<div>${nav()}${design==='b'?readout():''}</div><div class="panel">${header()}${panel}</div>`;
+  $('#screen').innerHTML=mast()+`<div class="body">${body}</div>
+    <div class="bottom">${icon('lock',14)}Files stay on this device. Nothing is uploaded.</div>`;
+  if(state==='overlap') document.querySelectorAll('[data-step]:not([data-step="0"])').forEach(b=>b.disabled=true);
+  if(ref) $(ref)?.focus({preventScroll:true});
+  bindGraph();
+}
+let timer;
+function toast(msg) {
+  $('#toast').textContent=msg;
+  clearTimeout(timer);
+  timer=setTimeout(()=>$('#toast').textContent='',2500);
+}
+function updateRange(k,v) {
+  // Keep 100 m in this study. The production minimum is still open.
+  if(k==='Start') start=Math.max(0,Math.min(v,end-.1));
+  else end=Math.min(total(),Math.max(start+.1,v));
+  if($('#graph')) {
+    $('#Start').style.left=pct(start);
+    $('#End').style.left=pct(end);
+    $('.cut.start').style.width=pct(start);
+    $('.cut.end').style.width=pct(total()-end);
+  }
+  for(const [name,value] of [['Start',start],['End',end]]) {
+    const slider=$(`[data-range="${name}"]`);
+    slider.value=value;
+    slider.setAttribute('aria-valuetext',distance(value));
+    $('#dist'+name).value=num(value);
+  }
+  document.querySelectorAll('[data-kept]').forEach(el=>el.textContent=keptText());
+  document.querySelectorAll('[data-summary]').forEach(el=>el.textContent=summary(+el.dataset.summary));
+  if($('#gap')) $('#gap').textContent=pauseCopy();
+}
+function bindGraph() {
+  const graph=$('#graph');
+  if(!graph) return;
+  let dragging;
+  const pos=e=>(e.clientX-graph.getBoundingClientRect().left)/graph.clientWidth*total();
+  graph.onpointerdown=e=>{
+    e.preventDefault();
+    const v=pos(e);
+    dragging=Math.abs(v-start)<Math.abs(v-end)?'Start':'End';
+    graph.setPointerCapture(e.pointerId);
+    updateRange(dragging,v);
+  };
+  graph.onpointermove=e=>{if(graph.hasPointerCapture(e.pointerId))updateRange(dragging,pos(e))};
+}
+$('#scene').onchange=e=>scenario(e.target.value);
+document.addEventListener('input',e=>{
+  if(e.target.dataset.range) updateRange(e.target.dataset.range,+e.target.value);
+});
+document.addEventListener('change',e=>{
+  const t=e.target;
+  if(t.dataset.dist) updateRange(t.dataset.dist,t.value===''?(t.dataset.dist==='Start'?start:end):Number(t.value)/scale());
+  if(t.name==='format') {format=t.value;confirmLoss=false;render()}
+});
+function addFiles() {
+  if(!files.length) scenario('files');
+  else if(files.length===1&&[ride,home].includes(files[0])) {
+    const first=files[0];
+    files.push(first===ride?home:ride);
+    state=first===home?'overlap':'files';start=0;end=total();render();
+  } else {
+    toast('This preview uses a fixed set of recordings.');
+    return;
+  }
+  toast('Added simulated files');
+}
+$('#app').ondragover=e=>{e.preventDefault();$('#drop')?.classList.add('drag')};
+$('#app').ondragleave=()=>$('#drop')?.classList.remove('drag');
+$('#app').ondrop=e=>{e.preventDefault();if($('#drop'))addFiles()};
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button')||e.target.closest('.repair')?.querySelector('button');
+  if(!b||b.disabled) return;
+  const d=b.dataset;
+  if(d.design) design=d.design;
+  else if(d.unit) miles=d.unit==='1';
+  else if(b.id==='theme') theme[design]=!theme[design];
+  else if(d.step) {step=Number(d.step);confirmLoss=false;$('#toast').textContent=''}
+  else if(b.id==='add') return addFiles();
+  else if(b.id==='cancel') return scenario('empty');
+  else if(d.remove) {
+    files.splice(+d.remove,1);
+    if(!files.length) return scenario('empty');
+    state='files';fixed=new Set(found().filter(k=>fixed.has(k)));
+    format=ext(files[0]);start=0;end=total();toast('File removed');
+  } else if(d.fix||b.id==='fix') {
+    const tail=total()-end;
+    if(d.fix) fixed.has(d.fix)?fixed.delete(d.fix):fixed.add(d.fix);
+    else {fixed=new Set(found());toast('All fixes selected')}
+    end=Math.max(.1,total()-tail);start=Math.min(start,end-.1);
+  } else if(b.id==='reset') {updateRange('Start',0);updateRange('End',total());return}
+  else if(d.stream) disabled.has(d.stream)?disabled.delete(d.stream):disabled.add(d.stream);
+  else if(b.id==='download'&&missing().length) confirmLoss=true;
+  else if(b.id==='backFormat') confirmLoss=false;
+  else if(b.id==='download'||b.id==='proceed') {
+    confirmLoss=false;toast(format+' preview complete. No file was saved.');
+  } else return;
+  render();
+  if(d.step) {
+    const title=design==='c'?$('.fold-title[aria-expanded=true]'):$('h1');
+    if(design!=='c') title.tabIndex=-1;
+    title.focus({preventScroll:true});
+    if(title.getBoundingClientRect().top<0) title.scrollIntoView({block:'start'});
+  }
+  if(b.id==='download'&&confirmLoss) $('#backFormat').focus();
+  if(b.id==='backFormat'||b.id==='proceed') $('#download').focus();
+});
+scenario('empty');
+</script>
+</body>
+</html>
