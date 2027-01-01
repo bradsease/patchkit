@@ -2174,11 +2174,22 @@ __modules["src/engine/repairs.ts"] = (() => {
 //  1. Nonstandard float fields that should be integers ('number')
 //  2. GPS jump spikes ('jump')
 //  3. Duplicate trackpoints ('repeat')
+//  4. Invalid heart rate readings: 0 bpm, < 30 bpm, or > 220 bpm ('heart')
 const { computeActiveDurationMs, formatDistance, haversineMeters } = __req("src/model/activity.ts");
 const MAX_PLAUSIBLE_SPEED_MPS = 45; // 162 km/h (leaves plenty of headroom for fast cycling descents)
 const EXTREME_SPEED_MPS = 65; // 234 km/h
 const MIN_SPIKE_JUMP_M = 120; // minimum jump distance to avoid normal GPS drift noise
 const MAX_BURST_LEN = 5; // max consecutive points in a single GPS glitch burst
+const MIN_VALID_HR_BPM = 30;
+const MAX_VALID_HR_BPM = 220;
+function isInvalidHeartRate(hr) {
+  return (
+    hr !== null &&
+    hr !== undefined &&
+    Number.isFinite(hr) &&
+    (hr < MIN_VALID_HR_BPM || hr > MAX_VALID_HR_BPM)
+  );
+}
 
 function isValidCoord(pt) {
   return (
@@ -2479,6 +2490,45 @@ function detectDuplicatePoints(activity) {
   return { duplicateIndices, duplicateCount: duplicateIndices.size };
 }
 
+/**
+ * Detect invalid or physiologically impossible heart rate readings:
+ * 0 bpm, < 30 bpm, or > 220 bpm.
+ */
+function detectInvalidHeartRate(activity) {
+  const invalidIndices = new Set();
+  let totalHrCount = 0;
+  let zeroCount = 0;
+  let lowCount = 0;
+  let highCount = 0;
+
+  for (let i = 0; i < activity.points.length; i++) {
+    const hr = activity.points[i].hr;
+    if (hr === null || !Number.isFinite(hr)) continue;
+    totalHrCount++;
+    if (hr === 0) {
+      invalidIndices.add(i);
+      zeroCount++;
+    } else if (hr < MIN_VALID_HR_BPM) {
+      invalidIndices.add(i);
+      lowCount++;
+    } else if (hr > MAX_VALID_HR_BPM) {
+      invalidIndices.add(i);
+      highCount++;
+    }
+  }
+
+  const invalidCount = invalidIndices.size;
+  return {
+    invalidIndices,
+    invalidCount,
+    totalHrCount,
+    allInvalid: totalHrCount > 0 && invalidCount === totalHrCount,
+    zeroCount,
+    lowCount,
+    highCount,
+  };
+}
+
 function formatListEn(items) {
   if (items.length === 0) return '';
   if (items.length === 1) return items[0];
@@ -2566,7 +2616,177 @@ function detectIssues(activity) {
     });
   }
 
+  // 4. Invalid heart rate readings (0 bpm, < 30 bpm, or > 220 bpm)
+  const hrCheck = detectInvalidHeartRate(activity);
+  if (hrCheck.invalidCount > 0) {
+    const onlyZeros = hrCheck.zeroCount === hrCheck.invalidCount;
+    const onlyDropouts = hrCheck.highCount === 0;
+    const onlySpikes = hrCheck.zeroCount === 0 && hrCheck.lowCount === 0;
+
+    let title;
+    if (hrCheck.allInvalid && onlyZeros) {
+      title = 'Remove empty heart rate data';
+    } else if (hrCheck.allInvalid) {
+      title = 'Clear invalid heart rate readings';
+    } else if (onlyDropouts) {
+      title = 'Clear heart rate dropouts';
+    } else if (onlySpikes) {
+      title = 'Clear heart rate spikes';
+    } else {
+      title = 'Clear invalid heart rate readings';
+    }
+
+    issues.push({
+      id: `${activity.id}:heart`,
+      fileId: activity.id,
+      filename: activity.filename,
+      type: 'heart',
+      title,
+      invalidIndices: hrCheck.invalidIndices,
+      invalidCount: hrCheck.invalidCount,
+      allInvalid: hrCheck.allInvalid,
+      zeroCount: hrCheck.zeroCount,
+      lowCount: hrCheck.lowCount,
+      highCount: hrCheck.highCount,
+      describe() {
+        if (hrCheck.allInvalid && onlyZeros) {
+          return hrCheck.invalidCount === 1
+            ? 'The only heart rate reading is 0 bpm, so no real heart rate was recorded. Clearing it removes the empty heart rate stream.'
+            : `All ${hrCheck.invalidCount} heart rate readings are 0 bpm, so no real heart rate was recorded. Clearing them removes the empty heart rate stream.`;
+        }
+        if (hrCheck.allInvalid) {
+          return hrCheck.invalidCount === 1
+            ? 'The only heart rate reading falls outside 30–220 bpm. Clearing it removes the empty heart rate stream.'
+            : `All ${hrCheck.invalidCount} heart rate readings fall outside 30–220 bpm. Clearing them removes the empty heart rate stream.`;
+        }
+        if (onlyDropouts) {
+          return hrCheck.invalidCount === 1
+            ? 'One heart rate reading drops below 30 bpm. Clearing it keeps your heart rate average accurate.'
+            : `${hrCheck.invalidCount} heart rate readings drop below 30 bpm. Clearing them keeps your heart rate average accurate.`;
+        }
+        if (onlySpikes) {
+          return hrCheck.invalidCount === 1
+            ? 'One heart rate reading spikes above 220 bpm. Clearing it keeps your heart rate average and maximum accurate.'
+            : `${hrCheck.invalidCount} heart rate readings spike above 220 bpm. Clearing them keeps your heart rate average and maximum accurate.`;
+        }
+        return `${hrCheck.invalidCount} heart rate readings fall outside 30–220 bpm. Clearing them keeps your heart rate average and maximum accurate.`;
+      },
+    });
+  }
+
   return issues;
+}
+
+function clearLapHrRawFloats(lap) {
+  if (lap.rawFloats === undefined) return;
+  delete lap.rawFloats.avgHr;
+  delete lap.rawFloats.maxHr;
+  if (Object.keys(lap.rawFloats).length === 0) {
+    delete lap.rawFloats;
+  }
+}
+
+function recomputeLapsHeartRate(laps, points) {
+  if (laps.length === 0) return;
+
+  if (points.length > 0 && points.every((pt) => pt.hr === null)) {
+    for (const lap of laps) {
+      lap.avgHr = null;
+      lap.maxHr = null;
+      clearLapHrRawFloats(lap);
+    }
+    return;
+  }
+
+  const updateLapFromPoints = (lap, lapPoints) => {
+    let hrSum = 0;
+    let hrCount = 0;
+    let maxHr = 0;
+    for (const pt of lapPoints) {
+      if (pt.hr !== null && Number.isFinite(pt.hr)) {
+        hrSum += pt.hr;
+        hrCount++;
+        if (pt.hr > maxHr) maxHr = pt.hr;
+      }
+    }
+    if (hrCount > 0) {
+      lap.avgHr = Math.round(hrSum / hrCount);
+      lap.maxHr = Math.round(maxHr);
+    } else {
+      lap.avgHr = null;
+      lap.maxHr = null;
+    }
+    clearLapHrRawFloats(lap);
+  };
+
+  if (laps.length === 1) {
+    if (points.length > 0) {
+      updateLapFromPoints(laps[0], points);
+    } else {
+      if (isInvalidHeartRate(laps[0].avgHr)) {
+        laps[0].avgHr = null;
+        clearLapHrRawFloats(laps[0]);
+      }
+      if (isInvalidHeartRate(laps[0].maxHr)) {
+        laps[0].maxHr = null;
+        clearLapHrRawFloats(laps[0]);
+      }
+    }
+    return;
+  }
+
+  const buckets = laps.map(() => []);
+  for (const pt of points) {
+    if (pt.time === null) continue;
+    let assigned = -1;
+    for (let i = 0; i < laps.length; i++) {
+      const lap = laps[i];
+      const nextStart = laps[i + 1]?.startTime ?? null;
+      if (lap.startTime !== null) {
+        const afterStart = pt.time >= lap.startTime;
+        const beforeEnd =
+          nextStart !== null
+            ? pt.time < nextStart
+            : lap.endTime !== null
+              ? pt.time <= lap.endTime + 1000
+              : true;
+        if (afterStart && beforeEnd) {
+          assigned = i;
+          break;
+        }
+      }
+    }
+    if (assigned === -1) {
+      let best = -1;
+      let bestDiff = Infinity;
+      for (let i = 0; i < laps.length; i++) {
+        const start = laps[i].startTime;
+        if (start === null) continue;
+        const diff = Math.abs(pt.time - start);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          best = i;
+        }
+      }
+      if (best !== -1) assigned = best;
+    }
+    if (assigned !== -1) {
+      buckets[assigned].push(pt);
+    }
+  }
+
+  for (let i = 0; i < laps.length; i++) {
+    if (buckets[i].length > 0) {
+      updateLapFromPoints(laps[i], buckets[i]);
+    } else if (
+      isInvalidHeartRate(laps[i].avgHr) ||
+      isInvalidHeartRate(laps[i].maxHr)
+    ) {
+      laps[i].avgHr = null;
+      laps[i].maxHr = null;
+      clearLapHrRawFloats(laps[i]);
+    }
+  }
 }
 
 /**
@@ -2576,15 +2796,22 @@ function applyRepairsToActivity(activity, issues, selectedRepairIds) {
   let fixJump = null;
   let fixRepeat = null;
   let fixNumber = null;
+  let fixHeart = null;
 
   for (const issue of issues) {
     if (!selectedRepairIds.has(issue.id)) continue;
     if (issue.type === 'jump') fixJump = issue;
     else if (issue.type === 'repeat') fixRepeat = issue;
     else if (issue.type === 'number') fixNumber = issue;
+    else if (issue.type === 'heart') fixHeart = issue;
   }
 
-  if (fixJump === null && fixRepeat === null && fixNumber === null) {
+  if (
+    fixJump === null &&
+    fixRepeat === null &&
+    fixNumber === null &&
+    fixHeart === null
+  ) {
     return {
       ...activity,
       hasUnrepairedFloats: activity.floatFindings.length > 0,
@@ -2610,9 +2837,19 @@ function applyRepairsToActivity(activity, issues, selectedRepairIds) {
       if (nextPoints.length > 0) {
         const prev = nextPoints[nextPoints.length - 1];
         const dup = origPoints[i];
-        if (prev.hr === null && dup.hr !== null) prev.hr = dup.hr;
-        if (prev.cad === null && dup.cad !== null) prev.cad = dup.cad;
-        if (prev.power === null && dup.power !== null) prev.power = dup.power;
+        if (
+          prev.hr === null &&
+          dup.hr !== null &&
+          !(fixHeart !== null && isInvalidHeartRate(dup.hr))
+        ) {
+          prev.hr = fixNumber !== null ? Math.round(dup.hr) : dup.hr;
+        }
+        if (prev.cad === null && dup.cad !== null) {
+          prev.cad = fixNumber !== null ? Math.round(dup.cad) : dup.cad;
+        }
+        if (prev.power === null && dup.power !== null) {
+          prev.power = fixNumber !== null ? Math.round(dup.power) : dup.power;
+        }
         if (prev.ele === null && dup.ele !== null) prev.ele = dup.ele;
       }
       continue;
@@ -2657,13 +2894,25 @@ function applyRepairsToActivity(activity, issues, selectedRepairIds) {
     }
 
     const clone = { ...src };
+    const clearHr = fixHeart !== null && fixHeart.invalidIndices.has(i);
+    if (clearHr) {
+      clone.hr = null;
+    }
     if (fixNumber !== null) {
       if (clone.hr !== null) clone.hr = Math.round(clone.hr);
       if (clone.cad !== null) clone.cad = Math.round(clone.cad);
       if (clone.power !== null) clone.power = Math.round(clone.power);
       delete clone.rawFloats;
     } else if (src.rawFloats !== undefined) {
-      clone.rawFloats = { ...src.rawFloats };
+      const nextRawFloats = { ...src.rawFloats };
+      if (clearHr) {
+        delete nextRawFloats.hr;
+      }
+      if (Object.keys(nextRawFloats).length > 0) {
+        clone.rawFloats = nextRawFloats;
+      } else {
+        delete clone.rawFloats;
+      }
     }
 
     if (activity.hasRecordedDistance && clone.dist !== null) {
@@ -2732,6 +2981,30 @@ function applyRepairsToActivity(activity, issues, selectedRepairIds) {
     return l;
   });
 
+  if (fixHeart !== null) {
+    recomputeLapsHeartRate(nextLaps, nextPoints);
+  }
+
+  let nextAvailableStreams = activity.availableStreams;
+  if (fixHeart !== null) {
+    const hasRemainingHr =
+      nextPoints.some((pt) => pt.hr !== null && Number.isFinite(pt.hr)) ||
+      nextLaps.some(
+        (l) =>
+          (l.avgHr !== undefined &&
+            l.avgHr !== null &&
+            Number.isFinite(l.avgHr)) ||
+          (l.maxHr !== undefined &&
+            l.maxHr !== null &&
+            Number.isFinite(l.maxHr)),
+      );
+    if (!hasRemainingHr) {
+      nextAvailableStreams = activity.availableStreams.filter(
+        (s) => s !== 'heart',
+      );
+    }
+  }
+
   // Recompute timestamps & duration
   let startTime = null;
   let endTime = null;
@@ -2761,6 +3034,7 @@ function applyRepairsToActivity(activity, issues, selectedRepairIds) {
     ...activity,
     points: nextPoints,
     laps: nextLaps,
+    availableStreams: nextAvailableStreams,
     totalDistance,
     startTime: startTime ?? activity.startTime,
     endTime: endTime ?? activity.endTime,
@@ -2775,7 +3049,7 @@ function applyRepairsToActivity(activity, issues, selectedRepairIds) {
       fixNumber === null && activity.floatFindings.length > 0,
   };
 }
-return { detectGpsSpikes, detectDuplicatePoints, detectIssues, applyRepairsToActivity };
+return { MIN_VALID_HR_BPM, MAX_VALID_HR_BPM, isInvalidHeartRate, detectGpsSpikes, detectDuplicatePoints, detectInvalidHeartRate, detectIssues, applyRepairsToActivity };
 })();
 
 __modules["src/engine/pipeline.ts"] = (() => {

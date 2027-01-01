@@ -310,3 +310,46 @@ test('compiled app.js bundle boots empty, handles valid + corrupt files, units, 
   assert.ok(String(h.getLastBlobContent()).includes('<TrainingCenterDatabase'));
   assert.ok(!String(h.getLastBlobContent()).includes('Watts'));
 });
+
+test('UI surfaces invalid heart rate repair toggle and hides empty heart stream when enabled', async () => {
+  const h = createDomHarness();
+  const fitBuf = fs.readFileSync(
+    path.join(repoRoot, 'tests/fixtures/fit/null-compressed-speed-dist.fit'),
+  );
+  const file = h.makeMockFile('null-compressed-speed-dist.fit', fitBuf);
+
+  h.els.fileInput.files = [file];
+  h.els.fileInput.dispatch('change', { target: h.els.fileInput });
+  for (
+    let i = 0;
+    i < 40 &&
+    !h.els.screen.innerHTML.includes('null-compressed-speed-dist.fit');
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+
+  assert.ok(h.els.screen.innerHTML.includes('1 issue'));
+
+  // Repair step shows plain-English HR repair switch (off by default)
+  h.clickBtn({ 'data-step': '1' });
+  assert.ok(h.els.screen.innerHTML.includes('Remove empty heart rate data'));
+  assert.ok(h.els.screen.innerHTML.includes('0 bpm'));
+
+  // With repair OFF, Trim & Join still lists Heart rate stream
+  h.clickBtn({ 'data-step': '2' });
+  assert.ok(h.els.screen.innerHTML.includes('data-stream="heart"'));
+
+  // Toggle HR repair ON -> Trim & Join drops empty Heart rate stream
+  h.clickBtn({ 'data-step': '1' });
+  h.clickBtn({ 'data-fix': 'file-1:heart' });
+  assert.ok(h.els.screen.innerHTML.includes('1 of 1 fix selected'));
+  h.clickBtn({ 'data-step': '2' });
+  assert.ok(!h.els.screen.innerHTML.includes('data-stream="heart"'));
+
+  // Toggle HR repair back OFF -> Heart rate stream returns
+  h.clickBtn({ 'data-step': '1' });
+  h.clickBtn({ 'data-fix': 'file-1:heart' });
+  h.clickBtn({ 'data-step': '2' });
+  assert.ok(h.els.screen.innerHTML.includes('data-stream="heart"'));
+});

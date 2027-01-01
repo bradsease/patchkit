@@ -530,3 +530,385 @@ test('handles large 10,000-point activity quickly and cleanly', () => {
   const reparsed = parseFit(fitOut.content, 'century_edited.fit', 'big-out');
   assert.ok(reparsed.points.length > 7500 && reparsed.points.length < 8500);
 });
+
+function makeTcxWithHr(hrValues, lapSplits = null) {
+  const startMs = Date.parse('2026-06-05T08:00:00Z');
+  const groups = lapSplits ?? [
+    {
+      startIdx: 0,
+      endIdx: hrValues.length,
+    },
+  ];
+  const lapXmls = groups.map(({ startIdx, endIdx }) => {
+    const slice = hrValues.slice(startIdx, endIdx);
+    const nonNull = slice.filter((h) => h !== null);
+    const rawAvg =
+      nonNull.length > 0
+        ? Math.round(nonNull.reduce((a, b) => a + b, 0) / nonNull.length)
+        : null;
+    const rawMax = nonNull.length > 0 ? Math.max(...nonNull) : null;
+    const lapStart = new Date(startMs + startIdx * 5000)
+      .toISOString()
+      .replace(/\.\d{3}Z$/, 'Z');
+    const tpXmls = slice.map((hr, offset) => {
+      const idx = startIdx + offset;
+      const t = new Date(startMs + idx * 5000)
+        .toISOString()
+        .replace(/\.\d{3}Z$/, 'Z');
+      const lat = (37.7749 + idx * 0.0002).toFixed(7);
+      const hrXml =
+        hr !== null
+          ? `\n            <HeartRateBpm><Value>${hr}</Value></HeartRateBpm>`
+          : '';
+      return `          <Trackpoint>
+            <Time>${t}</Time>
+            <Position>
+              <LatitudeDegrees>${lat}</LatitudeDegrees>
+              <LongitudeDegrees>-122.4194000</LongitudeDegrees>
+            </Position>
+            <AltitudeMeters>100.0</AltitudeMeters>
+            <DistanceMeters>${(idx * 25).toFixed(2)}</DistanceMeters>${hrXml}
+            <Cadence>85</Cadence>
+          </Trackpoint>`;
+    });
+    const avgXml =
+      rawAvg !== null
+        ? `\n        <AverageHeartRateBpm><Value>${rawAvg}</Value></AverageHeartRateBpm>`
+        : '';
+    const maxXml =
+      rawMax !== null
+        ? `\n        <MaximumHeartRateBpm><Value>${rawMax}</Value></MaximumHeartRateBpm>`
+        : '';
+    return `      <Lap StartTime="${lapStart}">
+        <TotalTimeSeconds>${(slice.length * 5).toFixed(2)}</TotalTimeSeconds>
+        <DistanceMeters>${(slice.length * 25).toFixed(2)}</DistanceMeters>
+        <Calories>20</Calories>${avgXml}${maxXml}
+        <Intensity>Active</Intensity>
+        <TriggerMethod>Manual</TriggerMethod>
+        <Track>
+${tpXmls.join('\n')}
+        </Track>
+      </Lap>`;
+  });
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
+  <Activities>
+    <Activity Sport="Running">
+      <Id>2026-06-05T08:00:00Z</Id>
+${lapXmls.join('\n')}
+    </Activity>
+  </Activities>
+</TrainingCenterDatabase>`;
+}
+
+test('detects isolated HR dropouts (0 and <30 bpm) and extreme spikes (>220 bpm), preserves trackpoints, and recalculates averages across FIT, TCX, and GPX', () => {
+  // Boundary values 30 and 220 must be treated as valid; 0, 29, 15, 221, 245 are invalid
+  const hrSeries = [140, 0, 15, 29, 30, 150, 220, 221, 245, 160];
+  const raw = parseTcx(makeTcxWithHr(hrSeries), 'hr-glitches.tcx', 'hr1');
+  const issues = detectIssues(raw);
+
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].type, 'heart');
+  assert.equal(issues[0].invalidCount, 5);
+  assert.equal(issues[0].allInvalid, false);
+  assert.equal(issues[0].zeroCount, 1);
+  assert.equal(issues[0].lowCount, 2);
+  assert.equal(issues[0].highCount, 2);
+  assert.match(issues[0].describe(false), /^5 heart rate readings/);
+
+  // Valid remaining values: [140, 30, 150, 220, 160] -> avg = 140, max = 220
+  const pipeOn = computePipeline({
+    loadedFiles: [{ raw, issues }],
+    selectedRepairIds: new Set([issues[0].id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'FIT',
+  });
+
+  // Trackpoints are preserved; only invalid HR values become null
+  assert.equal(pipeOn.keptPoints.length, hrSeries.length);
+  assert.deepEqual(
+    pipeOn.keptPoints.map((p) => p.hr),
+    [140, null, null, null, 30, 150, 220, null, null, 160],
+  );
+  assert.ok(
+    pipeOn.availableStreams.includes('heart'),
+    'Heart stream remains available when valid readings remain',
+  );
+  assert.equal(pipeOn.keptLaps[0].avgHr, 140);
+  assert.equal(pipeOn.keptLaps[0].maxHr, 220);
+
+  // Round-trip FIT
+  const fitOut = encodeActivityFile(pipeOn.exportActivity, 'FIT', {
+    enabledStreams: new Set(pipeOn.activeStreams),
+  });
+  const rtFit = parseFit(fitOut.content, 'rt.fit', 'rt-fit');
+  assert.equal(rtFit.points.length, hrSeries.length);
+  assert.deepEqual(
+    rtFit.points.map((p) => p.hr),
+    [140, null, null, null, 30, 150, 220, null, null, 160],
+  );
+  assert.equal(rtFit.laps[0].avgHr, 140);
+  assert.equal(rtFit.laps[0].maxHr, 220);
+  assert.ok(rtFit.availableStreams.includes('heart'));
+  assert.equal(detectIssues(rtFit).length, 0);
+
+  // Round-trip TCX
+  const tcxOut = encodeActivityFile(pipeOn.exportActivity, 'TCX', {
+    enabledStreams: new Set(pipeOn.activeStreams),
+  });
+  const rtTcx = parseTcx(tcxOut.content, 'rt.tcx', 'rt-tcx');
+  assert.equal(rtTcx.points.length, hrSeries.length);
+  assert.deepEqual(
+    rtTcx.points.map((p) => p.hr),
+    [140, null, null, null, 30, 150, 220, null, null, 160],
+  );
+  assert.equal(rtTcx.laps[0].avgHr, 140);
+  assert.equal(rtTcx.laps[0].maxHr, 220);
+  assert.ok(rtTcx.availableStreams.includes('heart'));
+  assert.equal(detectIssues(rtTcx).length, 0);
+
+  // Round-trip GPX
+  const gpxOut = encodeActivityFile(pipeOn.exportActivity, 'GPX', {
+    enabledStreams: new Set(pipeOn.activeStreams),
+  });
+  const rtGpx = parseGpx(gpxOut.content, 'rt.gpx', 'rt-gpx');
+  assert.equal(rtGpx.points.length, hrSeries.length);
+  assert.deepEqual(
+    rtGpx.points.map((p) => p.hr),
+    [140, null, null, null, 30, 150, 220, null, null, 160],
+  );
+  assert.ok(rtGpx.availableStreams.includes('heart'));
+  assert.equal(detectIssues(rtGpx).length, 0);
+
+  // Toggle OFF preserves raw values and streams across FIT, TCX, and GPX
+  const pipeOff = computePipeline({
+    loadedFiles: [{ raw, issues }],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'FIT',
+  });
+  assert.deepEqual(
+    pipeOff.keptPoints.map((p) => p.hr),
+    hrSeries,
+  );
+  assert.ok(pipeOff.availableStreams.includes('heart'));
+
+  const fitOff = parseFit(
+    encodeActivityFile(pipeOff.exportActivity, 'FIT', {
+      enabledStreams: new Set(pipeOff.activeStreams),
+    }).content,
+    'off.fit',
+    'off-fit',
+  );
+  assert.deepEqual(
+    fitOff.points.map((p) => p.hr),
+    hrSeries,
+  );
+  assert.equal(fitOff.laps[0].maxHr, 245);
+
+  const tcxOff = parseTcx(
+    encodeActivityFile(pipeOff.exportActivity, 'TCX', {
+      enabledStreams: new Set(pipeOff.activeStreams),
+    }).content,
+    'off.tcx',
+    'off-tcx',
+  );
+  assert.equal(tcxOff.points[2].hr, 15);
+  assert.equal(tcxOff.points[8].hr, 245);
+  assert.equal(tcxOff.laps[0].maxHr, 245);
+
+  const gpxOff = parseGpx(
+    encodeActivityFile(pipeOff.exportActivity, 'GPX', {
+      enabledStreams: new Set(pipeOff.activeStreams),
+    }).content,
+    'off.gpx',
+    'off-gpx',
+  );
+  assert.equal(gpxOff.points[2].hr, 15);
+  assert.equal(gpxOff.points[8].hr, 245);
+});
+
+test('all-zero and fully invalid HR streams drop heart from availableStreams and omit HR across FIT, TCX, and GPX', () => {
+  // Multi-lap activity where lap 1 is all 0 bpm and lap 2 is all impossible spikes (245 bpm)
+  const hrSeries = [0, 0, 0, 0, 245, 245, 245, 245];
+  const raw = parseTcx(
+    makeTcxWithHr(hrSeries, [
+      { startIdx: 0, endIdx: 4 },
+      { startIdx: 4, endIdx: 8 },
+    ]),
+    'all-bad-hr.tcx',
+    'hr-all',
+  );
+  assert.ok(raw.availableStreams.includes('heart'));
+
+  const issues = detectIssues(raw);
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].type, 'heart');
+  assert.equal(issues[0].allInvalid, true);
+  assert.equal(issues[0].invalidCount, 8);
+
+  // Repair ON -> availableStreams drops 'heart', laps clear avgHr/maxHr
+  const pipeOn = computePipeline({
+    loadedFiles: [{ raw, issues }],
+    selectedRepairIds: new Set([issues[0].id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'FIT',
+  });
+  assert.ok(!pipeOn.availableStreams.includes('heart'));
+  assert.ok(!pipeOn.activeStreams.includes('heart'));
+  assert.equal(pipeOn.keptPoints.length, 8);
+  assert.ok(pipeOn.keptPoints.every((p) => p.hr === null));
+  assert.ok(pipeOn.keptLaps.every((l) => l.avgHr === null && l.maxHr === null));
+
+  for (const fmt of ['FIT', 'TCX', 'GPX']) {
+    const out = encodeActivityFile(pipeOn.exportActivity, fmt, {
+      enabledStreams: new Set(pipeOn.activeStreams),
+    });
+    const rt =
+      fmt === 'FIT'
+        ? parseFit(out.content, 'rt.fit', 'rt-f')
+        : fmt === 'TCX'
+          ? parseTcx(out.content, 'rt.tcx', 'rt-t')
+          : parseGpx(out.content, 'rt.gpx', 'rt-g');
+    assert.equal(rt.points.length, 8, `${fmt}: trackpoints preserved`);
+    assert.ok(
+      rt.points.every((p) => p.hr === null),
+      `${fmt}: all HR values omitted`,
+    );
+    assert.ok(
+      !rt.availableStreams.includes('heart'),
+      `${fmt}: availableStreams drops heart`,
+    );
+    assert.equal(detectIssues(rt).length, 0, `${fmt}: no remaining issues`);
+  }
+
+  // Toggle OFF -> heart stream and raw values stay intact
+  const pipeOff = computePipeline({
+    loadedFiles: [{ raw, issues }],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'FIT',
+  });
+  assert.ok(pipeOff.availableStreams.includes('heart'));
+  assert.deepEqual(
+    pipeOff.keptPoints.map((p) => p.hr),
+    hrSeries,
+  );
+});
+
+test('does not backfill cleared invalid HR from duplicate points or leak raw float HR when float repair is off', () => {
+  const gpxXml = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Test" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">
+  <trk>
+    <name>Combined HR Test</name>
+    <trkseg>
+      <trkpt lat="37.7749" lon="-122.4194">
+        <time>2026-06-05T08:00:00Z</time>
+        <extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>145</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions>
+      </trkpt>
+      <trkpt lat="37.7751" lon="-122.4194">
+        <time>2026-06-05T08:00:05Z</time>
+        <extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>245.5</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions>
+      </trkpt>
+      <trkpt lat="37.7751" lon="-122.4194">
+        <time>2026-06-05T08:00:05Z</time>
+        <extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>245.5</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions>
+      </trkpt>
+      <trkpt lat="37.7753" lon="-122.4194">
+        <time>2026-06-05T08:00:10Z</time>
+        <extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>155</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions>
+      </trkpt>
+    </trkseg>
+  </trk>
+</gpx>`;
+
+  const raw = parseGpx(gpxXml, 'combo.gpx', 'combo');
+  const issues = detectIssues(raw);
+  const repeatIssue = issues.find((i) => i.type === 'repeat');
+  const heartIssue = issues.find((i) => i.type === 'heart');
+  const numberIssue = issues.find((i) => i.type === 'number');
+  assert.ok(repeatIssue && heartIssue && numberIssue);
+
+  // Enable repeat + heart, keep number OFF -> cleared point must stay null even on FIT export
+  const pipe = computePipeline({
+    loadedFiles: [{ raw, issues }],
+    selectedRepairIds: new Set([repeatIssue.id, heartIssue.id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'FIT',
+  });
+  assert.deepEqual(
+    pipe.keptPoints.map((p) => p.hr),
+    [145, null, 155],
+  );
+  const fitOut = encodeActivityFile(pipe.exportActivity, 'FIT', {
+    enabledStreams: new Set(pipe.activeStreams),
+    keepUnrepairedFloats: pipe.hasUnrepairedFloats,
+  });
+  const rtFit = parseFit(fitOut.content, 'combo.fit', 'combo-rt');
+  assert.deepEqual(
+    rtFit.points.map((p) => p.hr),
+    [145, null, 155],
+  );
+});
+
+test('recalculates per-lap avg/max HR cleanly across multi-lap FIT and TCX exports when one lap has spikes and another has all-zero dropouts', () => {
+  // Lap 1: [140, 240, 160] -> valid [140, 160] => avg 150, max 160
+  // Lap 2: [0, 0, 0] -> all cleared => avg null, max null
+  const hrSeries = [140, 240, 160, 0, 0, 0];
+  const raw = parseTcx(
+    makeTcxWithHr(hrSeries, [
+      { startIdx: 0, endIdx: 3 },
+      { startIdx: 3, endIdx: 6 },
+    ]),
+    'multi-lap-hr.tcx',
+    'ml-hr',
+  );
+  const issues = detectIssues(raw);
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].type, 'heart');
+
+  const pipe = computePipeline({
+    loadedFiles: [{ raw, issues }],
+    selectedRepairIds: new Set([issues[0].id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'TCX',
+  });
+  assert.ok(pipe.availableStreams.includes('heart'));
+  assert.equal(pipe.keptLaps[0].avgHr, 150);
+  assert.equal(pipe.keptLaps[0].maxHr, 160);
+  assert.equal(pipe.keptLaps[1].avgHr, null);
+  assert.equal(pipe.keptLaps[1].maxHr, null);
+
+  for (const fmt of ['FIT', 'TCX']) {
+    const out = encodeActivityFile(pipe.exportActivity, fmt, {
+      enabledStreams: new Set(pipe.activeStreams),
+    });
+    const rt =
+      fmt === 'FIT'
+        ? parseFit(out.content, 'ml.fit', 'ml-f')
+        : parseTcx(out.content, 'ml.tcx', 'ml-t');
+    assert.equal(rt.laps.length, 2, `${fmt}: preserves 2 laps`);
+    assert.equal(rt.laps[0].avgHr, 150, `${fmt}: lap 1 avgHr`);
+    assert.equal(rt.laps[0].maxHr, 160, `${fmt}: lap 1 maxHr`);
+    assert.equal(rt.laps[1].avgHr, null, `${fmt}: lap 2 avgHr cleared`);
+    assert.equal(rt.laps[1].maxHr, null, `${fmt}: lap 2 maxHr cleared`);
+    assert.deepEqual(
+      rt.points.map((p) => p.hr),
+      [140, null, 160, null, null, null],
+      `${fmt}: point HR values`,
+    );
+  }
+});
