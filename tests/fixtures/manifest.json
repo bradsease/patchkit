@@ -2,12 +2,26 @@
   "schemaVersion": 1,
   "description": "Curated, permissively licensed real-world and edge-case FIT, GPX, and TCX automated test fixtures for Patch Kit.",
   "sources": {
+    "aaron-schroeder/activereader": {
+      "url": "https://github.com/aaron-schroeder/activereader",
+      "commit": "fafe078e5e9c9183784e1f27ff53e288bd0cc7e9",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2021 Aaron Schroeder",
+      "licenseFile": "LICENSES/aaron-schroeder-activereader-MIT.txt"
+    },
     "alenrajsp/tcxreader": {
       "url": "https://github.com/alenrajsp/tcxreader",
       "commit": "4b0daf5211a7848695918dd84c27ff44891d2e93",
       "license": "MIT",
       "copyright": "Copyright (c) 2020 Alen Rajšp",
       "licenseFile": "LICENSES/alenrajsp-tcxreader-MIT.txt"
+    },
+    "avlisodraude/stride": {
+      "url": "https://github.com/avlisodraude/stride",
+      "commit": "d92a6f9aca0042bc4c61697b7e4fa975c827bdfe",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Eduardo Silva Navarrete",
+      "licenseFile": "LICENSES/avlisodraude-stride-MIT.txt"
     },
     "cjoakim/ggps-py": {
       "url": "https://github.com/cjoakim/ggps-py",
@@ -82,6 +96,32 @@
     }
   },
   "fixtures": [
+    {
+      "path": "fit/antfs-dump.fit",
+      "format": "FIT",
+      "description": "Compact ANT-FS dump FIT activity (685 points)",
+      "sizeBytes": 1933,
+      "sha256": "fd78336d433be3789be3e0e29ed46a9f1ee82a59879981205d7c2c2e73b9ee99",
+      "source": {
+        "repo": "dtcooper/python-fitparse",
+        "commit": "d88bb6997138c38d0c578aeaaf4108df0711d1f6",
+        "path": "tests/files/antfs-dump.63.fit",
+        "url": "https://github.com/dtcooper/python-fitparse/blob/d88bb6997138c38d0c578aeaaf4108df0711d1f6/tests/files/antfs-dump.63.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2011-2025 David Cooper; Copyright (c) 2017-2025 Carey Metcalfe",
+      "licenseFile": "LICENSES/dtcooper-python-fitparse-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 685,
+        "hasGps": false,
+        "hasTimestamps": false,
+        "laps": 1,
+        "sport": "Running",
+        "streams": ["heart", "calories", "laps"],
+        "issues": []
+      }
+    },
     {
       "path": "fit/chained-activity-settings.fit",
       "format": "FIT",
@@ -234,6 +274,26 @@
       }
     },
     {
+      "path": "fit/corrupt-chained-nodata.fit",
+      "format": "FIT",
+      "description": "Chained FIT file where second section has zero data bytes",
+      "sizeBytes": 786,
+      "sha256": "7923e83ef3e25a01d361b2682a1fab974cc1facb603c4f9242623d3a3c2a41b6",
+      "source": {
+        "repo": "dtcooper/python-fitparse",
+        "commit": "d88bb6997138c38d0c578aeaaf4108df0711d1f6",
+        "path": "tests/files/activity-settings-nodata.fit",
+        "url": "https://github.com/dtcooper/python-fitparse/blob/d88bb6997138c38d0c578aeaaf4108df0711d1f6/tests/files/activity-settings-nodata.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2011-2025 David Cooper; Copyright (c) 2017-2025 Carey Metcalfe",
+      "licenseFile": "LICENSES/dtcooper-python-fitparse-MIT.txt",
+      "expect": {
+        "status": "error",
+        "errorIncludes": "ends early"
+      }
+    },
+    {
       "path": "fit/corrupt-file-crc.fit",
       "format": "FIT",
       "description": "Corrupt FIT file with mismatched file CRC",
@@ -297,6 +357,32 @@
         "sport": "Running",
         "streams": ["heart", "cadence", "power", "elevation", "laps"],
         "issues": []
+      }
+    },
+    {
+      "path": "fit/event-timestamp-99-laps.fit",
+      "format": "FIT",
+      "description": "Indoor FIT activity with 99 laps and event timestamps",
+      "sizeBytes": 88904,
+      "sha256": "d9eb932b12fe2d28f8cb0b1e18cd9701927cde0d1eb59edf806eabe9e1b7f4e9",
+      "source": {
+        "repo": "dtcooper/python-fitparse",
+        "commit": "d88bb6997138c38d0c578aeaaf4108df0711d1f6",
+        "path": "tests/files/event_timestamp.fit",
+        "url": "https://github.com/dtcooper/python-fitparse/blob/d88bb6997138c38d0c578aeaaf4108df0711d1f6/tests/files/event_timestamp.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2011-2025 David Cooper; Copyright (c) 2017-2025 Carey Metcalfe",
+      "licenseFile": "LICENSES/dtcooper-python-fitparse-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 4376,
+        "hasGps": false,
+        "hasTimestamps": true,
+        "laps": 99,
+        "sport": "Other",
+        "streams": ["heart", "cadence", "calories", "laps"],
+        "issues": ["repeat"]
       }
     },
     {
@@ -620,6 +706,104 @@
       }
     },
     {
+      "path": "fit/strava-android-truncated.fit",
+      "format": "FIT",
+      "description": "Real-world truncated Strava Android FIT file",
+      "sizeBytes": 78233,
+      "sha256": "87020eec113d654ff8a0ddd00518d50918b24a7b8025055bab9421e9d199a45a",
+      "source": {
+        "repo": "dtcooper/python-fitparse",
+        "commit": "d88bb6997138c38d0c578aeaaf4108df0711d1f6",
+        "path": "tests/files/strava-android-app-201.10-b1218918.fit",
+        "url": "https://github.com/dtcooper/python-fitparse/blob/d88bb6997138c38d0c578aeaaf4108df0711d1f6/tests/files/strava-android-app-201.10-b1218918.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2011-2025 David Cooper; Copyright (c) 2017-2025 Carey Metcalfe",
+      "licenseFile": "LICENSES/dtcooper-python-fitparse-MIT.txt",
+      "expect": {
+        "status": "error",
+        "errorIncludes": "ends early"
+      }
+    },
+    {
+      "path": "fit/stride-climb-run.fit",
+      "format": "FIT",
+      "description": "Climbing run FIT activity",
+      "sizeBytes": 5704,
+      "sha256": "4037f7f6cb3e18b30d6b6ee74447f47fdaf1a1b2de0e0d12b0e60c85f7beef25",
+      "source": {
+        "repo": "avlisodraude/stride",
+        "commit": "d92a6f9aca0042bc4c61697b7e4fa975c827bdfe",
+        "path": "test/fixtures/climb-run.fit",
+        "url": "https://github.com/avlisodraude/stride/blob/d92a6f9aca0042bc4c61697b7e4fa975c827bdfe/test/fixtures/climb-run.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Eduardo Silva Navarrete",
+      "licenseFile": "LICENSES/avlisodraude-stride-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 241,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["heart", "cadence", "elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "fit/stride-multi-session.fit",
+      "format": "FIT",
+      "description": "Multi-session FIT activity",
+      "sizeBytes": 199,
+      "sha256": "3ee25ef212ca63adeaf9287e6885edcff14d35975bafccc4255d0ddf1794c26b",
+      "source": {
+        "repo": "avlisodraude/stride",
+        "commit": "d92a6f9aca0042bc4c61697b7e4fa975c827bdfe",
+        "path": "test/fixtures/multi-session.fit",
+        "url": "https://github.com/avlisodraude/stride/blob/d92a6f9aca0042bc4c61697b7e4fa975c827bdfe/test/fixtures/multi-session.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Eduardo Silva Navarrete",
+      "licenseFile": "LICENSES/avlisodraude-stride-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 3,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Running",
+        "streams": ["heart", "elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "fit/stride-sample-run.fit",
+      "format": "FIT",
+      "description": "601-point running FIT activity (paired with TCX)",
+      "sizeBytes": 13973,
+      "sha256": "e803e06d5258cd6526e55006b22e3bf189b59c4c18789007fe64d42bbebb02cd",
+      "source": {
+        "repo": "avlisodraude/stride",
+        "commit": "d92a6f9aca0042bc4c61697b7e4fa975c827bdfe",
+        "path": "test/fixtures/sample-run.fit",
+        "url": "https://github.com/avlisodraude/stride/blob/d92a6f9aca0042bc4c61697b7e4fa975c827bdfe/test/fixtures/sample-run.fit"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Eduardo Silva Navarrete",
+      "licenseFile": "LICENSES/avlisodraude-stride-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 601,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Running",
+        "streams": ["heart", "cadence", "elevation"],
+        "issues": []
+      }
+    },
+    {
       "path": "fit/unterminated-strings.fit",
       "format": "FIT",
       "description": "FIT file containing unterminated string fields",
@@ -701,6 +885,58 @@
           "calories",
           "laps"
         ],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/activereader-course.gpx",
+      "format": "GPX",
+      "description": "4,990-point GPX course track with repeated points",
+      "sizeBytes": 659302,
+      "sha256": "6bb098bbd68c546093d8981e4c0688b41f1893594a0dcbf5d200b47cf4619de6",
+      "source": {
+        "repo": "aaron-schroeder/activereader",
+        "commit": "fafe078e5e9c9183784e1f27ff53e288bd0cc7e9",
+        "path": "tests/testcourse.gpx",
+        "url": "https://github.com/aaron-schroeder/activereader/blob/fafe078e5e9c9183784e1f27ff53e288bd0cc7e9/tests/testcourse.gpx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2021 Aaron Schroeder",
+      "licenseFile": "LICENSES/aaron-schroeder-activereader-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 4990,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["elevation"],
+        "issues": ["repeat"]
+      }
+    },
+    {
+      "path": "gpx/activereader-sample.gpx",
+      "format": "GPX",
+      "description": "Sample GPX activity from activereader",
+      "sizeBytes": 17744,
+      "sha256": "345e0c1a79f222bf214a6219f8eaceb9881ba6cf28863c1fae9f5fb86c7d2fb5",
+      "source": {
+        "repo": "aaron-schroeder/activereader",
+        "commit": "fafe078e5e9c9183784e1f27ff53e288bd0cc7e9",
+        "path": "tests/testdata.gpx",
+        "url": "https://github.com/aaron-schroeder/activereader/blob/fafe078e5e9c9183784e1f27ff53e288bd0cc7e9/tests/testdata.gpx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2021 Aaron Schroeder",
+      "licenseFile": "LICENSES/aaron-schroeder-activereader-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 46,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Running",
+        "streams": ["heart", "cadence", "elevation"],
         "issues": []
       }
     },
@@ -1347,6 +1583,162 @@
       }
     },
     {
+      "path": "gpx/stride-climb.gpx",
+      "format": "GPX",
+      "description": "Climbing run GPX track",
+      "sizeBytes": 2363,
+      "sha256": "2910a70d1cc2130f4e700ebf1e15367f2c2891fb24f730b4a72d0fc9c378200c",
+      "source": {
+        "repo": "avlisodraude/stride",
+        "commit": "d92a6f9aca0042bc4c61697b7e4fa975c827bdfe",
+        "path": "test/fixtures/gpx-climb.gpx",
+        "url": "https://github.com/avlisodraude/stride/blob/d92a6f9aca0042bc4c61697b7e4fa975c827bdfe/test/fixtures/gpx-climb.gpx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Eduardo Silva Navarrete",
+      "licenseFile": "LICENSES/avlisodraude-stride-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 17,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/stride-malformed-lat.gpx",
+      "format": "GPX",
+      "description": "GPX mixing valid trackpoints with a malformed latitude attribute",
+      "sizeBytes": 622,
+      "sha256": "c0770d0c14c00569edde70d2f4de185f120f40663f8cbd6e8c2deb85335f4576",
+      "source": {
+        "repo": "avlisodraude/stride",
+        "commit": "d92a6f9aca0042bc4c61697b7e4fa975c827bdfe",
+        "path": "test/fixtures/gpx-malformed-lat.gpx",
+        "url": "https://github.com/avlisodraude/stride/blob/d92a6f9aca0042bc4c61697b7e4fa975c827bdfe/test/fixtures/gpx-malformed-lat.gpx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Eduardo Silva Navarrete",
+      "licenseFile": "LICENSES/avlisodraude-stride-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 3,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Running",
+        "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/stride-multi-trk-second-name.gpx",
+      "format": "GPX",
+      "description": "Multi-track GPX where only the second track has a <name>",
+      "sizeBytes": 636,
+      "sha256": "fea91d35a0827aec938205ef85d24fc88a6030791b96edc843e2a4ad71a0aa1a",
+      "source": {
+        "repo": "avlisodraude/stride",
+        "commit": "d92a6f9aca0042bc4c61697b7e4fa975c827bdfe",
+        "path": "test/fixtures/gpx-multi-trk-second-name.gpx",
+        "url": "https://github.com/avlisodraude/stride/blob/d92a6f9aca0042bc4c61697b7e4fa975c827bdfe/test/fixtures/gpx-multi-trk-second-name.gpx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Eduardo Silva Navarrete",
+      "licenseFile": "LICENSES/avlisodraude-stride-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 3,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Cycling",
+        "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/stride-multi-trk.gpx",
+      "format": "GPX",
+      "description": "GPX with multiple <trk> elements",
+      "sizeBytes": 1066,
+      "sha256": "9b5f55647b38151ef3a1ce558b8e3019c2e0d35ecd46e62d79a8f8dd5f289b8a",
+      "source": {
+        "repo": "avlisodraude/stride",
+        "commit": "d92a6f9aca0042bc4c61697b7e4fa975c827bdfe",
+        "path": "test/fixtures/gpx-multi-trk.gpx",
+        "url": "https://github.com/avlisodraude/stride/blob/d92a6f9aca0042bc4c61697b7e4fa975c827bdfe/test/fixtures/gpx-multi-trk.gpx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Eduardo Silva Navarrete",
+      "licenseFile": "LICENSES/avlisodraude-stride-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 5,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Running",
+        "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/stride-prefixed-run.gpx",
+      "format": "GPX",
+      "description": "GPX using prefixed XML namespace elements (<gpx:gpx>)",
+      "sizeBytes": 735,
+      "sha256": "40f30eee9f9b65fbccb05ed4c45510be87eb19a5182410059b438b646f520192",
+      "source": {
+        "repo": "avlisodraude/stride",
+        "commit": "d92a6f9aca0042bc4c61697b7e4fa975c827bdfe",
+        "path": "test/fixtures/prefixed-run.gpx",
+        "url": "https://github.com/avlisodraude/stride/blob/d92a6f9aca0042bc4c61697b7e4fa975c827bdfe/test/fixtures/prefixed-run.gpx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Eduardo Silva Navarrete",
+      "licenseFile": "LICENSES/avlisodraude-stride-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 2,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Other",
+        "streams": ["heart"],
+        "issues": []
+      }
+    },
+    {
+      "path": "gpx/stride-single-trk-multi-seg.gpx",
+      "format": "GPX",
+      "description": "Single-track GPX split across multiple <trkseg> segments",
+      "sizeBytes": 891,
+      "sha256": "7bce32aa44bf4769762de03fc7e5a42d3a3833c891021b6e495484406019efbe",
+      "source": {
+        "repo": "avlisodraude/stride",
+        "commit": "d92a6f9aca0042bc4c61697b7e4fa975c827bdfe",
+        "path": "test/fixtures/gpx-single-trk-multi-seg.gpx",
+        "url": "https://github.com/avlisodraude/stride/blob/d92a6f9aca0042bc4c61697b7e4fa975c827bdfe/test/fixtures/gpx-single-trk-multi-seg.gpx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Eduardo Silva Navarrete",
+      "licenseFile": "LICENSES/avlisodraude-stride-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 5,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 0,
+        "sport": "Running",
+        "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
       "path": "gpx/subsecond-timestamps.gpx",
       "format": "GPX",
       "description": "Track with sub-second ISO timestamps",
@@ -1423,6 +1815,32 @@
         "laps": 0,
         "sport": "Other",
         "streams": ["elevation"],
+        "issues": []
+      }
+    },
+    {
+      "path": "tcx/activereader-sample.tcx",
+      "format": "TCX",
+      "description": "Multi-lap TCX activity from activereader",
+      "sizeBytes": 38847,
+      "sha256": "7cf68523b7e20247ccf0859c77b6239a2e5ee60915c247a9facc10c3270b8196",
+      "source": {
+        "repo": "aaron-schroeder/activereader",
+        "commit": "fafe078e5e9c9183784e1f27ff53e288bd0cc7e9",
+        "path": "tests/testdata.tcx",
+        "url": "https://github.com/aaron-schroeder/activereader/blob/fafe078e5e9c9183784e1f27ff53e288bd0cc7e9/tests/testdata.tcx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2021 Aaron Schroeder",
+      "licenseFile": "LICENSES/aaron-schroeder-activereader-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 49,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 4,
+        "sport": "Running",
+        "streams": ["heart", "cadence", "elevation", "calories", "laps"],
         "issues": []
       }
     },
@@ -1755,6 +2173,32 @@
         "laps": 1,
         "sport": "Running",
         "streams": ["heart", "cadence", "elevation", "calories", "laps"],
+        "issues": []
+      }
+    },
+    {
+      "path": "tcx/stride-sample-run.tcx",
+      "format": "TCX",
+      "description": "601-point running TCX activity (paired with FIT)",
+      "sizeBytes": 354418,
+      "sha256": "5a971cd1d15853b55cf029aaaacf6fec27d90c6cc34210c11facfe99028d3351",
+      "source": {
+        "repo": "avlisodraude/stride",
+        "commit": "d92a6f9aca0042bc4c61697b7e4fa975c827bdfe",
+        "path": "test/fixtures/sample-run.tcx",
+        "url": "https://github.com/avlisodraude/stride/blob/d92a6f9aca0042bc4c61697b7e4fa975c827bdfe/test/fixtures/sample-run.tcx"
+      },
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Eduardo Silva Navarrete",
+      "licenseFile": "LICENSES/avlisodraude-stride-MIT.txt",
+      "expect": {
+        "status": "valid",
+        "points": 601,
+        "hasGps": true,
+        "hasTimestamps": true,
+        "laps": 1,
+        "sport": "Running",
+        "streams": ["heart", "cadence", "elevation", "laps"],
         "issues": []
       }
     },

@@ -447,6 +447,23 @@ test('cross-format paired 5K activity agrees across GPX and TCX, and real files 
     `Paired GPX (${gpx5k.totalDistance}m) and TCX (${tcx5k.totalDistance}m) distances should closely match`,
   );
 
+  // Paired 601-point running activity in both FIT and TCX (avlisodraude/stride)
+  const strideFit = parseActivityFile(
+    fs.readFileSync(path.join(fixturesDir, 'fit/stride-sample-run.fit')),
+    'stride-sample-run.fit',
+    'sfit',
+  );
+  const strideTcx = parseActivityFile(
+    fs.readFileSync(path.join(fixturesDir, 'tcx/stride-sample-run.tcx')),
+    'stride-sample-run.tcx',
+    'stcx',
+  );
+  assert.equal(strideFit.points.length, strideTcx.points.length);
+  assert.ok(
+    Math.abs(strideFit.totalDistance - strideTcx.totalDistance) < 50,
+    `Paired FIT (${strideFit.totalDistance}m) and TCX (${strideTcx.totalDistance}m) distances should closely match`,
+  );
+
   // Merge two real multi-vendor FIT files (Garmin Fenix 2 run + Wahoo ELEMNT ride) with trimming + stream disable
   const f1 = parseActivityFile(
     fs.readFileSync(path.join(fixturesDir, 'fit/garmin-fenix-2-run.fit')),
