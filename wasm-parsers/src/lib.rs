@@ -242,8 +242,8 @@ mod tests {
 
     #[test]
     fn test_parse_all_attributed_fixtures() {
-        let fixtures_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../tests/fixtures");
+        let fixtures_dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
         let manifest = std::fs::read_to_string(fixtures_dir.join("manifest.json"))
             .expect("read tests/fixtures/manifest.json");
 
@@ -294,7 +294,9 @@ mod tests {
 
             checked += 1;
             if status_val == "valid" {
-                res.unwrap_or_else(|e| panic!("expected {} to parse cleanly, got: {}", path_val, e));
+                res.unwrap_or_else(|e| {
+                    panic!("expected {} to parse cleanly, got: {}", path_val, e)
+                });
                 let meta_str = std::str::from_utf8(&meta)
                     .unwrap_or_else(|e| panic!("{}: invalid UTF-8 meta JSON: {}", path_val, e));
                 assert!(
@@ -335,8 +337,20 @@ mod tests {
             }
         }
 
-        assert!(checked >= 60, "expected >=60 fixtures checked, got {}", checked);
-        assert!(valid_count >= 50, "expected >=50 valid fixtures, got {}", valid_count);
-        assert!(error_count >= 8, "expected >=8 error fixtures, got {}", error_count);
+        assert!(
+            checked >= 60,
+            "expected >=60 fixtures checked, got {}",
+            checked
+        );
+        assert!(
+            valid_count >= 50,
+            "expected >=50 valid fixtures, got {}",
+            valid_count
+        );
+        assert!(
+            error_count >= 8,
+            "expected >=8 error fixtures, got {}",
+            error_count
+        );
     }
 }
