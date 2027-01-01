@@ -353,3 +353,50 @@ test('UI surfaces invalid heart rate repair toggle and hides empty heart stream 
   h.clickBtn({ 'data-step': '2' });
   assert.ok(h.els.screen.innerHTML.includes('data-stream="heart"'));
 });
+
+test('UI surfaces elevation spike repair toggle with metric/imperial descriptions and updates elevation profile', async () => {
+  const h = createDomHarness();
+  const fitBuf = fs.readFileSync(
+    path.join(repoRoot, 'tests/fixtures/fit/garmin-fenix-2-run.fit'),
+  );
+  const file = h.makeMockFile('garmin-fenix-2-run.fit', fitBuf);
+
+  h.els.fileInput.files = [file];
+  h.els.fileInput.dispatch('change', { target: h.els.fileInput });
+  for (
+    let i = 0;
+    i < 40 && !h.els.screen.innerHTML.includes('garmin-fenix-2-run.fit');
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+
+  assert.ok(h.els.screen.innerHTML.includes('1 issue'));
+
+  // Repair step shows plain-English elevation spike repair in metric (m)
+  h.clickBtn({ 'data-step': '1' });
+  assert.ok(h.els.screen.innerHTML.includes('Fix an elevation spike'));
+  assert.ok(h.els.screen.innerHTML.includes('86 m of fake elevation gain'));
+
+  // Switching to imperial updates description to feet (ft)
+  h.clickBtn({ 'data-unit': 'imperial' });
+  assert.ok(h.els.screen.innerHTML.includes('283 ft of fake elevation gain'));
+  h.clickBtn({ 'data-unit': 'metric' });
+
+  // With repair OFF, Trim & Join elevation range includes raw 142 m spike
+  h.clickBtn({ 'data-step': '2' });
+  assert.ok(h.els.screen.innerHTML.includes('142 m'));
+
+  // Toggle elevation repair ON -> Trim & Join elevation max drops immediately
+  h.clickBtn({ 'data-step': '1' });
+  h.clickBtn({ 'data-fix': 'file-1:elevation' });
+  assert.ok(h.els.screen.innerHTML.includes('1 of 1 fix selected'));
+  h.clickBtn({ 'data-step': '2' });
+  assert.ok(!h.els.screen.innerHTML.includes('142 m'));
+
+  // Toggle elevation repair back OFF -> raw 142 m spike returns
+  h.clickBtn({ 'data-step': '1' });
+  h.clickBtn({ 'data-fix': 'file-1:elevation' });
+  h.clickBtn({ 'data-step': '2' });
+  assert.ok(h.els.screen.innerHTML.includes('142 m'));
+});
