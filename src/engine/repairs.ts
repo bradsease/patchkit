@@ -3,7 +3,7 @@
 //  1. Nonstandard float fields that should be integers ('number')
 //  2. GPS jump spikes ('jump')
 //  3. Duplicate trackpoints ('repeat')
-//  4. Invalid heart rate readings: 0 bpm, < 30 bpm, or > 220 bpm ('heart')
+//  4. Invalid heart rate readings: 0 bpm, < 30 bpm, or > 250 bpm ('heart')
 //  5. Elevation spikes and cold-start altitude glitches ('elevation')
 
 import {
@@ -132,7 +132,7 @@ const EXTREME_SPEED_MPS = 65; // 234 km/h
 const MIN_SPIKE_JUMP_M = 120; // minimum jump distance to avoid normal GPS drift noise
 const MAX_BURST_LEN = 5; // max consecutive points in a single GPS glitch burst
 export const MIN_VALID_HR_BPM = 30;
-export const MAX_VALID_HR_BPM = 220;
+export const MAX_VALID_HR_BPM = 250;
 export const MIN_ELE_SPIKE_M = 50; // minimum detrended vertical excursion in meters
 export const MIN_DETRENDED_IMPULSE_MPS = 10; // minimum detrended residual impulse rate (m/s)
 const MAX_ELE_BURST_LEN = 10; // max consecutive points in a mid-track elevation spike burst
@@ -460,7 +460,7 @@ export function detectDuplicatePoints(
 
 /**
  * Detect invalid or physiologically impossible heart rate readings:
- * 0 bpm, < 30 bpm, or > 220 bpm.
+ * 0 bpm, < 30 bpm, or > 250 bpm.
  */
 export function detectInvalidHeartRate(
   activity: ParsedActivity,
@@ -1348,7 +1348,7 @@ export function detectIssues(activity: ParsedActivity): RepairIssue[] {
     });
   }
 
-  // 4. Invalid heart rate readings (0 bpm, < 30 bpm, or > 220 bpm)
+  // 4. Invalid heart rate readings (0 bpm, < 30 bpm, or > 250 bpm)
   const hrCheck = detectInvalidHeartRate(activity);
   if (hrCheck.invalidCount > 0) {
     const onlyZeros = hrCheck.zeroCount === hrCheck.invalidCount;
@@ -1388,8 +1388,8 @@ export function detectIssues(activity: ParsedActivity): RepairIssue[] {
         }
         if (hrCheck.allInvalid) {
           return hrCheck.invalidCount === 1
-            ? 'The only heart rate reading falls outside 30–220 bpm. Clearing it removes the empty heart rate stream.'
-            : `All ${hrCheck.invalidCount} heart rate readings fall outside 30–220 bpm. Clearing them removes the empty heart rate stream.`;
+            ? 'The only heart rate reading falls outside 30–250 bpm. Clearing it removes the empty heart rate stream.'
+            : `All ${hrCheck.invalidCount} heart rate readings fall outside 30–250 bpm. Clearing them removes the empty heart rate stream.`;
         }
         if (onlyDropouts) {
           return hrCheck.invalidCount === 1
@@ -1398,10 +1398,10 @@ export function detectIssues(activity: ParsedActivity): RepairIssue[] {
         }
         if (onlySpikes) {
           return hrCheck.invalidCount === 1
-            ? 'One heart rate reading spikes above 220 bpm. Clearing it keeps your heart rate average and maximum accurate.'
-            : `${hrCheck.invalidCount} heart rate readings spike above 220 bpm. Clearing them keeps your heart rate average and maximum accurate.`;
+            ? 'One heart rate reading spikes above 250 bpm. Clearing it keeps your heart rate average and maximum accurate.'
+            : `${hrCheck.invalidCount} heart rate readings spike above 250 bpm. Clearing them keeps your heart rate average and maximum accurate.`;
         }
-        return `${hrCheck.invalidCount} heart rate readings fall outside 30–220 bpm. Clearing them keeps your heart rate average and maximum accurate.`;
+        return `${hrCheck.invalidCount} heart rate readings fall outside 30–250 bpm. Clearing them keeps your heart rate average and maximum accurate.`;
       },
     });
   }

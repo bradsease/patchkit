@@ -354,6 +354,83 @@ test('UI surfaces invalid heart rate repair toggle and hides empty heart stream 
   assert.ok(h.els.screen.innerHTML.includes('data-stream="heart"'));
 });
 
+test('UI treats 221-250 bpm as valid and surfaces >250 bpm spikes with updated repair copy', async () => {
+  const makeGpx = (hrs) => {
+    const startMs = Date.parse('2026-06-05T08:00:00Z');
+    const pts = hrs
+      .map((hr, idx) => {
+        const lat = (37.7749 + idx * 0.0002).toFixed(7);
+        const t = new Date(startMs + idx * 5000)
+          .toISOString()
+          .replace(/\.\d{3}Z$/, 'Z');
+        return `      <trkpt lat="${lat}" lon="-122.4194000"><time>${t}</time><extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>${hr}</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions></trkpt>`;
+      })
+      .join('\n');
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Test" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">
+  <trk><name>HR Threshold UI Test</name><trkseg>\n${pts}\n  </trkseg></trk>
+</gpx>`;
+  };
+
+  // 1. Readings up to 250 bpm (including 221 and 250) produce no repair issue
+  const hValid = createDomHarness();
+  hValid.els.fileInput.files = [
+    hValid.makeMockFile('valid-high-hr.gpx', makeGpx([145, 221, 250, 160])),
+  ];
+  hValid.els.fileInput.dispatch('change', { target: hValid.els.fileInput });
+  for (
+    let i = 0;
+    i < 40 && !hValid.els.screen.innerHTML.includes('valid-high-hr.gpx');
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  assert.ok(!hValid.els.screen.innerHTML.includes('1 issue'));
+  hValid.clickBtn({ 'data-step': '1' });
+  assert.ok(!hValid.els.screen.innerHTML.includes('data-fix="file-1:heart"'));
+
+  // 2. Readings >250 bpm (251, 255) surface the spike repair with 250 bpm copy
+  const hSpike = createDomHarness();
+  hSpike.els.fileInput.files = [
+    hSpike.makeMockFile('spike-hr.gpx', makeGpx([145, 221, 250, 251, 255])),
+  ];
+  hSpike.els.fileInput.dispatch('change', { target: hSpike.els.fileInput });
+  for (
+    let i = 0;
+    i < 40 && !hSpike.els.screen.innerHTML.includes('spike-hr.gpx');
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  assert.ok(hSpike.els.screen.innerHTML.includes('1 issue'));
+  hSpike.clickBtn({ 'data-step': '1' });
+  assert.ok(hSpike.els.screen.innerHTML.includes('Clear heart rate spikes'));
+  assert.ok(
+    hSpike.els.screen.innerHTML.includes(
+      '2 heart rate readings spike above 250 bpm',
+    ),
+  );
+
+  // Toggle ON -> export clears 251 and 255 while preserving 221 and 250
+  hSpike.clickBtn({ 'data-fix': 'file-1:heart' });
+  hSpike.clickBtn({ 'data-step': '3' });
+  hSpike.clickBtn({ id: 'downloadBtn' });
+  const repairedGpx = String(hSpike.getLastBlobContent());
+  assert.ok(repairedGpx.includes('<gpxtpx:hr>221</gpxtpx:hr>'));
+  assert.ok(repairedGpx.includes('<gpxtpx:hr>250</gpxtpx:hr>'));
+  assert.ok(!repairedGpx.includes('<gpxtpx:hr>251</gpxtpx:hr>'));
+  assert.ok(!repairedGpx.includes('<gpxtpx:hr>255</gpxtpx:hr>'));
+
+  // Toggle OFF -> export preserves raw 251 and 255
+  hSpike.clickBtn({ 'data-step': '1' });
+  hSpike.clickBtn({ 'data-fix': 'file-1:heart' });
+  hSpike.clickBtn({ 'data-step': '3' });
+  hSpike.clickBtn({ id: 'downloadBtn' });
+  const rawGpx = String(hSpike.getLastBlobContent());
+  assert.ok(rawGpx.includes('<gpxtpx:hr>251</gpxtpx:hr>'));
+  assert.ok(rawGpx.includes('<gpxtpx:hr>255</gpxtpx:hr>'));
+});
+
 test('UI surfaces elevation spike repair toggle with metric/imperial descriptions and updates elevation profile', async () => {
   const h = createDomHarness();
   const fitBuf = fs.readFileSync(
