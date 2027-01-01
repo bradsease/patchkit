@@ -17,6 +17,7 @@ import {
 import { encodeFit } from './fit-encoder.ts';
 import { encodeGpx } from './gpx-encoder.ts';
 import { encodeTcx } from './tcx-encoder.ts';
+import { createZipArchive, type ZipEntry } from './zip-encoder.ts';
 
 export interface EncodedActivityFile {
   content: Uint8Array<ArrayBuffer> | string;
@@ -121,4 +122,6 @@ export {
   encodeFit,
   encodeGpx,
   encodeTcx,
+  createZipArchive,
+  type ZipEntry,
 };

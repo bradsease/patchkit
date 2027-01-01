@@ -2,13 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  createZipArchive,
   encodeActivityFile,
   parseGpx,
   parseTcx,
   parseFit,
 } from '../src/formats/index.ts';
 import { detectIssues } from '../src/engine/repairs.ts';
-import { computePipeline } from '../src/engine/pipeline.ts';
+import {
+  computePipeline,
+  findLargestUnusedRange,
+} from '../src/engine/pipeline.ts';
 
 function makeGpx({
   startIso = '2026-06-01T08:00:00Z',
@@ -911,4 +915,290 @@ test('recalculates per-lap avg/max HR cleanly across multi-lap FIT and TCX expor
       `${fmt}: point HR values`,
     );
   }
+});
+
+test('multi-activity pipeline independently trims overlapping files and computes exact handoff targets', () => {
+  // File 1: 08:00:00 -> 08:09:50 (60 pts * 10s, 40m each = ~2360m)
+  const f1Raw = parseGpx(
+    makeGpx({
+      startIso: '2026-06-01T08:00:00Z',
+      count: 60,
+      stepMeters: 40,
+      stepSec: 10,
+    }),
+    'edge-ride.gpx',
+    'f1',
+  );
+  // File 2: 08:06:00 -> 08:15:50 (overlaps File 1 by 3m50s!)
+  const f2Raw = parseGpx(
+    makeGpx({
+      startIso: '2026-06-01T08:06:00Z',
+      count: 60,
+      stepMeters: 40,
+      stepSec: 10,
+      startLat: 37.79,
+    }),
+    'watch-backup.gpx',
+    'f2',
+  );
+
+  const loadedFiles = [
+    { raw: f1Raw, issues: [] },
+    { raw: f2Raw, issues: [] },
+  ];
+
+  // Initial pull-in: both files full range in Activity 1 -> overlap detected
+  const initial = computePipeline({
+    loadedFiles,
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    activities: [
+      {
+        id: 'act-1',
+        slices: [
+          {
+            id: 's1',
+            fileId: 'f1',
+            trimStart: 0,
+            trimEnd: f1Raw.totalDistance,
+          },
+          {
+            id: 's2',
+            fileId: 'f2',
+            trimStart: 0,
+            trimEnd: f2Raw.totalDistance,
+          },
+        ],
+      },
+    ],
+    exportFormat: 'FIT',
+  });
+
+  assert.equal(initial.nonEmptyActivities.length, 1);
+  assert.equal(initial.hasAnyOverlap, true);
+  const act0 = initial.nonEmptyActivities[0];
+  assert.equal(act0.overlaps.length, 1);
+  const ov = act0.overlaps[0];
+  assert.equal(ov.type, 'overlap');
+  assert.ok(ov.overlapPrevEndDist !== null && ov.overlapPrevEndDist > 0);
+  assert.ok(ov.overlapNextStartDist !== null && ov.overlapNextStartDist > 0);
+  assert.ok(ov.midpointPrevDist !== null && ov.midpointNextDist !== null);
+  assert.equal(act0.slices[0].overlapSpans.length, 1);
+  assert.equal(act0.slices[1].overlapSpans.length, 1);
+
+  // Test all 3 handoff snap resolutions eliminate the overlap completely
+  const cases = [
+    {
+      name: 'trimA',
+      s1End: ov.overlapPrevEndDist,
+      s2Start: 0,
+    },
+    {
+      name: 'trimB',
+      s1End: f1Raw.totalDistance,
+      s2Start: ov.overlapNextStartDist,
+    },
+    {
+      name: 'mid',
+      s1End: ov.midpointPrevDist,
+      s2Start: ov.midpointNextDist,
+    },
+  ];
+
+  for (const c of cases) {
+    const resolved = computePipeline({
+      loadedFiles,
+      selectedRepairIds: new Set(),
+      disabledStreams: new Set(),
+      activities: [
+        {
+          id: 'act-1',
+          slices: [
+            { id: 's1', fileId: 'f1', trimStart: 0, trimEnd: c.s1End },
+            {
+              id: 's2',
+              fileId: 'f2',
+              trimStart: c.s2Start,
+              trimEnd: f2Raw.totalDistance,
+            },
+          ],
+        },
+      ],
+      exportFormat: 'FIT',
+    });
+    assert.equal(
+      resolved.hasAnyOverlap,
+      false,
+      `${c.name}: overlap should be resolved`,
+    );
+    const pts = resolved.nonEmptyActivities[0].exportActivity.points;
+    for (let i = 1; i < pts.length; i++) {
+      assert.ok(
+        pts[i].time > pts[i - 1].time,
+        `${c.name}: strictly increasing timestamps at ${i}`,
+      );
+    }
+    const fitOut = encodeActivityFile(
+      resolved.nonEmptyActivities[0].exportActivity,
+      'FIT',
+      { enabledStreams: new Set(resolved.activeStreams) },
+    );
+    const reparsed = parseFit(fitOut.content, 'handoff.fit', 'ho');
+    assert.equal(reparsed.points.length, pts.length);
+  }
+});
+
+test('splits 1 input file across multiple output activities and supports cutting out a middle section', () => {
+  const epicRaw = parseGpx(
+    makeGpx({
+      startIso: '2026-06-01T08:00:00Z',
+      count: 100,
+      stepMeters: 50,
+      stepSec: 10,
+    }),
+    'saturday-epic.gpx',
+    'f1',
+  );
+  const loadedFiles = [{ raw: epicRaw, issues: [] }];
+
+  // 1. Split across 2 output activities (0..2000m and 2600..4950m)
+  const splitPipe = computePipeline({
+    loadedFiles,
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    activities: [
+      {
+        id: 'act-1',
+        slices: [{ id: 's1', fileId: 'f1', trimStart: 0, trimEnd: 2000 }],
+      },
+      {
+        id: 'act-2',
+        slices: [
+          {
+            id: 's2',
+            fileId: 'f1',
+            trimStart: 2600,
+            trimEnd: epicRaw.totalDistance,
+          },
+        ],
+      },
+    ],
+    exportFormat: 'GPX',
+  });
+
+  assert.equal(splitPipe.nonEmptyActivities.length, 2);
+  assert.equal(
+    splitPipe.nonEmptyActivities[0].outputFilename,
+    'saturday-epic_activity1.gpx',
+  );
+  assert.equal(
+    splitPipe.nonEmptyActivities[1].outputFilename,
+    'saturday-epic_activity2.gpx',
+  );
+  assert.equal(splitPipe.zipFilename, 'saturday-epic_activities.zip');
+  assert.equal(splitPipe.nonEmptyActivities[0].keptDistance, 2000);
+  assert.ok(splitPipe.nonEmptyActivities[1].keptDistance > 2300);
+
+  // findLargestUnusedRange detects the 2000..2600m unused gap
+  const unused = findLargestUnusedRange('f1', epicRaw.totalDistance, [
+    {
+      id: 'act-1',
+      slices: [{ id: 's1', fileId: 'f1', trimStart: 0, trimEnd: 2000 }],
+    },
+    {
+      id: 'act-2',
+      slices: [
+        {
+          id: 's2',
+          fileId: 'f1',
+          trimStart: 2600,
+          trimEnd: epicRaw.totalDistance,
+        },
+      ],
+    },
+  ]);
+  assert.equal(unused.trimStart, 2000);
+  assert.equal(unused.trimEnd, 2600);
+
+  // 2. Pull the same file twice into 1 activity to drop a bad middle section
+  const cutoutPipe = computePipeline({
+    loadedFiles,
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    activities: [
+      {
+        id: 'act-1',
+        slices: [
+          { id: 's1', fileId: 'f1', trimStart: 0, trimEnd: 1500 },
+          {
+            id: 's2',
+            fileId: 'f1',
+            trimStart: 3000,
+            trimEnd: epicRaw.totalDistance,
+          },
+        ],
+      },
+    ],
+    exportFormat: 'GPX',
+  });
+  assert.equal(cutoutPipe.nonEmptyActivities.length, 1);
+  assert.equal(cutoutPipe.nonEmptyActivities[0].transitions.length, 1);
+  assert.equal(cutoutPipe.nonEmptyActivities[0].transitions[0].type, 'pause');
+  const gpxOut = encodeActivityFile(
+    cutoutPipe.nonEmptyActivities[0].exportActivity,
+    'GPX',
+    { enabledStreams: new Set(cutoutPipe.activeStreams) },
+  );
+  assert.equal((gpxOut.content.match(/<trkseg>/g) || []).length, 2);
+});
+
+test('createZipArchive creates a valid PKZIP 2.0 archive with deduplicated filenames and intact entries', () => {
+  const bytesA = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+  const textB = '<gpx version="1.1"><trk><name>Ride 2</name></trk></gpx>';
+  const zip = createZipArchive([
+    { filename: 'ride_activity1.fit', data: bytesA },
+    { filename: 'ride_activity2.gpx', data: textB },
+    { filename: 'ride_activity1.fit', data: bytesA },
+  ]);
+
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  // Check local header signature at offset 0
+  assert.equal(view.getUint32(0, true), 0x04034b50);
+
+  // Locate EOCD at end of archive (no comment => last 22 bytes)
+  const eocdPos = zip.byteLength - 22;
+  assert.equal(view.getUint32(eocdPos, true), 0x06054b50);
+  assert.equal(view.getUint16(eocdPos + 10, true), 3, '3 entries in EOCD');
+
+  // Parse local entries back and verify filenames & exact bytes
+  const decoder = new TextDecoder();
+  const parsedNames = [];
+  const parsedPayloads = [];
+  let pos = 0;
+  for (let i = 0; i < 3; i++) {
+    assert.equal(view.getUint32(pos, true), 0x04034b50);
+    const compSize = view.getUint32(pos + 18, true);
+    const nameLen = view.getUint16(pos + 26, true);
+    const extraLen = view.getUint16(pos + 28, true);
+    const nameStart = pos + 30;
+    const dataStart = nameStart + nameLen + extraLen;
+    parsedNames.push(
+      decoder.decode(zip.subarray(nameStart, nameStart + nameLen)),
+    );
+    parsedPayloads.push(zip.subarray(dataStart, dataStart + compSize));
+    pos = dataStart + compSize;
+  }
+
+  assert.deepEqual(parsedNames, [
+    'ride_activity1.fit',
+    'ride_activity2.gpx',
+    'ride_activity1_2.fit',
+  ]);
+  assert.deepEqual(Array.from(parsedPayloads[0]), Array.from(bytesA));
+  assert.equal(decoder.decode(parsedPayloads[1]), textB);
+  assert.equal(
+    view.getUint32(pos, true),
+    0x02014b50,
+    'Central directory starts right after local entries',
+  );
 });

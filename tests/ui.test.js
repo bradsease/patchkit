@@ -71,6 +71,9 @@ function createDomHarness() {
     querySelector() {
       return null;
     }
+    querySelectorAll() {
+      return [];
+    }
     closest() {
       return null;
     }
@@ -352,4 +355,115 @@ test('UI surfaces invalid heart rate repair toggle and hides empty heart stream 
   h.clickBtn({ 'data-fix': 'file-1:heart' });
   h.clickBtn({ 'data-step': '2' });
   assert.ok(h.els.screen.innerHTML.includes('data-stream="heart"'));
+});
+
+test('UI splits 1 file into 2 output activities, hides output filenames on Trim cards, and downloads a ZIP archive', async () => {
+  const h = createDomHarness();
+  const fitBuf = fs.readFileSync(
+    path.join(repoRoot, 'specs/fit/sdk/examples/Activity.fit'),
+  );
+  h.els.fileInput.files = [h.makeMockFile('Activity.fit', fitBuf)];
+  h.els.fileInput.dispatch('change', { target: h.els.fileInput });
+  for (
+    let i = 0;
+    i < 40 && !h.els.screen.innerHTML.includes('Activity.fit');
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+
+  // Navigate to Trim & Join
+  h.clickBtn({ 'data-step': '2' });
+  assert.ok(h.els.screen.innerHTML.includes('Input files (1)'));
+  assert.ok(h.els.screen.innerHTML.includes('Activity 1'));
+  // Output filenames should NOT appear in Step 3 Activity cards, nor should an input legend
+  assert.ok(!h.els.screen.innerHTML.includes('Activity_edited.fit'));
+  assert.ok(!h.els.screen.innerHTML.includes('Activity_activity1.fit'));
+  assert.ok(!h.els.screen.innerHTML.includes('cov-legend'));
+
+  // Click "+ Add another output activity" -> splits single untrimmed file across Activity 1 & Activity 2
+  h.clickBtn({ id: 'addActivityBtn' });
+  assert.ok(h.els.screen.innerHTML.includes('2 output activities'));
+  assert.ok(h.els.screen.innerHTML.includes('Activity 1'));
+  assert.ok(h.els.screen.innerHTML.includes('Activity 2'));
+
+  // Navigate to Export -> shows both activity files + ZIP summary and downloads a valid .zip
+  h.clickBtn({ 'data-step': '3' });
+  assert.ok(h.els.screen.innerHTML.includes('Activity_activity1.fit'));
+  assert.ok(h.els.screen.innerHTML.includes('Activity_activity2.fit'));
+  assert.ok(h.els.screen.innerHTML.includes('Activity_activities.zip'));
+  assert.ok(h.els.screen.innerHTML.includes('Download all (.zip)'));
+
+  h.clickBtn({ id: 'downloadBtn' });
+  assert.equal(h.getLastDownload()?.filename, 'Activity_activities.zip');
+  const zipBytes = h.getLastBlobContent();
+  assert.ok(zipBytes instanceof Uint8Array);
+  // PKZIP local file header magic bytes: 50 4B 03 04
+  assert.equal(zipBytes[0], 0x50);
+  assert.equal(zipBytes[1], 0x4b);
+  assert.equal(zipBytes[2], 0x03);
+  assert.equal(zipBytes[3], 0x04);
+  const zipText = new TextDecoder().decode(zipBytes);
+  assert.ok(zipText.includes('Activity_activity1.fit'));
+  assert.ok(zipText.includes('Activity_activity2.fit'));
+});
+
+test('UI resolves overlapping files independently in Trim & Join via 1-click handoff', async () => {
+  const h = createDomHarness();
+  const makeSimpleGpx = (startIso, count, startLat) => {
+    const startMs = Date.parse(startIso);
+    const pts = [];
+    for (let i = 0; i < count; i++) {
+      const lat = (startLat + i * 0.0003).toFixed(6);
+      const t = new Date(startMs + i * 10000)
+        .toISOString()
+        .replace(/\.\d{3}Z$/, 'Z');
+      pts.push(
+        `<trkpt lat="${lat}" lon="-122.4194"><ele>120</ele><time>${t}</time></trkpt>`,
+      );
+    }
+    return `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Ride</name><trkseg>${pts.join('')}</trkseg></trk></gpx>`;
+  };
+
+  // Two overlapping GPX files: 08:00:00..08:04:50 and 08:02:00..08:06:50
+  const f1 = h.makeMockFile(
+    'edge.gpx',
+    makeSimpleGpx('2026-06-01T08:00:00Z', 30, 37.77),
+  );
+  const f2 = h.makeMockFile(
+    'watch.gpx',
+    makeSimpleGpx('2026-06-01T08:02:00Z', 30, 37.78),
+  );
+
+  h.els.fileInput.files = [f1, f2];
+  h.els.fileInput.dispatch('change', { target: h.els.fileInput });
+  for (
+    let i = 0;
+    i < 40 && !h.els.screen.innerHTML.includes('watch.gpx');
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+
+  h.clickBtn({ 'data-step': '2' });
+  assert.ok(h.els.screen.innerHTML.includes('Input files (2)'));
+  assert.ok(h.els.screen.innerHTML.includes('overlap'));
+  assert.ok(h.els.screen.innerHTML.includes('data-resolve-overlap="mid"'));
+
+  // Extract act/slice IDs from rendered markup and click "Meet at" handoff button
+  const match =
+    /data-resolve-overlap="mid" data-activity-id="([^"]+)" data-prev-slice="([^"]+)" data-next-slice="([^"]+)"/.exec(
+      h.els.screen.innerHTML,
+    );
+  assert.ok(match, 'Should render Meet at overlap handoff button');
+  h.clickBtn({
+    'data-resolve-overlap': 'mid',
+    'data-activity-id': match[1],
+    'data-prev-slice': match[2],
+    'data-next-slice': match[3],
+  });
+
+  // Overlap is resolved -> badge shows 2 sections joined and no overlap-bar remains
+  assert.ok(!h.els.screen.innerHTML.includes('class="overlap-bar"'));
+  assert.ok(h.els.screen.innerHTML.includes('2 sections joined'));
 });

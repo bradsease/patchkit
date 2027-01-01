@@ -6,9 +6,9 @@ import {
   METERS_PER_MILE,
   STREAM_LABELS,
   distanceNumber,
+  formatClockTime,
   formatDistance,
   formatDuration,
-  formatElevation,
   formatFileSize,
   isActivityFormat,
   isStreamKey,
@@ -16,27 +16,51 @@ import {
   type StreamKey,
 } from '../model/activity.ts';
 import {
+  createZipArchive,
   encodeActivityFile,
   parseActivityFile,
   warmupWasm,
+  type ZipEntry,
 } from '../formats/index.ts';
 import { detectIssues } from '../engine/repairs.ts';
 import {
   computePipeline,
+  findLargestUnusedRange,
+  type ComputedSlice,
+  type ElevationProfile,
   type LoadedFileEntry,
+  type OutputActivityResult,
   type PipelineResult,
 } from '../engine/pipeline.ts';
 import { brandMark, icon, mountainsIllustration } from './icons.ts';
 
 const STEPS: readonly string[] = ['Files', 'Repair', 'Trim & Join', 'Export'];
 const EXPORT_FORMATS: readonly ActivityFormat[] = ['FIT', 'TCX', 'GPX'];
+const ACTIVITY_COLORS: readonly string[] = [
+  'var(--c1)',
+  'var(--c2)',
+  'var(--c3)',
+];
 
 type TrimSide = 'start' | 'end';
+type OverlapResolveMode = 'trimA' | 'trimB' | 'mid';
 
 interface LoadingState {
   filename: string;
   percent: number;
   controller: AbortController;
+}
+
+interface MutableSlice {
+  id: string;
+  fileId: string;
+  trimStart: number;
+  trimEnd: number;
+}
+
+interface MutableActivity {
+  id: string;
+  slices: MutableSlice[];
 }
 
 interface AppState {
@@ -47,8 +71,7 @@ interface AppState {
   loadedFiles: LoadedFileEntry[];
   selectedRepairIds: Set<string>;
   disabledStreams: Set<StreamKey>;
-  trimStart: number;
-  trimEnd: number;
+  activities: MutableActivity[];
   exportFormat: ActivityFormat;
   errors: string[];
   loading: LoadingState | null;
@@ -57,6 +80,16 @@ interface AppState {
 
 function isTrimSide(value: string | undefined): value is TrimSide {
   return value === 'start' || value === 'end';
+}
+
+function isOverlapResolveMode(
+  value: string | undefined,
+): value is OverlapResolveMode {
+  return value === 'trimA' || value === 'trimB' || value === 'mid';
+}
+
+function activityColor(index: number): string {
+  return ACTIVITY_COLORS[index % ACTIVITY_COLORS.length];
 }
 
 function escapeHtml(str: string | number | null | undefined): string {
@@ -149,6 +182,13 @@ function isAbortError(err: unknown): boolean {
   );
 }
 
+function cssEscape(value: string): string {
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+    return CSS.escape(value);
+  }
+  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
 export function initApp(): void {
   const screenEl = document.getElementById('screen');
   const appEl = document.getElementById('app');
@@ -167,6 +207,8 @@ export function initApp(): void {
   const liveEl = document.getElementById('live');
 
   let nextFileUid = 1;
+  let nextActivityUid = 1;
+  let nextSliceUid = 1;
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Read saved theme preference (purely localStorage, zero network)
@@ -195,8 +237,7 @@ export function initApp(): void {
     loadedFiles: initialLoadedFiles,
     selectedRepairIds: initialSelectedRepairIds,
     disabledStreams: initialDisabledStreams,
-    trimStart: 0,
-    trimEnd: 0,
+    activities: [],
     exportFormat: initialFormat,
     errors: [],
     loading: null,
@@ -204,11 +245,18 @@ export function initApp(): void {
       loadedFiles: initialLoadedFiles,
       selectedRepairIds: initialSelectedRepairIds,
       disabledStreams: initialDisabledStreams,
-      trimStart: 0,
-      trimEnd: Infinity,
+      activities: [],
       exportFormat: initialFormat,
     }),
   };
+
+  function makeActivityId(): string {
+    return `act-${nextActivityUid++}`;
+  }
+
+  function makeSliceId(): string {
+    return `slice-${nextSliceUid++}`;
+  }
 
   function applyTheme(): void {
     document.documentElement.setAttribute(
@@ -225,49 +273,115 @@ export function initApp(): void {
     }
   }
 
-  function recompute(preserveTrim = true): void {
-    const prevTotal = state.pipeline.totalDistance;
-    const prevTail = prevTotal > 0 ? Math.max(0, prevTotal - state.trimEnd) : 0;
-
-    state.pipeline = computePipeline({
+  function resetActivitiesToDefault(): void {
+    if (state.loadedFiles.length === 0) {
+      state.activities = [];
+      return;
+    }
+    const basePipe = computePipeline({
       loadedFiles: state.loadedFiles,
       selectedRepairIds: state.selectedRepairIds,
       disabledStreams: state.disabledStreams,
-      trimStart: preserveTrim ? state.trimStart : 0,
-      trimEnd: preserveTrim ? state.trimEnd : Infinity,
+      activities: [],
+      exportFormat: state.exportFormat,
+    });
+    const slices: MutableSlice[] = basePipe.files.map((entry) => ({
+      id: makeSliceId(),
+      fileId: entry.id,
+      trimStart: 0,
+      trimEnd: entry.repaired.totalDistance,
+    }));
+    state.activities = [{ id: makeActivityId(), slices }];
+  }
+
+  function recompute(resetActivities = false): void {
+    if (state.loadedFiles.length === 0) {
+      state.activities = [];
+      state.pipeline = computePipeline({
+        loadedFiles: [],
+        selectedRepairIds: state.selectedRepairIds,
+        disabledStreams: state.disabledStreams,
+        activities: [],
+        exportFormat: state.exportFormat,
+      });
+      return;
+    }
+
+    // Track prior repaired distances per file so toggling a GPS repair preserves tail trims
+    const prevFileTotals = new Map<string, number>();
+    for (const f of state.pipeline.files) {
+      prevFileTotals.set(f.id, f.repaired.totalDistance);
+    }
+
+    if (resetActivities || state.activities.length === 0) {
+      resetActivitiesToDefault();
+    }
+
+    // First pass to know updated repaired totals
+    let nextPipeline = computePipeline({
+      loadedFiles: state.loadedFiles,
+      selectedRepairIds: state.selectedRepairIds,
+      disabledStreams: state.disabledStreams,
+      activities: state.activities,
       exportFormat: state.exportFormat,
     });
 
-    if (!preserveTrim) {
-      state.trimStart = 0;
-      state.trimEnd = state.pipeline.totalDistance;
-    } else if (
-      prevTotal > 0 &&
-      Math.abs(state.pipeline.totalDistance - prevTotal) > 0.01
-    ) {
-      // Preserve tail distance when a GPS repair changes total distance
-      const nextTotal = state.pipeline.totalDistance;
-      const minKeep = state.pipeline.minRetainedMeters;
-      state.trimEnd = Math.max(
-        minKeep,
-        Math.min(nextTotal, nextTotal - prevTail),
-      );
-      state.trimStart = Math.max(
-        0,
-        Math.min(state.trimStart, state.trimEnd - minKeep),
-      );
-      state.pipeline = computePipeline({
+    // Adjust slices whose underlying repaired file distance changed (e.g. GPS jump fix)
+    let adjusted = false;
+    const nextFileTotals = new Map<string, number>();
+    for (const f of nextPipeline.files) {
+      nextFileTotals.set(f.id, f.repaired.totalDistance);
+    }
+
+    for (const act of state.activities) {
+      for (const sl of act.slices) {
+        const prevTotal = prevFileTotals.get(sl.fileId);
+        const nextTotal = nextFileTotals.get(sl.fileId);
+        if (
+          prevTotal !== undefined &&
+          nextTotal !== undefined &&
+          prevTotal > 0 &&
+          Math.abs(nextTotal - prevTotal) > 0.01
+        ) {
+          const prevTail = Math.max(0, prevTotal - sl.trimEnd);
+          sl.trimEnd = Math.max(0, Math.min(nextTotal, nextTotal - prevTail));
+          adjusted = true;
+        }
+      }
+    }
+
+    if (adjusted) {
+      nextPipeline = computePipeline({
         loadedFiles: state.loadedFiles,
         selectedRepairIds: state.selectedRepairIds,
         disabledStreams: state.disabledStreams,
-        trimStart: state.trimStart,
-        trimEnd: state.trimEnd,
+        activities: state.activities,
         exportFormat: state.exportFormat,
       });
-    } else {
-      state.trimStart = state.pipeline.trimStart;
-      state.trimEnd = state.pipeline.trimEnd;
     }
+
+    // Sync clamped bounds back into mutable state
+    const computedByAct = new Map<string, OutputActivityResult>();
+    for (const a of nextPipeline.activities) {
+      computedByAct.set(a.id, a);
+    }
+    for (const act of state.activities) {
+      const compAct = computedByAct.get(act.id);
+      if (compAct === undefined) continue;
+      const sliceMap = new Map<string, ComputedSlice>();
+      for (const cs of compAct.slices) {
+        sliceMap.set(cs.id, cs);
+      }
+      for (const sl of act.slices) {
+        const cs = sliceMap.get(sl.id);
+        if (cs !== undefined) {
+          sl.trimStart = cs.trimStart;
+          sl.trimEnd = cs.trimEnd;
+        }
+      }
+    }
+
+    state.pipeline = nextPipeline;
   }
 
   function announce(msg: string): void {
@@ -314,11 +428,13 @@ export function initApp(): void {
 
   function renderStepper(): string {
     const hasFiles = state.loadedFiles.length > 0 && state.loading === null;
+    const hasExportable = state.pipeline.nonEmptyActivities.length > 0;
     return `<nav class="steps" aria-label="Activity editor">${STEPS.map(
       (name, idx) => {
         const isCurrent = idx === state.step;
         const isDone = hasFiles && !isCurrent && state.visitedSteps.has(idx);
-        const disabled = idx > 0 && !hasFiles;
+        const disabled =
+          (idx > 0 && !hasFiles) || (idx === 3 && !hasExportable);
         return `<button type="button" data-step="${idx}" class="step ${isDone ? 'done' : ''}" ${isCurrent ? 'aria-current="step"' : ''} ${disabled ? 'disabled' : ''}>
         <i>${isDone ? icon('check', 15) : idx + 1}</i>
         <span>${name}</span>
@@ -330,11 +446,12 @@ export function initApp(): void {
   function renderHero(): string {
     const p = state.pipeline;
     const count = state.loadedFiles.length;
+    const outCount = p.nonEmptyActivities.length;
     const titles = [
       count > 0 ? 'Activity files' : 'Add an activity',
       'Review repairs',
       'Trim & join',
-      'Export activity',
+      outCount > 1 ? 'Export activities' : 'Export activity',
     ];
 
     let desc: string;
@@ -349,10 +466,9 @@ export function initApp(): void {
           ? `${p.selectedFixCount} of ${plural(p.allIssues.length, 'fix', 'fixes')} selected`
           : 'Your activity is ready for export.';
     } else if (state.step === 2) {
-      desc = `${plural(count, 'file')} · ${formatDistance(p.totalDistance, state.imperial)} · ${plural(p.selectedFixCount, 'fix', 'fixes')} selected`;
+      desc = `${plural(count, 'input file')} → ${plural(outCount, 'output activity', 'output activities')} · ${formatDistance(p.keptDistance, state.imperial)} kept`;
     } else {
-      const expDist = p.exportDistance ?? p.keptDistance;
-      desc = `${plural(count, 'file')} → 1 activity · ${formatDistance(expDist, state.imperial)}`;
+      desc = `${plural(count, 'file')} → ${plural(outCount, 'activity', 'activities')} · ${formatDistance(p.exportDistance, state.imperial)}`;
     }
 
     return `<header class="hero">
@@ -443,7 +559,7 @@ export function initApp(): void {
           : pauseLabels.length > 1
             ? ' Recorded pauses stay in the activity.'
             : '';
-      joinBanner = `<p class="join">${icon('join', 17)}<span>${plural(p.files.length, 'file')} will join into one activity on export.${escapeHtml(pauseNote)}</span></p>`;
+      joinBanner = `<p class="join">${icon('join', 17)}<span>${plural(p.files.length, 'file')} can be independently trimmed, joined, or split into separate activities in Trim &amp; Join.${escapeHtml(pauseNote)}</span></p>`;
     }
 
     const dropHtml = `<div class="drop ${hasFiles ? 'more' : ''}" id="dropZone">
@@ -503,110 +619,308 @@ export function initApp(): void {
       <div class="join">${icon('check', 17)}<span>${plural(p.selectedFixCount, 'fix', 'fixes')} selected · ${formatDistance(p.totalDistance, state.imperial)} after repairs</span></div>`;
   }
 
-  function renderProfileSvg(p: PipelineResult): string {
-    const prof = p.elevationProfile;
+  function renderProfileSvg(
+    prof: ElevationProfile | null,
+    colorVar: string,
+    gradId: string,
+  ): string {
     if (prof === null || prof.samples.length < 2) {
-      return '<rect x="0" y="48" width="600" height="9" rx="4" fill="currentColor"/>';
+      return `<rect x="0" y="46" width="600" height="9" rx="4" fill="${colorVar}"/>`;
     }
     const range = Math.max(1, prof.maxEle - prof.minEle);
     const coords = prof.samples.map((s) => {
       const x = s.x * 600;
-      // Map elevation to y in [14..86] so peaks and valleys have clean padding
       const y = 86 - ((s.ele - prof.minEle) / range) * 70;
       return `${x.toFixed(1)} ${y.toFixed(1)}`;
     });
     const line = `M${coords.join('L')}`;
-    return `<defs><linearGradient x1="0" x2="0" y1="0" y2="1" id="pk-shade"><stop stop-color="currentColor" stop-opacity=".41"/><stop offset="1" stop-color="currentColor" stop-opacity=".08"/></linearGradient></defs>
-      <path d="${line} V100H0Z" fill="url(#pk-shade)"/>
-      <path d="${line}" stroke="currentColor" fill="none" stroke-width="1.9" vector-effect="non-scaling-stroke"/>`;
+    return `<defs><linearGradient x1="0" x2="0" y1="0" y2="1" id="${escapeHtml(gradId)}"><stop stop-color="${colorVar}" stop-opacity=".38"/><stop offset="1" stop-color="${colorVar}" stop-opacity=".07"/></linearGradient></defs>
+      <path d="${line} V100H0Z" fill="url(#${escapeHtml(gradId)})"/>
+      <path d="${line}" stroke="${colorVar}" fill="none" stroke-width="1.9" vector-effect="non-scaling-stroke"/>`;
+  }
+
+  function renderInputFilesPool(p: PipelineResult): string {
+    return `<div class="pool">
+      <div class="pool-head">
+        <strong>Input files (${p.files.length})</strong>
+      </div>
+      <div class="pool-grid">
+        ${p.files
+          .map((entry) => {
+            const rep = entry.repaired;
+            const total = rep.totalDistance;
+            const segs: string[] = [];
+            p.activities.forEach((act, aIdx) => {
+              const color = activityColor(aIdx);
+              for (const sl of act.slices) {
+                if (sl.fileId !== entry.id) continue;
+                const leftPct = total > 0 ? (sl.trimStart / total) * 100 : 0;
+                const widthPct =
+                  total > 0
+                    ? Math.max(2, ((sl.trimEnd - sl.trimStart) / total) * 100)
+                    : 100;
+                segs.push(
+                  `<div class="cov-seg" data-cov-slice="${escapeHtml(sl.id)}" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%;background:${color}"></div>`,
+                );
+              }
+            });
+
+            const timeSpan =
+              rep.startTime !== null && rep.endTime !== null
+                ? `${formatClockTime(rep.startTime)}–${formatClockTime(rep.endTime)}`
+                : 'No timestamps';
+            const usageText =
+              segs.length === 0
+                ? 'Unused'
+                : segs.length === 1
+                  ? 'Used in 1 slice'
+                  : `Used in ${segs.length} slices`;
+
+            return `<div class="pool-item">
+              <div class="flex between" style="gap:6px">
+                <div class="flex" style="gap:6px;min-width:0">
+                  <span class="type-tag">${escapeHtml(rep.format)}</span>
+                  <strong class="pool-name">${escapeHtml(rep.filename)}</strong>
+                </div>
+                <span class="small muted" style="white-space:nowrap">${escapeHtml(formatDistance(total, state.imperial))}</span>
+              </div>
+              <div class="cov-bar" aria-label="Portions of ${escapeHtml(rep.filename)} used across output activities">${segs.join('')}</div>
+              <div class="pool-foot">
+                <span>${escapeHtml(timeSpan)}</span>
+                <span>${escapeHtml(usageText)}</span>
+              </div>
+            </div>`;
+          })
+          .join('')}
+      </div>
+    </div>`;
+  }
+
+  function renderSliceBox(
+    act: OutputActivityResult,
+    actIdx: number,
+    sl: ComputedSlice,
+    p: PipelineResult,
+  ): string {
+    const u = unitLabel();
+    const color = activityColor(actIdx);
+    const total = sl.totalDistance;
+    const pct = (m: number): string =>
+      total > 0 ? `${((m / total) * 100).toFixed(4)}%` : '0%';
+
+    const timeRange =
+      sl.startTime !== null && sl.endTime !== null
+        ? ` · ${formatClockTime(sl.startTime)}–${formatClockTime(sl.endTime)}`
+        : '';
+
+    let bodyHtml: string;
+    if (!sl.canTrimByDistance) {
+      bodyHtml = `<p class="explain" style="margin-top:8px">No distance data was recorded in this file, so the full recording is included.</p>`;
+    } else {
+      const ovHtml = sl.overlapSpans
+        .map((sp) => {
+          const l = (sp.startDist / total) * 100;
+          const w = Math.max(0, ((sp.endDist - sp.startDist) / total) * 100);
+          return `<div class="ov-zone" style="left:${l.toFixed(3)}%;width:${w.toFixed(3)}%"></div>`;
+        })
+        .join('');
+
+      const otherUseHtml: string[] = [];
+      p.activities.forEach((otherAct, oIdx) => {
+        if (otherAct.id === act.id) return;
+        const oColor = activityColor(oIdx);
+        for (const os of otherAct.slices) {
+          if (os.fileId !== sl.fileId) continue;
+          const l = (os.trimStart / total) * 100;
+          const w = Math.max(1, ((os.trimEnd - os.trimStart) / total) * 100);
+          otherUseHtml.push(
+            `<div class="other-use" style="left:${l.toFixed(2)}%;width:${w.toFixed(2)}%;background:${oColor}" title="Used in Activity ${oIdx + 1}"></div>`,
+          );
+        }
+      });
+
+      const stepMeters = Math.max(1, Math.min(10, total / 200));
+      const startClock =
+        sl.fileStartTime !== null
+          ? ` (${formatClockTime(sl.fileStartTime)})`
+          : '';
+      const endClock =
+        sl.fileEndTime !== null ? ` (${formatClockTime(sl.fileEndTime)})` : '';
+
+      bodyHtml = `<div class="graph slice-graph" data-trim-graph="true" data-activity-id="${escapeHtml(act.id)}" data-slice-id="${escapeHtml(sl.id)}" style="--clip-color:${color}">
+          <svg class="trace" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="${sl.elevationProfile !== null ? `Elevation profile for ${escapeHtml(sl.filename)}` : `Recorded distance for ${escapeHtml(sl.filename)}`}">
+            ${renderProfileSvg(sl.elevationProfile, color, `pk-grad-${sl.id}`)}
+          </svg>
+          ${ovHtml}
+          <div class="cut start" data-cut-start="${escapeHtml(sl.id)}" style="width:${pct(sl.trimStart)}"></div>
+          <div class="cut end" data-cut-end="${escapeHtml(sl.id)}" style="width:${pct(total - sl.trimEnd)}"></div>
+          ${otherUseHtml.join('')}
+          <div class="handle" data-handle-start="${escapeHtml(sl.id)}" style="left:${pct(sl.trimStart)}">
+            <b></b>
+            <input type="range" data-range="start" data-activity-id="${escapeHtml(act.id)}" data-slice-id="${escapeHtml(sl.id)}" aria-label="Start trim position for ${escapeHtml(sl.filename)} in Activity ${actIdx + 1}" min="0" max="${total.toFixed(2)}" step="${stepMeters.toFixed(2)}" value="${sl.trimStart.toFixed(2)}" aria-valuetext="${escapeHtml(formatDistance(sl.trimStart, state.imperial))}" />
+          </div>
+          <div class="handle" data-handle-end="${escapeHtml(sl.id)}" style="left:${pct(sl.trimEnd)}">
+            <b></b>
+            <input type="range" data-range="end" data-activity-id="${escapeHtml(act.id)}" data-slice-id="${escapeHtml(sl.id)}" aria-label="End trim position for ${escapeHtml(sl.filename)} in Activity ${actIdx + 1}" min="0" max="${total.toFixed(2)}" step="${stepMeters.toFixed(2)}" value="${sl.trimEnd.toFixed(2)}" aria-valuetext="${escapeHtml(formatDistance(sl.trimEnd, state.imperial))}" />
+          </div>
+        </div>
+        <div class="axis">
+          <span>0 ${u}${escapeHtml(startClock)}</span>
+          <span>${escapeHtml(formatDistance(total / 2, state.imperial))}</span>
+          <span>${escapeHtml(formatDistance(total, state.imperial))}${escapeHtml(endClock)}</span>
+        </div>
+        <div class="fields">
+          <div class="field">
+            <label for="st_${escapeHtml(sl.id)}">Start</label>
+            <div class="amount">
+              <input id="st_${escapeHtml(sl.id)}" data-dist="start" data-activity-id="${escapeHtml(act.id)}" data-slice-id="${escapeHtml(sl.id)}" type="number" min="0" max="${distanceNumber(total, state.imperial)}" step="0.01" value="${distanceNumber(sl.trimStart, state.imperial)}" aria-label="Start position in ${u} for ${escapeHtml(sl.filename)}" />
+              <span>${u}</span>
+            </div>
+          </div>
+          <div class="field">
+            <label for="en_${escapeHtml(sl.id)}">End</label>
+            <div class="amount">
+              <input id="en_${escapeHtml(sl.id)}" data-dist="end" data-activity-id="${escapeHtml(act.id)}" data-slice-id="${escapeHtml(sl.id)}" type="number" min="0" max="${distanceNumber(total, state.imperial)}" step="0.01" value="${distanceNumber(sl.trimEnd, state.imperial)}" aria-label="End position in ${u} for ${escapeHtml(sl.filename)}" />
+              <span>${u}</span>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    return `<div class="slice-box" style="--clip-color:${color}">
+      <div class="slice-head">
+        <div class="slice-meta">
+          <span class="type-tag">${escapeHtml(sl.format)}</span>
+          <strong>${escapeHtml(sl.filename)}</strong>
+          <span class="small muted" data-slice-summary="${escapeHtml(sl.id)}">${escapeHtml(formatDistance(sl.keptDistance, state.imperial))}${escapeHtml(timeRange)}</span>
+        </div>
+        <button type="button" class="icon" data-remove-slice="${escapeHtml(sl.id)}" data-activity-id="${escapeHtml(act.id)}" aria-label="Remove ${escapeHtml(sl.filename)} from Activity ${actIdx + 1}" title="Remove from this activity">
+          ${icon('close', 15)}
+        </button>
+      </div>
+      ${bodyHtml}
+    </div>`;
+  }
+
+  function renderActivityCard(
+    act: OutputActivityResult,
+    actIdx: number,
+    p: PipelineResult,
+  ): string {
+    const color = activityColor(actIdx);
+    const hasOverlaps = act.overlaps.length > 0;
+    const badgeHtml = hasOverlaps
+      ? `<span class="badge warn">${icon('alert', 13)}Overlap</span>`
+      : act.slices.length > 1
+        ? `<span class="badge">${icon('join', 13)}${act.slices.length} sections joined</span>`
+        : act.slices.length === 1
+          ? `<span class="badge">1 section</span>`
+          : `<span class="badge neutral">Empty</span>`;
+
+    let subtitle: string;
+    if (act.slices.length === 0) {
+      subtitle = 'No sections added yet';
+    } else {
+      const durText = formatDuration(act.durationMs);
+      const clockRange =
+        act.startTime !== null && act.endTime !== null
+          ? ` · ${formatClockTime(act.startTime)}–${formatClockTime(act.endTime)}`
+          : '';
+      subtitle = `${durText}${clockRange}`;
+    }
+
+    let slicesHtml: string;
+    if (act.slices.length === 0) {
+      slicesHtml = `<div class="act-empty">No files added yet. Pull in data from any input file below to build Activity ${actIdx + 1}.</div>`;
+    } else {
+      slicesHtml = act.slices
+        .map((sl, sIdx) => {
+          let connectorHtml = '';
+          if (sIdx < act.slices.length - 1) {
+            const tr = act.transitions[sIdx];
+            if (tr !== undefined && tr.type === 'overlap') {
+              const startStr =
+                tr.overlapStartTime !== null
+                  ? formatClockTime(tr.overlapStartTime)
+                  : '';
+              const endStr =
+                tr.overlapEndTime !== null
+                  ? formatClockTime(tr.overlapEndTime)
+                  : '';
+              const midStr =
+                tr.midpointTime !== null
+                  ? formatClockTime(tr.midpointTime)
+                  : '';
+              const clockSpan =
+                startStr && endStr ? ` (${startStr}–${endStr})` : '';
+              connectorHtml = `<div class="overlap-bar" role="status">
+                <div class="flex between wrap" style="gap:6px">
+                  <span class="flex" style="gap:6px">${icon('alert', 15)}<strong>${escapeHtml(tr.label)}${escapeHtml(clockSpan)}</strong></span>
+                  <span class="small">Trim either file or snap handoff:</span>
+                </div>
+                <div class="overlap-actions">
+                  ${tr.overlapPrevEndDist !== null ? `<button type="button" class="chip" data-resolve-overlap="trimA" data-activity-id="${escapeHtml(act.id)}" data-prev-slice="${escapeHtml(tr.prevSliceId)}" data-next-slice="${escapeHtml(tr.nextSliceId)}">Trim 1st to ${escapeHtml(startStr)}</button>` : ''}
+                  ${tr.overlapNextStartDist !== null ? `<button type="button" class="chip" data-resolve-overlap="trimB" data-activity-id="${escapeHtml(act.id)}" data-prev-slice="${escapeHtml(tr.prevSliceId)}" data-next-slice="${escapeHtml(tr.nextSliceId)}">Trim 2nd from ${escapeHtml(endStr)}</button>` : ''}
+                  ${tr.midpointPrevDist !== null && tr.midpointNextDist !== null ? `<button type="button" class="chip" data-resolve-overlap="mid" data-activity-id="${escapeHtml(act.id)}" data-prev-slice="${escapeHtml(tr.prevSliceId)}" data-next-slice="${escapeHtml(tr.nextSliceId)}">Meet at ${escapeHtml(midStr)}</button>` : ''}
+                </div>
+              </div>`;
+            } else if (tr !== undefined) {
+              connectorHtml = `<div class="connector"><span>${escapeHtml(tr.label)}</span></div>`;
+            }
+          }
+          return renderSliceBox(act, actIdx, sl, p) + connectorHtml;
+        })
+        .join('');
+    }
+
+    const pullButtonsHtml = p.files
+      .map(
+        (entry) =>
+          `<button type="button" class="chip dashed" data-add-slice-file="${escapeHtml(entry.id)}" data-activity-id="${escapeHtml(act.id)}">${icon('plus', 13)} ${escapeHtml(entry.repaired.filename)}</button>`,
+      )
+      .join('');
+
+    return `<div class="act-card" data-activity-card="${escapeHtml(act.id)}">
+      <div class="act-head">
+        <div class="act-title">
+          <span class="act-num" style="background:${color}">${actIdx + 1}</span>
+          <div style="min-width:0">
+            <strong>Activity ${actIdx + 1} · <span data-activity-kept="${escapeHtml(act.id)}">${escapeHtml(formatDistance(act.keptDistance, state.imperial))}</span></strong>
+            <span class="small muted act-sub">${escapeHtml(subtitle)}</span>
+          </div>
+        </div>
+        <div class="flex" style="gap:6px">
+          ${badgeHtml}
+          ${p.activities.length > 1 ? `<button type="button" class="icon" data-remove-activity="${escapeHtml(act.id)}" aria-label="Remove Activity ${actIdx + 1}" title="Remove Activity ${actIdx + 1}">${icon('close', 15)}</button>` : ''}
+        </div>
+      </div>
+      ${slicesHtml}
+      <div class="pull-bar">
+        <span class="pull-label">Pull in data from:</span>
+        ${pullButtonsHtml}
+      </div>
+    </div>`;
   }
 
   function renderTrimStep(): string {
     const p = state.pipeline;
-    const total = p.totalDistance;
-    const u = unitLabel();
-    const pct = (m: number): string =>
-      total > 0 ? `${((m / total) * 100).toFixed(4)}%` : '0%';
+    const outCount = p.nonEmptyActivities.length;
     const keptText = formatDistance(p.keptDistance, state.imperial);
 
-    let trimSectionHtml: string;
-    if (!p.canTrimByDistance) {
-      trimSectionHtml = `<section>
-        <div class="big accent">${escapeHtml(keptText)} <small>kept</small></div>
-        <p class="explain" style="margin-top:8px">No distance data was recorded, so distance trimming is unavailable for this activity.</p>
-      </section>`;
-    } else {
-      const eleKey =
-        p.elevationProfile !== null
-          ? `<div class="key flex">${icon('elevation', 15)} Elevation · ${escapeHtml(formatElevation(p.elevationProfile.minEle, state.imperial))}–${escapeHtml(formatElevation(p.elevationProfile.maxEle, state.imperial))}</div>`
-          : '';
-
-      const markersHtml = p.pairs
-        .filter((pr) => pr.boundaryDistance > 0 && pr.boundaryDistance < total)
-        .map(
-          (pr) =>
-            `<div class="marker" style="left:${pct(pr.boundaryDistance)}"><span>${icon('pause', 12)}${escapeHtml(pr.label)}</span></div>`,
-        )
-        .join('');
-
-      const axisHtml = Array.from({ length: 5 }, (_, i) => {
-        if (i === 0) return `<span>0 ${u}</span>`;
-        if (i === 4) {
-          return `<span>${escapeHtml(formatDistance(total, state.imperial))}</span>`;
-        }
-        return `<span>${escapeHtml(distanceNumber((total * i) / 4, state.imperial, 1))}</span>`;
-      }).join('');
-
-      const stepMeters = Math.max(1, Math.min(10, total / 200));
-      const pauseLine =
-        p.files.length > 1
-          ? `<div class="stat" style="margin-top:16px">${icon('join', 16)}<span id="trimPauseCopy">${escapeHtml(buildTrimPauseCopy(p))}</span></div>`
-          : '';
-
-      trimSectionHtml = `<section>
-        <div class="flex between wrap">
-          <div class="big accent"><span data-kept>${escapeHtml(keptText)}</span> <small>kept</small></div>
-          <button type="button" class="small-link" id="resetTrim">${icon('reset', 15)} Reset trim</button>
+    const trimSectionHtml = `<section>
+      <div class="flex between wrap">
+        <div class="flex wrap" style="gap:10px">
+          <div class="big accent"><span data-kept>${escapeHtml(keptText)}</span> <small>total kept</small></div>
+          <span class="badge">${escapeHtml(plural(outCount, 'output activity', 'output activities'))}</span>
         </div>
-        <div class="plot">
-          ${eleKey}
-          <div class="graph" id="trimGraph">
-            <svg class="trace" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="${p.elevationProfile !== null ? 'Elevation profile by distance' : 'Recorded distance'}">
-              ${renderProfileSvg(p)}
-            </svg>
-            <div class="cut start" id="cutStart" style="width:${pct(p.trimStart)}"></div>
-            <div class="cut end" id="cutEnd" style="width:${pct(total - p.trimEnd)}"></div>
-            ${markersHtml}
-            <div class="handle" id="handleStart" style="left:${pct(p.trimStart)}">
-              <b></b>
-              <input type="range" id="rangeStart" data-range="start" aria-label="Start trim position" min="0" max="${total.toFixed(2)}" step="${stepMeters.toFixed(2)}" value="${p.trimStart.toFixed(2)}" aria-valuetext="${escapeHtml(formatDistance(p.trimStart, state.imperial))}" />
-            </div>
-            <div class="handle" id="handleEnd" style="left:${pct(p.trimEnd)}">
-              <b></b>
-              <input type="range" id="rangeEnd" data-range="end" aria-label="End trim position" min="0" max="${total.toFixed(2)}" step="${stepMeters.toFixed(2)}" value="${p.trimEnd.toFixed(2)}" aria-valuetext="${escapeHtml(formatDistance(p.trimEnd, state.imperial))}" />
-            </div>
-          </div>
-          <div class="axis">${axisHtml}</div>
-        </div>
-        <div class="fields">
-          <div class="field">
-            <label for="inputStart">Start</label>
-            <div class="amount">
-              <input id="inputStart" data-dist="start" type="number" min="0" max="${distanceNumber(total, state.imperial)}" step="0.01" value="${distanceNumber(p.trimStart, state.imperial)}" aria-label="Start position in ${u}" />
-              <span>${u}</span>
-            </div>
-          </div>
-          <div class="field">
-            <label for="inputEnd">End</label>
-            <div class="amount">
-              <input id="inputEnd" data-dist="end" type="number" min="0" max="${distanceNumber(total, state.imperial)}" step="0.01" value="${distanceNumber(p.trimEnd, state.imperial)}" aria-label="End position in ${u}" />
-              <span>${u}</span>
-            </div>
-          </div>
-        </div>
-        ${pauseLine}
-      </section>`;
-    }
+        <button type="button" class="small-link" id="resetTrim">${icon('reset', 15)} Reset</button>
+      </div>
+      ${renderInputFilesPool(p)}
+      ${p.activities.map((act, idx) => renderActivityCard(act, idx, p)).join('')}
+      <button type="button" class="add-act-btn" id="addActivityBtn">
+        ${icon('plus', 16)} Add another output activity
+      </button>
+    </section>`;
 
     let streamsSectionHtml: string;
     if (p.availableStreams.length > 0) {
@@ -638,39 +952,12 @@ export function initApp(): void {
     return trimSectionHtml + streamsSectionHtml;
   }
 
-  function buildTrimPauseCopy(p: PipelineResult): string {
-    if (p.boundariesInTrim.length === 0) {
-      return 'Only one recording falls inside this trimmed range.';
-    }
-    const pauses = p.boundariesInTrim.filter((b) => b.type === 'pause');
-    if (pauses.length === 1) {
-      return `Files join on export. The ${pauses[0].label} is preserved.`;
-    }
-    if (pauses.length > 1) {
-      return 'Files join on export. Recorded pauses between files are preserved.';
-    }
-    return 'Files join into one continuous activity on export.';
-  }
-
   function renderExportStep(): string {
     const p = state.pipeline;
     const firstFormat = p.files[0]?.raw.format ?? 'FIT';
     const lost = p.lostStreams;
-
     const preserved = p.activeStreams.filter((k) => !lost.includes(k));
-    const keptText = formatDistance(
-      p.exportDistance ?? p.keptDistance,
-      state.imperial,
-    );
-    const sizeText = formatFileSize(p.estimatedBytes);
-
-    const pausesInTrim = p.boundariesInTrim.filter((b) => b.type === 'pause');
-    const pauseSummary =
-      pausesInTrim.length === 1
-        ? ` · ${pausesInTrim[0].label} kept`
-        : pausesInTrim.length > 1
-          ? ` · ${pausesInTrim.length} pauses kept`
-          : '';
+    const nonEmpty = p.nonEmptyActivities;
 
     const formatsHtml = EXPORT_FORMATS.map(
       (fmt) => `<label class="format">
@@ -692,31 +979,94 @@ export function initApp(): void {
       lossWarnings.push(notice);
     }
 
-    return `<h2>Output format</h2>
-      ${formatsHtml}
-      <div class="output">
+    let outputSummaryHtml: string;
+    if (nonEmpty.length === 1) {
+      const act = nonEmpty[0];
+      const keptText = formatDistance(act.exportDistance, state.imperial);
+      const sizeText = formatFileSize(act.estimatedBytes);
+      const pauses = act.transitions.filter((t) => t.type === 'pause');
+      const pauseSummary =
+        pauses.length === 1
+          ? ` · ${pauses[0].label.replace(' preserved', ' kept')}`
+          : pauses.length > 1
+            ? ` · ${pauses.length} pauses kept`
+            : '';
+
+      outputSummaryHtml = `<div class="output">
         <div class="flex between wrap">
-          <strong>${escapeHtml(p.outputFilename)}</strong>
+          <strong>${escapeHtml(act.outputFilename)}</strong>
           <span class="small muted">${escapeHtml(sizeText)}</span>
         </div>
         <p class="small">${escapeHtml(keptText)} · ${plural(p.selectedFixCount, 'fix', 'fixes')} applied${escapeHtml(pauseSummary)}</p>
         <p class="small muted">Included data · ${escapeHtml(formatListEn(preserved) || 'Track only')}</p>
-      </div>
+      </div>`;
+    } else {
+      const cardsHtml = nonEmpty
+        .map((act, idx) => {
+          const color = activityColor(idx);
+          const distText = formatDistance(act.exportDistance, state.imperial);
+          const durText = formatDuration(act.durationMs);
+          const sizeText = formatFileSize(act.estimatedBytes);
+          const sourceDesc = act.slices
+            .map(
+              (sl) =>
+                `${sl.filename} (${distanceNumber(sl.trimStart, state.imperial)}–${formatDistance(sl.trimEnd, state.imperial)})`,
+            )
+            .join(' + ');
+
+          return `<div class="export-card">
+            <div class="grow">
+              <div class="flex wrap" style="gap:7px">
+                <span class="act-num sm" style="background:${color}">${idx + 1}</span>
+                <span class="type-tag">${escapeHtml(state.exportFormat)}</span>
+                <strong>${escapeHtml(act.outputFilename)}</strong>
+                <span class="small muted">${escapeHtml(sizeText)}</span>
+              </div>
+              <p>${escapeHtml(distText)} · ${escapeHtml(durText)} · From ${escapeHtml(sourceDesc)}</p>
+            </div>
+            <button type="button" class="btn sm" data-download-activity="${escapeHtml(act.id)}">${icon('download', 14)} Download</button>
+          </div>`;
+        })
+        .join('');
+
+      outputSummaryHtml = `<div class="export-list">${cardsHtml}</div>
+        <div class="output">
+          <div class="flex between wrap">
+            <strong>${escapeHtml(p.zipFilename)}</strong>
+            <span class="small muted">${escapeHtml(formatFileSize(p.totalEstimatedBytes))}</span>
+          </div>
+          <p class="small">${plural(nonEmpty.length, 'activity', 'activities')} · ${escapeHtml(formatDistance(p.exportDistance, state.imperial))} total · ${plural(p.selectedFixCount, 'fix', 'fixes')} applied</p>
+          <p class="small muted">Included data · ${escapeHtml(formatListEn(preserved) || 'Track only')}</p>
+        </div>`;
+    }
+
+    return `<h2>Output format</h2>
+      ${formatsHtml}
+      ${outputSummaryHtml}
       ${lossWarnings.length > 0 ? lossWarnings.map((w) => renderAlert(w)).join('') : ''}`;
   }
 
   function renderFooter(): string {
     if (state.loadedFiles.length === 0 || state.loading !== null) return '';
     const p = state.pipeline;
+    const outCount = p.nonEmptyActivities.length;
     const left =
       state.step > 0
         ? `<button type="button" class="small-link" data-step="${state.step - 1}">${icon('back', 16)} Back</button>`
-        : `<span class="small muted">${p.files.length > 1 ? '1 activity on export' : 'Ready to edit'}</span>`;
+        : `<span class="small muted">${p.files.length > 1 ? `${plural(p.files.length, 'file')} loaded` : 'Ready to edit'}</span>`;
 
-    const right =
-      state.step === 3
-        ? `<button type="button" class="btn primary" id="downloadBtn">${icon('download', 17)}Download .${state.exportFormat}</button>`
-        : `<button type="button" class="btn primary" data-step="${state.step + 1}">${['Review repairs', 'Trim & Join', 'Review export'][state.step]}${icon('next', 17)}</button>`;
+    let right: string;
+    if (state.step === 3) {
+      const label =
+        outCount > 1
+          ? `Download all (.zip)`
+          : `Download .${state.exportFormat}`;
+      right = `<button type="button" class="btn primary" id="downloadBtn" ${outCount === 0 ? 'disabled' : ''}>${icon('download', 17)}${escapeHtml(label)}</button>`;
+    } else {
+      const nextStepIdx = state.step + 1;
+      const disabledNext = nextStepIdx === 3 && outCount === 0;
+      right = `<button type="button" class="btn primary" data-step="${nextStepIdx}" ${disabledNext ? 'disabled' : ''}>${['Review repairs', 'Trim & Join', 'Review export'][state.step]}${icon('next', 17)}</button>`;
+    }
 
     return `<footer class="foot">${left}${right}</footer>`;
   }
@@ -736,11 +1086,7 @@ export function initApp(): void {
       } else if (activeEl.dataset.stream) {
         restoreRef = `[data-stream="${activeEl.dataset.stream}"]`;
       } else if (activeEl.dataset.fix) {
-        const esc =
-          typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-            ? CSS.escape(activeEl.dataset.fix)
-            : activeEl.dataset.fix.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-        restoreRef = `[data-fix="${esc}"]`;
+        restoreRef = `[data-fix="${cssEscape(activeEl.dataset.fix)}"]`;
       } else if (
         activeEl instanceof HTMLInputElement &&
         activeEl.name === 'exportFormat'
@@ -766,7 +1112,7 @@ export function initApp(): void {
       <div class="bottom">${icon('lock', 14)}<span>Files stay on this device. Nothing is uploaded.</span></div>
     `;
 
-    bindTrimGraph();
+    bindTrimGraphs();
 
     if (restoreRef !== null) {
       const target = screen.querySelector(restoreRef);
@@ -774,129 +1120,212 @@ export function initApp(): void {
     }
   }
 
-  function updateTrimLive(which: TrimSide, meters: number): void {
-    const p = state.pipeline;
-    if (!p.canTrimByDistance) return;
-    const total = p.totalDistance;
-    const minKeep = p.minRetainedMeters;
+  function findMutableSlice(
+    activityId: string | undefined,
+    sliceId: string | undefined,
+  ): { act: MutableActivity; sl: MutableSlice } | null {
+    if (activityId !== undefined && sliceId !== undefined) {
+      const act = state.activities.find((a) => a.id === activityId);
+      const sl = act?.slices.find((s) => s.id === sliceId);
+      if (act !== undefined && sl !== undefined) return { act, sl };
+    }
+    const firstAct = state.activities[0];
+    const firstSl = firstAct?.slices[0];
+    if (firstAct !== undefined && firstSl !== undefined) {
+      return { act: firstAct, sl: firstSl };
+    }
+    return null;
+  }
 
-    if (which === 'start') {
-      state.trimStart = Math.max(0, Math.min(meters, state.trimEnd - minKeep));
+  function updateSliceTrimDom(
+    activityId: string,
+    sliceId: string,
+    side: TrimSide,
+    meters: number,
+  ): void {
+    const found = findMutableSlice(activityId, sliceId);
+    if (found === null) return;
+    const { act, sl } = found;
+
+    const compActBefore = state.pipeline.activities.find(
+      (a) => a.id === act.id,
+    );
+    const compSlBefore = compActBefore?.slices.find((s) => s.id === sl.id);
+    if (compSlBefore === undefined || !compSlBefore.canTrimByDistance) return;
+
+    const total = compSlBefore.totalDistance;
+    const minKeep = compSlBefore.minRetainedMeters;
+
+    if (side === 'start') {
+      sl.trimStart = Math.max(0, Math.min(meters, sl.trimEnd - minKeep));
     } else {
-      state.trimEnd = Math.min(
-        total,
-        Math.max(meters, state.trimStart + minKeep),
-      );
+      sl.trimEnd = Math.min(total, Math.max(meters, sl.trimStart + minKeep));
     }
 
-    recompute(true);
-    const updated = state.pipeline;
-    const pct = (m: number): string => `${((m / total) * 100).toFixed(4)}%`;
+    recompute(false);
 
-    const hStart = document.getElementById('handleStart');
-    const hEnd = document.getElementById('handleEnd');
-    const cStart = document.getElementById('cutStart');
-    const cEnd = document.getElementById('cutEnd');
-    if (hStart instanceof HTMLElement) {
-      hStart.style.left = pct(updated.trimStart);
-    }
-    if (hEnd instanceof HTMLElement) hEnd.style.left = pct(updated.trimEnd);
-    if (cStart instanceof HTMLElement) {
-      cStart.style.width = pct(updated.trimStart);
-    }
+    const compAct = state.pipeline.activities.find((a) => a.id === act.id);
+    const compSl = compAct?.slices.find((s) => s.id === sl.id);
+    if (compAct === undefined || compSl === undefined) return;
+
+    const pct = (m: number): string =>
+      total > 0 ? `${((m / total) * 100).toFixed(4)}%` : '0%';
+    const escId = cssEscape(sl.id);
+
+    const hStart = screen.querySelector(`[data-handle-start="${escId}"]`);
+    const hEnd = screen.querySelector(`[data-handle-end="${escId}"]`);
+    const cStart = screen.querySelector(`[data-cut-start="${escId}"]`);
+    const cEnd = screen.querySelector(`[data-cut-end="${escId}"]`);
+
+    if (hStart instanceof HTMLElement)
+      hStart.style.left = pct(compSl.trimStart);
+    if (hEnd instanceof HTMLElement) hEnd.style.left = pct(compSl.trimEnd);
+    if (cStart instanceof HTMLElement)
+      cStart.style.width = pct(compSl.trimStart);
     if (cEnd instanceof HTMLElement) {
-      cEnd.style.width = pct(total - updated.trimEnd);
+      cEnd.style.width = pct(total - compSl.trimEnd);
     }
 
-    const rStart = document.getElementById('rangeStart');
-    const rEnd = document.getElementById('rangeEnd');
+    const rStart = screen.querySelector(
+      `input[data-range="start"][data-slice-id="${escId}"]`,
+    );
+    const rEnd = screen.querySelector(
+      `input[data-range="end"][data-slice-id="${escId}"]`,
+    );
     if (rStart instanceof HTMLInputElement) {
-      rStart.value = updated.trimStart.toFixed(2);
+      rStart.value = compSl.trimStart.toFixed(2);
       rStart.setAttribute(
         'aria-valuetext',
-        formatDistance(updated.trimStart, state.imperial),
+        formatDistance(compSl.trimStart, state.imperial),
       );
     }
     if (rEnd instanceof HTMLInputElement) {
-      rEnd.value = updated.trimEnd.toFixed(2);
+      rEnd.value = compSl.trimEnd.toFixed(2);
       rEnd.setAttribute(
         'aria-valuetext',
-        formatDistance(updated.trimEnd, state.imperial),
+        formatDistance(compSl.trimEnd, state.imperial),
       );
     }
 
-    const iStart = document.getElementById('inputStart');
-    const iEnd = document.getElementById('inputEnd');
+    const iStart = screen.querySelector(
+      `input[data-dist="start"][data-slice-id="${escId}"]`,
+    );
+    const iEnd = screen.querySelector(
+      `input[data-dist="end"][data-slice-id="${escId}"]`,
+    );
     if (
       iStart instanceof HTMLInputElement &&
       document.activeElement !== iStart
     ) {
-      iStart.value = distanceNumber(updated.trimStart, state.imperial);
+      iStart.value = distanceNumber(compSl.trimStart, state.imperial);
     }
     if (iEnd instanceof HTMLInputElement && document.activeElement !== iEnd) {
-      iEnd.value = distanceNumber(updated.trimEnd, state.imperial);
+      iEnd.value = distanceNumber(compSl.trimEnd, state.imperial);
     }
 
-    const keptEl = screen.querySelector('[data-kept]');
-    if (keptEl !== null) {
-      keptEl.textContent = formatDistance(updated.keptDistance, state.imperial);
+    const sliceSum = screen.querySelector(`[data-slice-summary="${escId}"]`);
+    if (sliceSum !== null) {
+      const timeRange =
+        compSl.startTime !== null && compSl.endTime !== null
+          ? ` · ${formatClockTime(compSl.startTime)}–${formatClockTime(compSl.endTime)}`
+          : '';
+      sliceSum.textContent = `${formatDistance(compSl.keptDistance, state.imperial)}${timeRange}`;
     }
 
-    const pauseCopyEl = document.getElementById('trimPauseCopy');
-    if (pauseCopyEl !== null) {
-      pauseCopyEl.textContent = buildTrimPauseCopy(updated);
+    const actKept = screen.querySelector(
+      `[data-activity-kept="${cssEscape(act.id)}"]`,
+    );
+    if (actKept !== null) {
+      actKept.textContent = formatDistance(
+        compAct.keptDistance,
+        state.imperial,
+      );
+    }
+
+    const totalKept = screen.querySelector('[data-kept]');
+    if (totalKept !== null) {
+      totalKept.textContent = formatDistance(
+        state.pipeline.keptDistance,
+        state.imperial,
+      );
+    }
+
+    const covSeg = screen.querySelector(`[data-cov-slice="${escId}"]`);
+    if (covSeg instanceof HTMLElement && total > 0) {
+      covSeg.style.left = `${((compSl.trimStart / total) * 100).toFixed(2)}%`;
+      covSeg.style.width = `${Math.max(2, ((compSl.trimEnd - compSl.trimStart) / total) * 100).toFixed(2)}%`;
     }
   }
 
-  function bindTrimGraph(): void {
-    const graph = document.getElementById('trimGraph');
-    if (!(graph instanceof HTMLElement) || !state.pipeline.canTrimByDistance) {
-      return;
+  function bindTrimGraphs(): void {
+    const graphs = screen.querySelectorAll('[data-trim-graph="true"]');
+    for (const node of graphs) {
+      if (!(node instanceof HTMLElement)) continue;
+      const activityId = node.dataset.activityId;
+      const sliceId = node.dataset.sliceId;
+      if (activityId === undefined || sliceId === undefined) continue;
+
+      const compAct = state.pipeline.activities.find(
+        (a) => a.id === activityId,
+      );
+      const compSl = compAct?.slices.find((s) => s.id === sliceId);
+      if (compSl === undefined || !compSl.canTrimByDistance) continue;
+
+      const total = compSl.totalDistance;
+      let dragging: TrimSide | null = null;
+
+      const posToMeters = (e: PointerEvent): number => {
+        const rect = node.getBoundingClientRect();
+        const frac = Math.max(
+          0,
+          Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)),
+        );
+        return frac * total;
+      };
+
+      node.onpointerdown = (e: PointerEvent): void => {
+        e.preventDefault();
+        const found = findMutableSlice(activityId, sliceId);
+        if (found === null) return;
+        const m = posToMeters(e);
+        const distStart = Math.abs(m - found.sl.trimStart);
+        const distEnd = Math.abs(m - found.sl.trimEnd);
+        dragging = distStart <= distEnd ? 'start' : 'end';
+
+        const activeRange = node.querySelector(
+          `input[data-range="${dragging}"]`,
+        );
+        if (activeRange instanceof HTMLElement) {
+          activeRange.focus({ preventScroll: true });
+        }
+        node.setPointerCapture(e.pointerId);
+        updateSliceTrimDom(activityId, sliceId, dragging, m);
+      };
+
+      node.onpointermove = (e: PointerEvent): void => {
+        if (dragging !== null && node.hasPointerCapture(e.pointerId)) {
+          updateSliceTrimDom(activityId, sliceId, dragging, posToMeters(e));
+        }
+      };
+
+      node.onpointerup = (e: PointerEvent): void => {
+        if (dragging !== null && node.hasPointerCapture(e.pointerId)) {
+          node.releasePointerCapture(e.pointerId);
+        }
+        if (dragging !== null) {
+          dragging = null;
+          // Full re-render refreshes overlap shading, handoff controls, and activity headers
+          render();
+        }
+      };
+
+      node.onpointercancel = (): void => {
+        if (dragging !== null) {
+          dragging = null;
+          render();
+        }
+      };
     }
-
-    let dragging: TrimSide | null = null;
-    const total = state.pipeline.totalDistance;
-    const posToMeters = (e: PointerEvent): number => {
-      const rect = graph.getBoundingClientRect();
-      const frac = Math.max(
-        0,
-        Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)),
-      );
-      return frac * total;
-    };
-
-    graph.onpointerdown = (e: PointerEvent): void => {
-      e.preventDefault();
-      const m = posToMeters(e);
-      const distStart = Math.abs(m - state.trimStart);
-      const distEnd = Math.abs(m - state.trimEnd);
-      dragging = distStart <= distEnd ? 'start' : 'end';
-      const activeRange = document.getElementById(
-        dragging === 'start' ? 'rangeStart' : 'rangeEnd',
-      );
-      if (activeRange instanceof HTMLElement) {
-        activeRange.focus({ preventScroll: true });
-      }
-      graph.setPointerCapture(e.pointerId);
-      updateTrimLive(dragging, m);
-    };
-
-    graph.onpointermove = (e: PointerEvent): void => {
-      if (dragging !== null && graph.hasPointerCapture(e.pointerId)) {
-        updateTrimLive(dragging, posToMeters(e));
-      }
-    };
-
-    graph.onpointerup = (e: PointerEvent): void => {
-      if (dragging !== null && graph.hasPointerCapture(e.pointerId)) {
-        graph.releasePointerCapture(e.pointerId);
-      }
-      dragging = null;
-    };
-
-    graph.onpointercancel = (): void => {
-      dragging = null;
-    };
   }
 
   async function handleIncomingFiles(fileList: FileList | null): Promise<void> {
@@ -907,7 +1336,6 @@ export function initApp(): void {
     const added: LoadedFileEntry[] = [];
     const newErrors: string[] = [];
 
-    // Show progress UI immediately for large files (> 250 KB) or multiple files
     const totalBytes = incoming.reduce((acc, f) => acc + (f.size || 0), 0);
     const showProgress = totalBytes > 250 * 1024 || incoming.length > 2;
 
@@ -974,8 +1402,25 @@ export function initApp(): void {
         state.exportFormat = state.loadedFiles[0].raw.format;
         state.disabledStreams = new Set();
         state.visitedSteps = new Set([0]);
+        recompute(true);
+      } else {
+        // Pull newly added files into Activity 1 when there is only 1 activity
+        if (state.activities.length === 0) {
+          recompute(true);
+        } else {
+          if (state.activities.length === 1) {
+            for (const entry of added) {
+              state.activities[0].slices.push({
+                id: makeSliceId(),
+                fileId: entry.raw.id,
+                trimStart: 0,
+                trimEnd: entry.raw.totalDistance,
+              });
+            }
+          }
+          recompute(false);
+        }
       }
-      recompute(false);
     }
 
     if (newErrors.length > 0) {
@@ -997,34 +1442,201 @@ export function initApp(): void {
     }
   }
 
-  function performDownload(): void {
-    const p = state.pipeline;
-    if (p.exportActivity === null) return;
-
-    const enabledSet = new Set<StreamKey>(p.activeStreams);
-    const encoded = encodeActivityFile(p.exportActivity, state.exportFormat, {
-      enabledStreams: enabledSet,
-      keepUnrepairedFloats: p.hasUnrepairedFloats,
-    });
-
-    const blob = new Blob([encoded.content], { type: encoded.mimeType });
+  function triggerBlobDownload(blob: Blob, filename: string): void {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = p.outputFilename;
+    link.download = filename;
     document.body.appendChild(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function downloadSingleActivity(act: OutputActivityResult): void {
+    if (act.exportActivity === null) return;
+    const enabledSet = new Set<StreamKey>(act.activeStreams);
+    const encoded = encodeActivityFile(act.exportActivity, state.exportFormat, {
+      enabledStreams: enabledSet,
+      keepUnrepairedFloats: act.hasUnrepairedFloats,
+    });
+    const blob = new Blob([encoded.content], { type: encoded.mimeType });
+    triggerBlobDownload(blob, act.outputFilename);
+    state.visitedSteps.add(3);
+    render('#downloadBtn');
+    toast(`Downloaded ${act.outputFilename}`);
+  }
+
+  function performDownload(): void {
+    const p = state.pipeline;
+    const nonEmpty = p.nonEmptyActivities;
+    if (nonEmpty.length === 0) return;
+
+    if (nonEmpty.length === 1) {
+      downloadSingleActivity(nonEmpty[0]);
+      return;
+    }
+
+    // Multiple output activities -> bundle all into a client-side .zip archive
+    const entries: ZipEntry[] = [];
+    for (const act of nonEmpty) {
+      if (act.exportActivity === null) continue;
+      const enabledSet = new Set<StreamKey>(act.activeStreams);
+      const encoded = encodeActivityFile(
+        act.exportActivity,
+        state.exportFormat,
+        {
+          enabledStreams: enabledSet,
+          keepUnrepairedFloats: act.hasUnrepairedFloats,
+        },
+      );
+      entries.push({
+        filename: act.outputFilename,
+        data: encoded.content,
+      });
+    }
+
+    if (entries.length === 0) return;
+    const zipBytes = createZipArchive(entries);
+    const blob = new Blob([zipBytes], { type: 'application/zip' });
+    triggerBlobDownload(blob, p.zipFilename);
 
     state.visitedSteps.add(3);
     render('#downloadBtn');
-    toast(`Downloaded ${p.outputFilename}`);
+    toast(`Downloaded ${p.zipFilename}`);
+  }
+
+  function addSliceToActivity(activityId: string, fileId: string): void {
+    const act = state.activities.find((a) => a.id === activityId);
+    const fileEntry = state.pipeline.files.find((f) => f.id === fileId);
+    if (act === undefined || fileEntry === undefined) return;
+
+    const total = fileEntry.repaired.totalDistance;
+    const range = findLargestUnusedRange(fileId, total, state.activities);
+    act.slices.push({
+      id: makeSliceId(),
+      fileId,
+      trimStart: range.trimStart,
+      trimEnd: range.trimEnd,
+    });
+    recompute(false);
+    render();
+    const actNum = state.activities.indexOf(act) + 1;
+    toast(`Added ${fileEntry.repaired.filename} to Activity ${actNum}`);
+  }
+
+  function addNewActivity(): void {
+    const files = state.pipeline.files;
+    if (files.length === 0) return;
+
+    const newAct: MutableActivity = { id: makeActivityId(), slices: [] };
+    state.activities.push(newAct);
+
+    // Convenience: if 1 input file and Activity 1 holds 1 untrimmed full-range slice, split 50/50
+    if (files.length === 1) {
+      const onlyFile = files[0];
+      const total = onlyFile.repaired.totalDistance;
+      const firstAct = state.activities[0];
+      const firstSl = firstAct?.slices[0];
+      const canSplitHalf =
+        state.activities.length === 2 &&
+        firstAct !== undefined &&
+        firstAct.slices.length === 1 &&
+        firstSl !== undefined &&
+        firstSl.fileId === onlyFile.id &&
+        total > 0 &&
+        firstSl.trimStart <= 0.01 &&
+        firstSl.trimEnd >= total - 0.01;
+
+      if (canSplitHalf && firstSl !== undefined) {
+        const half = total / 2;
+        firstSl.trimEnd = half;
+        newAct.slices.push({
+          id: makeSliceId(),
+          fileId: onlyFile.id,
+          trimStart: half,
+          trimEnd: total,
+        });
+        recompute(false);
+        render();
+        toast(
+          `Split ${onlyFile.repaired.filename} across Activity 1 and Activity 2`,
+        );
+        return;
+      }
+
+      const range = findLargestUnusedRange(
+        onlyFile.id,
+        total,
+        state.activities,
+      );
+      newAct.slices.push({
+        id: makeSliceId(),
+        fileId: onlyFile.id,
+        trimStart: range.trimStart,
+        trimEnd: range.trimEnd,
+      });
+      recompute(false);
+      render();
+      toast(
+        `Added Activity ${state.activities.length} from ${onlyFile.repaired.filename}`,
+      );
+      return;
+    }
+
+    recompute(false);
+    render();
+    toast(`Added Activity ${state.activities.length}`);
+  }
+
+  function resolveOverlap(
+    activityId: string,
+    prevSliceId: string,
+    nextSliceId: string,
+    mode: OverlapResolveMode,
+  ): void {
+    const compAct = state.pipeline.activities.find((a) => a.id === activityId);
+    const tr = compAct?.transitions.find(
+      (t) => t.prevSliceId === prevSliceId && t.nextSliceId === nextSliceId,
+    );
+    const mutAct = state.activities.find((a) => a.id === activityId);
+    if (compAct === undefined || tr === undefined || mutAct === undefined) {
+      return;
+    }
+    const prevSl = mutAct.slices.find((s) => s.id === prevSliceId);
+    const nextSl = mutAct.slices.find((s) => s.id === nextSliceId);
+    if (prevSl === undefined || nextSl === undefined) return;
+
+    if (mode === 'trimA' && tr.overlapPrevEndDist !== null) {
+      prevSl.trimEnd = tr.overlapPrevEndDist;
+      recompute(false);
+      render();
+      toast(`Trimmed first section to ${formatClockTime(tr.overlapStartTime)}`);
+    } else if (mode === 'trimB' && tr.overlapNextStartDist !== null) {
+      nextSl.trimStart = tr.overlapNextStartDist;
+      recompute(false);
+      render();
+      toast(
+        `Trimmed second section from ${formatClockTime(tr.overlapEndTime)}`,
+      );
+    } else if (
+      mode === 'mid' &&
+      tr.midpointPrevDist !== null &&
+      tr.midpointNextDist !== null
+    ) {
+      prevSl.trimEnd = tr.midpointPrevDist;
+      nextSl.trimStart = tr.midpointNextDist;
+      recompute(false);
+      render();
+      toast(`Handoff set at ${formatClockTime(tr.midpointTime)}`);
+    }
   }
 
   function goToStep(nextStep: number): void {
     if (nextStep < 0 || nextStep >= STEPS.length) return;
     if (nextStep > 0 && state.loadedFiles.length === 0) return;
+    if (nextStep === 3 && state.pipeline.nonEmptyActivities.length === 0)
+      return;
     state.visitedSteps.add(state.step);
     state.step = nextStep;
     state.visitedSteps.add(nextStep);
@@ -1048,7 +1660,7 @@ export function initApp(): void {
     fileInput.value = '';
   });
 
-  // Drag & drop anywhere over #app when on Files step (or allow drop anytime to add files)
+  // Drag & drop anywhere over #app
   let dragDepth = 0;
 
   app.addEventListener('dragenter', (e: DragEvent) => {
@@ -1082,41 +1694,71 @@ export function initApp(): void {
     }
   });
 
-  // Live range slider input
+  // Live keyboard range slider input
   screen.addEventListener('input', (e: Event) => {
     const t = e.target;
     if (t instanceof HTMLInputElement && isTrimSide(t.dataset.range)) {
-      updateTrimLive(t.dataset.range, Number(t.value));
+      const found = findMutableSlice(t.dataset.activityId, t.dataset.sliceId);
+      if (found === null) return;
+      updateSliceTrimDom(
+        found.act.id,
+        found.sl.id,
+        t.dataset.range,
+        Number(t.value),
+      );
     }
   });
 
-  // Numeric Start/End inputs & format radio changes
+  // Numeric Start/End inputs, range change commit, and format radio changes
   screen.addEventListener('change', (e: Event) => {
     const t = e.target;
     if (!(t instanceof HTMLInputElement)) return;
 
+    if (isTrimSide(t.dataset.range)) {
+      render();
+      return;
+    }
+
     if (isTrimSide(t.dataset.dist)) {
       const side = t.dataset.dist;
+      const found = findMutableSlice(t.dataset.activityId, t.dataset.sliceId);
+      if (found === null) return;
       const parsed = Number(t.value);
       if (t.value === '' || !Number.isFinite(parsed)) {
         t.value = distanceNumber(
-          side === 'start' ? state.trimStart : state.trimEnd,
+          side === 'start' ? found.sl.trimStart : found.sl.trimEnd,
           state.imperial,
         );
         return;
       }
       const meters = parsed * unitMeters();
-      updateTrimLive(side, meters);
-      t.value = distanceNumber(
-        side === 'start' ? state.trimStart : state.trimEnd,
-        state.imperial,
+      const compAct = state.pipeline.activities.find(
+        (a) => a.id === found.act.id,
       );
+      const compSl = compAct?.slices.find((s) => s.id === found.sl.id);
+      if (compSl !== undefined && compSl.canTrimByDistance) {
+        const total = compSl.totalDistance;
+        const minKeep = compSl.minRetainedMeters;
+        if (side === 'start') {
+          found.sl.trimStart = Math.max(
+            0,
+            Math.min(meters, found.sl.trimEnd - minKeep),
+          );
+        } else {
+          found.sl.trimEnd = Math.min(
+            total,
+            Math.max(meters, found.sl.trimStart + minKeep),
+          );
+        }
+        recompute(false);
+        render();
+      }
       return;
     }
 
     if (t.name === 'exportFormat' && isActivityFormat(t.value)) {
       state.exportFormat = t.value;
-      recompute(true);
+      recompute(false);
       render();
       announce(`Output format changed to ${state.exportFormat}`);
     }
@@ -1191,25 +1833,35 @@ export function initApp(): void {
         for (const iss of removed.issues) {
           state.selectedRepairIds.delete(iss.id);
         }
+        for (const act of state.activities) {
+          act.slices = act.slices.filter((s) => s.fileId !== removed.raw.id);
+        }
       }
       if (state.loadedFiles.length === 0) {
         state.step = 0;
         state.visitedSteps = new Set([0]);
         state.selectedRepairIds.clear();
         state.disabledStreams.clear();
-        state.trimStart = 0;
-        state.trimEnd = 0;
+        state.activities = [];
         state.exportFormat = 'FIT';
-        recompute(false);
+        recompute(true);
         render();
         toast(`Removed ${removed?.raw.filename || 'file'}`);
         return;
       }
-      // If first file changed, default export format stays valid or matches new first file if removing index 0
       if (idx === 0) {
         state.exportFormat = state.loadedFiles[0].raw.format;
       }
-      recompute(false);
+      // Clean up any extra empty activities, or reset to default if all became empty
+      const remainingNonEmpty = state.activities.filter(
+        (a) => a.slices.length > 0,
+      );
+      if (remainingNonEmpty.length === 0) {
+        recompute(true);
+      } else {
+        state.activities = remainingNonEmpty;
+        recompute(false);
+      }
       render();
       toast(`Removed ${removed?.raw.filename || 'file'}`);
       return;
@@ -1221,7 +1873,7 @@ export function initApp(): void {
       } else {
         state.selectedRepairIds.add(d.fix);
       }
-      recompute(true);
+      recompute(false);
       render();
       return;
     }
@@ -1230,18 +1882,58 @@ export function initApp(): void {
       for (const iss of state.pipeline.allIssues) {
         state.selectedRepairIds.add(iss.id);
       }
-      recompute(true);
+      recompute(false);
       render();
       toast('All fixes applied');
       return;
     }
 
     if (target.id === 'resetTrim') {
-      state.trimStart = 0;
-      state.trimEnd = state.pipeline.totalDistance;
       recompute(true);
       render('#resetTrim');
-      toast('Trim reset');
+      toast('Trim & Join reset');
+      return;
+    }
+
+    if (target.id === 'addActivityBtn') {
+      addNewActivity();
+      return;
+    }
+
+    if (d.removeActivity !== undefined) {
+      if (state.activities.length <= 1) return;
+      state.activities = state.activities.filter(
+        (a) => a.id !== d.removeActivity,
+      );
+      recompute(false);
+      render();
+      toast('Removed output activity');
+      return;
+    }
+
+    if (d.addSliceFile !== undefined && d.activityId !== undefined) {
+      addSliceToActivity(d.activityId, d.addSliceFile);
+      return;
+    }
+
+    if (d.removeSlice !== undefined && d.activityId !== undefined) {
+      const act = state.activities.find((a) => a.id === d.activityId);
+      if (act !== undefined) {
+        act.slices = act.slices.filter((s) => s.id !== d.removeSlice);
+        recompute(false);
+        render();
+        toast('Removed section from activity');
+      }
+      return;
+    }
+
+    if (
+      isOverlapResolveMode(d.resolveOverlap) &&
+      d.activityId !== undefined &&
+      d.prevSlice !== undefined &&
+      d.nextSlice !== undefined
+    ) {
+      resolveOverlap(d.activityId, d.prevSlice, d.nextSlice, d.resolveOverlap);
       return;
     }
 
@@ -1251,8 +1943,18 @@ export function initApp(): void {
       } else {
         state.disabledStreams.add(d.stream);
       }
-      recompute(true);
+      recompute(false);
       render();
+      return;
+    }
+
+    if (d.downloadActivity !== undefined) {
+      const act = state.pipeline.nonEmptyActivities.find(
+        (a) => a.id === d.downloadActivity,
+      );
+      if (act !== undefined) {
+        downloadSingleActivity(act);
+      }
       return;
     }
 
