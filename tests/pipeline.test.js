@@ -1,0 +1,416 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { encodeActivityFile, parseActivityFile, parseGpx, parseTcx, parseFit } from '../src/formats/index.js';
+import { detectIssues } from '../src/engine/repairs.js';
+import { computePipeline } from '../src/engine/pipeline.js';
+
+function makeGpx({
+  startIso = '2026-06-01T08:00:00Z',
+  count = 40,
+  stepMeters = 25,
+  stepSec = 5,
+  startLat = 37.7749,
+  lon = -122.4194,
+  spikeAt = -1,
+  duplicateAt = [],
+  floatHr = false,
+  withPower = false,
+}) {
+  const startMs = Date.parse(startIso);
+  // 1 degree latitude ~= 111,195 m
+  const degPerStep = stepMeters / 111195;
+  const pts = [];
+
+  for (let i = 0; i < count; i++) {
+    let lat = startLat + i * degPerStep;
+    let curLon = lon;
+    if (i === spikeAt) {
+      // Inject a ~1.1 km lateral GPS jump spike
+      curLon = lon + 0.0125;
+    }
+    const time = new Date(startMs + i * stepSec * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const ele = (100 + Math.sin(i / 5) * 20).toFixed(1);
+    const hrVal = floatHr ? `${140 + (i % 10)}.5` : `${140 + (i % 10)}`;
+    const cadVal = `${82 + (i % 5)}`;
+    const pwrTag = withPower ? `<power>220</power>` : '';
+
+    const ptXml = `      <trkpt lat="${lat.toFixed(7)}" lon="${curLon.toFixed(7)}">
+        <ele>${ele}</ele>
+        <time>${time}</time>
+        <extensions>
+          <gpxtpx:TrackPointExtension>
+            <gpxtpx:hr>${hrVal}</gpxtpx:hr>
+            <gpxtpx:cad>${cadVal}</gpxtpx:cad>
+          </gpxtpx:TrackPointExtension>
+          ${pwrTag}
+        </extensions>
+      </trkpt>`;
+    pts.push(ptXml);
+    if (duplicateAt.includes(i)) {
+      pts.push(ptXml);
+    }
+  }
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Test" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">
+  <trk>
+    <name>Test Ride</name>
+    <trkseg>
+${pts.join('\n')}
+    </trkseg>
+  </trk>
+</gpx>`;
+}
+
+test('detects and toggles all 3 repair types and reflects each in exported file', () => {
+  const xml = makeGpx({
+    count: 40,
+    stepMeters: 25,
+    spikeAt: 15,
+    duplicateAt: [5, 10, 20, 25],
+    floatHr: true,
+    withPower: true,
+  });
+
+  const raw = parseGpx(xml, 'glitchy-ride.gpx', 'f1');
+  const issues = detectIssues(raw);
+
+  const jumpIssue = issues.find((i) => i.type === 'jump');
+  const dupIssue = issues.find((i) => i.type === 'repeat');
+  const floatIssue = issues.find((i) => i.type === 'number');
+
+  assert.ok(jumpIssue, 'Should detect GPS jump spike');
+  assert.equal(jumpIssue.spikeCount, 1);
+  assert.ok(jumpIssue.extraMeters > 1500, `Expected >1500m extra distance, got ${jumpIssue.extraMeters}`);
+
+  assert.ok(dupIssue, 'Should detect duplicate trackpoints');
+  assert.equal(dupIssue.duplicateCount, 4);
+
+  assert.ok(floatIssue, 'Should detect nonstandard float HR fields');
+
+  // 1. All repairs OFF
+  const pipeOff = computePipeline({
+    loadedFiles: [{ raw, issues }],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'GPX',
+  });
+  assert.equal(pipeOff.selectedFixCount, 0);
+  assert.equal(pipeOff.keptPoints.length, 44); // 40 + 4 duplicates
+  const distOff = pipeOff.totalDistance;
+  assert.ok(distOff > 2500, `Unrepaired distance should include spike, got ${distOff}`);
+
+  const exportedOff = encodeActivityFile(pipeOff.exportActivity, 'GPX', {
+    enabledStreams: new Set(pipeOff.activeStreams),
+    keepUnrepairedFloats: pipeOff.hasUnrepairedFloats,
+  });
+  assert.ok(exportedOff.content.includes('.5</gpxtpx:hr>'), 'Unrepaired export preserves raw float');
+
+  // 2. Toggle all 3 repairs ON
+  const allIds = new Set(issues.map((i) => i.id));
+  const pipeOn = computePipeline({
+    loadedFiles: [{ raw, issues }],
+    selectedRepairIds: allIds,
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'GPX',
+  });
+  // Count each repair once even though duplicate removes 4 points!
+  assert.equal(pipeOn.selectedFixCount, 3);
+  assert.equal(pipeOn.keptPoints.length, 39); // 40 - 1 spike
+  assert.ok(pipeOn.totalDistance < 1050 && pipeOn.totalDistance > 900, `Repaired distance ~975m, got ${pipeOn.totalDistance}`);
+
+  const exportedOn = encodeActivityFile(pipeOn.exportActivity, 'GPX', {
+    enabledStreams: new Set(pipeOn.activeStreams),
+    keepUnrepairedFloats: pipeOn.hasUnrepairedFloats,
+  });
+  assert.ok(!exportedOn.content.includes('.5</gpxtpx:hr>'), 'Repaired export outputs whole integers');
+  const reparsed = parseGpx(exportedOn.content, 'repaired.gpx', 'r1');
+  assert.equal(detectIssues(reparsed).length, 0, 'Repaired GPX should have zero remaining issues');
+});
+
+test('trims start and end accurately, respects minimum retained range, and toggles data streams', () => {
+  const xml = makeGpx({ count: 100, stepMeters: 50, withPower: true }); // ~4950 m
+  const raw = parseGpx(xml, 'long-ride.gpx', 'f1');
+  const issues = detectIssues(raw);
+
+  // Trim from 1000 m to 3500 m (2500 m kept)
+  const pipe = computePipeline({
+    loadedFiles: [{ raw, issues }],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(['heart']), // Disable heart rate!
+    trimStart: 1000,
+    trimEnd: 3500,
+    exportFormat: 'GPX',
+  });
+
+  assert.equal(pipe.trimStart, 1000);
+  assert.equal(pipe.trimEnd, 3500);
+  assert.equal(pipe.keptDistance, 2500);
+  assert.ok(!pipe.activeStreams.includes('heart'));
+  assert.ok(pipe.activeStreams.includes('cadence'));
+  assert.ok(pipe.activeStreams.includes('elevation'));
+
+  const out = encodeActivityFile(pipe.exportActivity, 'GPX', {
+    enabledStreams: new Set(pipe.activeStreams),
+  });
+  assert.ok(!out.content.includes('gpxtpx:hr'), 'Disabled HR stream must be excluded from GPX');
+  assert.ok(out.content.includes('gpxtpx:cad'), 'Enabled cadence stream must be kept in GPX');
+
+  const reparsed = parseGpx(out.content, 'trimmed.gpx', 't1');
+  assert.ok(
+    Math.abs(reparsed.totalDistance - 2500) <= 100,
+    `Exported trimmed distance should be ~2500m, got ${reparsed.totalDistance}`
+  );
+
+  // Attempting to collapse trim below minimum retained range clamps to >= 100 m
+  const clamped = computePipeline({
+    loadedFiles: [{ raw, issues }],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    trimStart: 2490,
+    trimEnd: 2500,
+    exportFormat: 'GPX',
+  });
+  assert.ok(clamped.keptDistance >= 100, `Kept distance must not collapse below 100m, got ${clamped.keptDistance}`);
+});
+
+test('merges 2 files while preserving paused gap across GPX, TCX, and FIT exports', () => {
+  // File 1: 08:00:00 -> 08:04:55 (60 pts * 5s, 25m each = ~1475m)
+  const f1Raw = parseGpx(
+    makeGpx({ startIso: '2026-06-01T08:00:00Z', count: 60, stepMeters: 25, stepSec: 5 }),
+    'part1.gpx',
+    'f1'
+  );
+  // 8 min coffee stop -> File 2 starts at 08:12:55 (480s pause!)
+  const f2Raw = parseGpx(
+    makeGpx({
+      startIso: '2026-06-01T08:12:55Z',
+      count: 40,
+      stepMeters: 25,
+      stepSec: 5,
+      startLat: 37.7885,
+    }),
+    'part2.gpx',
+    'f2'
+  );
+
+  const pipe = computePipeline({
+    loadedFiles: [
+      { raw: f1Raw, issues: detectIssues(f1Raw) },
+      { raw: f2Raw, issues: detectIssues(f2Raw) },
+    ],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'FIT',
+  });
+
+  assert.equal(pipe.pairs.length, 1);
+  assert.equal(pipe.pairs[0].type, 'pause');
+  assert.equal(pipe.pairs[0].gapMs, 480000);
+  assert.equal(pipe.pairs[0].label, '8 min pause');
+  assert.equal(pipe.outputFilename, 'part1_joined.fit');
+
+  // GPX export preserves 2 <trkseg> elements
+  const gpxOut = encodeActivityFile(pipe.exportActivity, 'GPX', {
+    enabledStreams: new Set(pipe.activeStreams),
+  });
+  const trksegCount = (gpxOut.content.match(/<trkseg>/g) || []).length;
+  assert.equal(trksegCount, 2, 'Merged GPX should have 2 <trkseg> segments preserving the pause');
+
+  // TCX export preserves pause via 2 <Track> or 2 <Lap> elements
+  const tcxOut = encodeActivityFile(pipe.exportActivity, 'TCX', {
+    enabledStreams: new Set(pipe.activeStreams),
+  });
+  const reparsedTcx = parseTcx(tcxOut.content, 'part1_joined.tcx', 'm-tcx');
+  assert.equal(reparsedTcx.points.length, 100);
+  assert.ok(reparsedTcx.elapsedMs - reparsedTcx.durationMs >= 470000, 'TCX should preserve 8 min pause gap');
+
+  // FIT export emits timer stop/start events and preserves elapsed > timer time
+  const fitOut = encodeActivityFile(pipe.exportActivity, 'FIT', {
+    enabledStreams: new Set(pipe.activeStreams),
+  });
+  const reparsedFit = parseFit(fitOut.content, 'part1_joined.fit', 'm-fit');
+  assert.equal(reparsedFit.points.length, 100);
+  assert.ok(
+    reparsedFit.elapsedMs - reparsedFit.durationMs >= 470000,
+    `FIT should preserve 8 min pause (elapsed=${reparsedFit.elapsedMs}, timer=${reparsedFit.durationMs})`
+  );
+});
+
+test('lossy conversion warnings respond immediately to stream toggles', () => {
+  const f1Raw = parseGpx(
+    makeGpx({ count: 20, withPower: true }),
+    'power-ride.gpx',
+    'p1'
+  );
+  // Add calories + laps to simulate full FIT input
+  f1Raw.totalCalories = 320;
+  f1Raw.availableStreams = ['heart', 'cadence', 'power', 'elevation', 'calories', 'laps'];
+
+  // Choosing TCX warns about power
+  const toTcx = computePipeline({
+    loadedFiles: [{ raw: f1Raw, issues: [] }],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'TCX',
+  });
+  assert.deepEqual(toTcx.lostStreams, ['power']);
+
+  // Disabling power clears TCX warning completely
+  const toTcxNoPower = computePipeline({
+    loadedFiles: [{ raw: f1Raw, issues: [] }],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(['power']),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'TCX',
+  });
+  assert.deepEqual(toTcxNoPower.lostStreams, []);
+
+  // Choosing GPX warns about power, calories, laps
+  const toGpx = computePipeline({
+    loadedFiles: [{ raw: f1Raw, issues: [] }],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'GPX',
+  });
+  assert.deepEqual(toGpx.lostStreams, ['power', 'calories', 'laps']);
+});
+
+test('handles overlapping and out-of-order files predictably without invalid timestamps', () => {
+  const f1Raw = parseGpx(
+    makeGpx({ startIso: '2026-06-01T08:00:00Z', count: 30, stepSec: 10 }), // 08:00:00..08:04:50
+    'first.gpx',
+    'o1'
+  );
+  const f2Raw = parseGpx(
+    makeGpx({ startIso: '2026-06-01T08:02:00Z', count: 30, stepSec: 10 }), // overlaps 2m50s!
+    'overlap.gpx',
+    'o2'
+  );
+
+  const pipe = computePipeline({
+    loadedFiles: [
+      { raw: f1Raw, issues: [] },
+      { raw: f2Raw, issues: [] },
+    ],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'GPX',
+  });
+
+  assert.equal(pipe.conflicts.length, 1);
+  assert.equal(pipe.conflicts[0].type, 'overlap');
+
+  // Verify exported timestamps are strictly non-decreasing
+  const pts = pipe.exportActivity.points;
+  for (let i = 1; i < pts.length; i++) {
+    assert.ok(pts[i].time > pts[i - 1].time, `Timestamps must strictly increase at index ${i}`);
+  }
+});
+
+test('detects and repairs nonstandard floats in TCX calories and heart rate', () => {
+  const tcxXml = `<?xml version="1.0" encoding="UTF-8"?>
+<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
+  <Activities>
+    <Activity Sport="Running">
+      <Id>2026-06-02T07:00:00Z</Id>
+      <Lap StartTime="2026-06-02T07:00:00Z">
+        <TotalTimeSeconds>120</TotalTimeSeconds>
+        <DistanceMeters>400</DistanceMeters>
+        <Calories>42.5</Calories>
+        <Intensity>Active</Intensity>
+        <TriggerMethod>Manual</TriggerMethod>
+        <Track>
+          <Trackpoint>
+            <Time>2026-06-02T07:00:00Z</Time>
+            <DistanceMeters>0</DistanceMeters>
+            <HeartRateBpm><Value>145.4</Value></HeartRateBpm>
+          </Trackpoint>
+          <Trackpoint>
+            <Time>2026-06-02T07:02:00Z</Time>
+            <DistanceMeters>400</DistanceMeters>
+            <HeartRateBpm><Value>152.6</Value></HeartRateBpm>
+          </Trackpoint>
+        </Track>
+      </Lap>
+    </Activity>
+  </Activities>
+</TrainingCenterDatabase>`;
+
+  const raw = parseTcx(tcxXml, 'float-run.tcx', 'tf1');
+  const issues = detectIssues(raw);
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].type, 'number');
+
+  // Off -> preserves raw floats
+  const offPipe = computePipeline({
+    loadedFiles: [{ raw, issues }],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'TCX',
+  });
+  const offOut = encodeActivityFile(offPipe.exportActivity, 'TCX', {
+    enabledStreams: new Set(offPipe.activeStreams),
+    keepUnrepairedFloats: offPipe.hasUnrepairedFloats,
+  });
+  assert.ok(offOut.content.includes('<Calories>42.5</Calories>'));
+  assert.ok(offOut.content.includes('<Value>145.4</Value>'));
+
+  // On -> rounds to whole integers
+  const onPipe = computePipeline({
+    loadedFiles: [{ raw, issues }],
+    selectedRepairIds: new Set([issues[0].id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'TCX',
+  });
+  const onOut = encodeActivityFile(onPipe.exportActivity, 'TCX', {
+    enabledStreams: new Set(onPipe.activeStreams),
+    keepUnrepairedFloats: onPipe.hasUnrepairedFloats,
+  });
+  assert.ok(onOut.content.includes('<Calories>43</Calories>'));
+  assert.ok(onOut.content.includes('<Value>145</Value>'));
+  assert.ok(onOut.content.includes('<Value>153</Value>'));
+  const reparsed = parseTcx(onOut.content, 'fixed.tcx', 'tf2');
+  assert.equal(detectIssues(reparsed).length, 0);
+});
+
+test('handles large 10,000-point activity quickly and cleanly', () => {
+  const xml = makeGpx({ count: 10000, stepMeters: 5, stepSec: 1, spikeAt: 5000, duplicateAt: [100, 200] });
+  const t0 = performance.now();
+  const raw = parseGpx(xml, 'century.gpx', 'big1');
+  const issues = detectIssues(raw);
+  const pipe = computePipeline({
+    loadedFiles: [{ raw, issues }],
+    selectedRepairIds: new Set(issues.map((i) => i.id)),
+    disabledStreams: new Set(),
+    trimStart: 5000,
+    trimEnd: 45000,
+    exportFormat: 'FIT',
+  });
+  const fitOut = encodeActivityFile(pipe.exportActivity, 'FIT', {
+    enabledStreams: new Set(pipe.activeStreams),
+  });
+  const elapsed = performance.now() - t0;
+  assert.ok(elapsed < 3000, `Expected <3s for 10k points, took ${elapsed.toFixed(0)}ms`);
+  const reparsed = parseFit(fitOut.content, 'century_edited.fit', 'big-out');
+  assert.ok(reparsed.points.length > 7500 && reparsed.points.length < 8500);
+});
+

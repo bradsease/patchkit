@@ -1,0 +1,11 @@
+{
+  "name": "patch-kit",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser-based editor for repairing, trimming, joining and converting FIT, GPX and TCX activity files locally.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.js"
+  }
+}

@@ -1,18 +1,21 @@
 # Patch Kit
 
-Patch Kit is a browser-based editor for repairing, trimming, joining and converting FIT, GPX and TCX activity files. Files stay on your device. No account is required.
+Patch Kit is a browser-based editor for repairing, trimming, joining and converting FIT, GPX and TCX activity files. Files stay on your device. No account is required, and zero network requests are made while loading, processing, or exporting files.
 
-## Preview the design
+## Run locally
 
-Open [the interactive mockup](design/mockups.html) directly in a browser. It starts with **A · Field guide**, the selected design. Choose a scenario to explore a split recording, review repairs or see a warning before a conversion drops data.
+Open [index.html](index.html) directly in a browser, or serve the repository root with any static HTTP server (for example `python3 -m http.server`).
 
-The mockup simulates file processing and downloads. It needs no build step or external dependencies. The [original mockup](index.html) is available for reference.
+## Workflow
 
-## Planned workflow
+1. **Files** — Add one or more `.fit`, `.gpx`, or `.tcx` recordings and check their distance, duration, health, and any gaps or timing conflicts between them.
+2. **Repair** — Review and toggle plain-English fixes for GPS jumps, repeated trackpoints, and decimal values saved in whole-number fields.
+3. **Trim & Join** — Adjust start and end cut positions on the distance scale or numeric inputs, preserve pauses between joined files, and choose which sensor streams to include.
+4. **Export** — Choose `.fit`, `.tcx`, or `.gpx` (defaulting to the first input format), review any data loss warnings with confirmation before downloading, and download a spec-compliant file.
 
-1. **Files** — Add recordings and check their distance, duration, health and any gaps between them.
-2. **Repair** — Fix GPS jumps, duplicate points and values that should be whole numbers.
-3. **Trim & Join** — Adjust the start and end, then choose which data to keep.
-4. **Export** — Review the output format and any data loss. Multiple recordings become one file on export, with pauses preserved.
+## Development
 
-See the [design document](DESIGN.md) for interface decisions and the [product spec](SPEC.md) for v1 requirements.
+- Build the standalone browser bundle (`app.js` and `styles.css` from `src/`): `npm run build`
+- Run the automated test suite (requires Node.js 18+): `npm test`
+- Design study archive: [design/mockups.html](design/mockups.html)
+- Product specification: [SPEC.md](SPEC.md) · Design specification: [DESIGN.md](DESIGN.md)
