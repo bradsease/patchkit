@@ -844,30 +844,44 @@ export function initApp(): void {
           if (sIdx < act.slices.length - 1) {
             const tr = act.transitions[sIdx];
             if (tr !== undefined && tr.type === 'overlap') {
+              const showSec =
+                tr.overlapStartTime !== null &&
+                tr.overlapEndTime !== null &&
+                (tr.overlapEndTime - tr.overlapStartTime < 60000 ||
+                  formatClockTime(tr.overlapStartTime) ===
+                    formatClockTime(tr.overlapEndTime));
               const startStr =
                 tr.overlapStartTime !== null
-                  ? formatClockTime(tr.overlapStartTime)
+                  ? formatClockTime(tr.overlapStartTime, showSec)
                   : '';
               const endStr =
                 tr.overlapEndTime !== null
-                  ? formatClockTime(tr.overlapEndTime)
+                  ? formatClockTime(tr.overlapEndTime, showSec)
                   : '';
               const midStr =
                 tr.midpointTime !== null
-                  ? formatClockTime(tr.midpointTime)
+                  ? formatClockTime(tr.midpointTime, showSec)
                   : '';
               const clockSpan =
                 startStr && endStr ? ` (${startStr}–${endStr})` : '';
+              const hasAnySnap =
+                tr.overlapPrevEndDist !== null ||
+                tr.overlapNextStartDist !== null ||
+                (tr.midpointPrevDist !== null && tr.midpointNextDist !== null);
               connectorHtml = `<div class="overlap-bar" role="status">
                 <div class="flex between wrap" style="gap:6px">
                   <span class="flex" style="gap:6px">${icon('alert', 15)}<strong>${escapeHtml(tr.label)}${escapeHtml(clockSpan)}</strong></span>
-                  <span class="small">Trim either file or snap handoff:</span>
+                  <span class="small">${hasAnySnap ? 'Trim either file or snap handoff:' : 'Trim either file or remove one section.'}</span>
                 </div>
-                <div class="overlap-actions">
+                ${
+                  hasAnySnap
+                    ? `<div class="overlap-actions">
                   ${tr.overlapPrevEndDist !== null ? `<button type="button" class="chip" data-resolve-overlap="trimA" data-activity-id="${escapeHtml(act.id)}" data-prev-slice="${escapeHtml(tr.prevSliceId)}" data-next-slice="${escapeHtml(tr.nextSliceId)}">Trim earlier to ${escapeHtml(startStr)}</button>` : ''}
                   ${tr.overlapNextStartDist !== null ? `<button type="button" class="chip" data-resolve-overlap="trimB" data-activity-id="${escapeHtml(act.id)}" data-prev-slice="${escapeHtml(tr.prevSliceId)}" data-next-slice="${escapeHtml(tr.nextSliceId)}">Trim later from ${escapeHtml(endStr)}</button>` : ''}
                   ${tr.midpointPrevDist !== null && tr.midpointNextDist !== null ? `<button type="button" class="chip" data-resolve-overlap="mid" data-activity-id="${escapeHtml(act.id)}" data-prev-slice="${escapeHtml(tr.prevSliceId)}" data-next-slice="${escapeHtml(tr.nextSliceId)}">Meet at ${escapeHtml(midStr)}</button>` : ''}
-                </div>
+                </div>`
+                    : ''
+                }
               </div>`;
             } else if (tr !== undefined) {
               connectorHtml = `<div class="connector"><span>${escapeHtml(tr.label)}</span></div>`;

@@ -301,11 +301,18 @@ export function formatGapDuration(ms: number | null): string {
   return `${mins} min`;
 }
 
-export function formatClockTime(ms: number | null): string {
+export function formatClockTime(
+  ms: number | null,
+  includeSeconds = false,
+): string {
   if (ms === null || !Number.isFinite(ms)) return '';
   const d = new Date(ms);
   const hh = String(d.getHours()).padStart(2, '0');
   const mm = String(d.getMinutes()).padStart(2, '0');
+  if (includeSeconds) {
+    const ss = String(d.getSeconds()).padStart(2, '0');
+    return `${hh}:${mm}:${ss}`;
+  }
   return `${hh}:${mm}`;
 }
 

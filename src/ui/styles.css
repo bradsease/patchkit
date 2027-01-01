@@ -765,7 +765,7 @@ progress {
   overflow-wrap: anywhere;
 }
 
-.slice-graph {
+.slice-box .graph {
   margin: 10px 8px 0;
   height: 92px;
 }
@@ -1512,7 +1512,7 @@ progress {
   .graph {
     height: 107px;
   }
-  .slice-graph {
+  .slice-box .graph {
     height: 80px;
   }
   .act-card {
@@ -1523,6 +1523,10 @@ progress {
   }
   .pool {
     padding: 10px;
+  }
+  .export-card {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
 

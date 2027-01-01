@@ -764,18 +764,24 @@ function computeOutputActivity(
         midpointTime = Math.round((overlapStartTime + overlapEndTime) / 2);
 
         if (prevRef !== undefined && prev.canTrimByDistance) {
-          overlapPrevEndDist = findDistanceAtTime(
+          const candPrevEnd = findDistanceAtTime(
             prevRef.file.points,
             overlapStartTime,
             prev.totalDistance,
             'before',
           );
-          midpointPrevDist = findDistanceAtTime(
+          if (candPrevEnd >= prev.trimStart + prev.minRetainedMeters - 1e-3) {
+            overlapPrevEndDist = candPrevEnd;
+          }
+          const candMidPrev = findDistanceAtTime(
             prevRef.file.points,
             midpointTime,
             prev.totalDistance,
             'before',
           );
+          if (candMidPrev >= prev.trimStart + prev.minRetainedMeters - 1e-3) {
+            midpointPrevDist = candMidPrev;
+          }
           const spanStart = findDistanceAtTime(
             prevRef.file.points,
             overlapStartTime,
@@ -794,18 +800,24 @@ function computeOutputActivity(
         }
 
         if (nextRef !== undefined && next.canTrimByDistance) {
-          overlapNextStartDist = findDistanceAtTime(
+          const candNextStart = findDistanceAtTime(
             nextRef.file.points,
             overlapEndTime,
             next.totalDistance,
             'after',
           );
-          midpointNextDist = findDistanceAtTime(
+          if (candNextStart <= next.trimEnd - next.minRetainedMeters + 1e-3) {
+            overlapNextStartDist = candNextStart;
+          }
+          const candMidNext = findDistanceAtTime(
             nextRef.file.points,
             midpointTime,
             next.totalDistance,
             'after',
           );
+          if (candMidNext <= next.trimEnd - next.minRetainedMeters + 1e-3) {
+            midpointNextDist = candMidNext;
+          }
           const spanStart = findDistanceAtTime(
             nextRef.file.points,
             overlapStartTime,

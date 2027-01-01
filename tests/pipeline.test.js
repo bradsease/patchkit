@@ -1367,4 +1367,40 @@ test('computes snap targets for overlaid same-file slices and overlapping handof
     exportFormat: 'GPX',
   });
   assert.equal(snappedOv.hasAnyOverlap, false);
+
+  // 3. 100%-overlapping files suppress degenerate trimA/trimB buttons while keeping midpoint handoff
+  const fullOvPipe = computePipeline({
+    loadedFiles: [
+      { raw: f1Raw, issues: [] },
+      { raw: { ...f1Raw, id: 'o1-dup', filename: 'edge-dup.gpx' }, issues: [] },
+    ],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    activities: [
+      {
+        id: 'act-1',
+        slices: [
+          {
+            id: 's1',
+            fileId: 'o1',
+            trimStart: 0,
+            trimEnd: f1Raw.totalDistance,
+          },
+          {
+            id: 's2',
+            fileId: 'o1-dup',
+            trimStart: 0,
+            trimEnd: f1Raw.totalDistance,
+          },
+        ],
+      },
+    ],
+    exportFormat: 'GPX',
+  });
+  const fullOv = fullOvPipe.nonEmptyActivities[0].overlaps[0];
+  assert.equal(fullOv.overlapPrevEndDist, null);
+  assert.equal(fullOv.overlapNextStartDist, null);
+  assert.ok(
+    fullOv.midpointPrevDist !== null && fullOv.midpointNextDist !== null,
+  );
 });
