@@ -1316,3 +1316,136 @@ test('elevation repair toggles independently of GPS jump repair and does not bac
   );
   assert.equal(detectIssues(rtAll).length, 0);
 });
+
+test('handles multi-step trailing plateaus, mid-track-before-trailing spikes, and stepped leading cold-starts cleanly', () => {
+  // 1. Multi-step trailing plateau glitch: 100 -> 500 -> 500 -> 200
+  const trailingPlateau = parseGpx(
+    makeGpxWithElevations([100, 100, 100, 100, 100, 100, 500, 500, 200], {
+      stepSec: 1,
+    }),
+    'trailing-plateau.gpx',
+    'tp1',
+  );
+  const tpIssues = detectIssues(trailingPlateau);
+  assert.equal(tpIssues.length, 1);
+  assert.equal(tpIssues[0].type, 'elevation');
+  assert.equal(tpIssues[0].spikeCount, 1);
+  const tpPipe = computePipeline({
+    loadedFiles: [{ raw: trailingPlateau, issues: tpIssues }],
+    selectedRepairIds: new Set([tpIssues[0].id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'GPX',
+  });
+  assert.deepEqual(
+    tpPipe.keptPoints.map((p) => p.ele),
+    [100, 100, 100, 100, 100, 100, 100, 100, 100],
+  );
+  const tpRt = parseGpx(
+    encodeActivityFile(tpPipe.exportActivity, 'GPX', {
+      enabledStreams: new Set(tpPipe.activeStreams),
+    }).content,
+    'tp-fixed.gpx',
+    'tp-rt',
+  );
+  assert.equal(detectIssues(tpRt).length, 0);
+
+  // 2a. Mid-track spike ending immediately before a trailing spike
+  const midBeforeTrailing = parseGpx(
+    makeGpxWithElevations([100, 100, 100, 100, 100, 500, 100, 600], {
+      stepSec: 1,
+    }),
+    'mid-before-trailing.gpx',
+    'mbt1',
+  );
+  const mbtIssues = detectIssues(midBeforeTrailing);
+  assert.equal(mbtIssues.length, 1);
+  assert.equal(mbtIssues[0].type, 'elevation');
+  const mbtPipe = computePipeline({
+    loadedFiles: [{ raw: midBeforeTrailing, issues: mbtIssues }],
+    selectedRepairIds: new Set([mbtIssues[0].id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'GPX',
+  });
+  assert.deepEqual(
+    mbtPipe.keptPoints.map((p) => p.ele),
+    [100, 100, 100, 100, 100, 100, 100, 100],
+  );
+  const mbtRt = parseGpx(
+    encodeActivityFile(mbtPipe.exportActivity, 'GPX', {
+      enabledStreams: new Set(mbtPipe.activeStreams),
+    }).content,
+    'mbt-fixed.gpx',
+    'mbt-rt',
+  );
+  assert.equal(detectIssues(mbtRt).length, 0);
+
+  // 2b. Alternating mid-track spikes ending in a trailing spike
+  const alternating = parseGpx(
+    makeGpxWithElevations([100, 300, 100, 300, 100, 300, 100, 300], {
+      stepSec: 1,
+    }),
+    'alternating.gpx',
+    'alt1',
+  );
+  const altIssues = detectIssues(alternating);
+  assert.equal(altIssues.length, 1);
+  assert.equal(altIssues[0].type, 'elevation');
+  const altPipe = computePipeline({
+    loadedFiles: [{ raw: alternating, issues: altIssues }],
+    selectedRepairIds: new Set([altIssues[0].id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'GPX',
+  });
+  assert.deepEqual(
+    altPipe.keptPoints.map((p) => p.ele),
+    [100, 100, 100, 100, 100, 100, 100, 100],
+  );
+  const altRt = parseGpx(
+    encodeActivityFile(altPipe.exportActivity, 'GPX', {
+      enabledStreams: new Set(altPipe.activeStreams),
+    }).content,
+    'alt-fixed.gpx',
+    'alt-rt',
+  );
+  assert.equal(detectIssues(altRt).length, 0);
+
+  // 3. Stepped leading cold-start with repeated intermediate readings
+  const steppedCold = parseGpx(
+    makeGpxWithElevations([0, 200, 200, 500, 500, 500, 500, 500, 500, 500], {
+      stepSec: 1,
+    }),
+    'stepped-cold-start.gpx',
+    'sc1',
+  );
+  const scIssues = detectIssues(steppedCold);
+  assert.equal(scIssues.length, 1);
+  assert.equal(scIssues[0].type, 'elevation');
+  assert.equal(scIssues[0].spikeCount, 1);
+  assert.equal(scIssues[0].pointCount, 3);
+  const scPipe = computePipeline({
+    loadedFiles: [{ raw: steppedCold, issues: scIssues }],
+    selectedRepairIds: new Set([scIssues[0].id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'GPX',
+  });
+  assert.deepEqual(
+    scPipe.keptPoints.map((p) => p.ele),
+    [500, 500, 500, 500, 500, 500, 500, 500, 500, 500],
+  );
+  const scRt = parseGpx(
+    encodeActivityFile(scPipe.exportActivity, 'GPX', {
+      enabledStreams: new Set(scPipe.activeStreams),
+    }).content,
+    'sc-fixed.gpx',
+    'sc-rt',
+  );
+  assert.equal(detectIssues(scRt).length, 0);
+});

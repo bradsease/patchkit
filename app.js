@@ -2690,6 +2690,7 @@ function detectElevationSpikes(activity) {
 
     // Pass 1: Leading cold-start altitude burst
     const maxLeading = Math.min(MAX_ELE_EDGE_BURST_LEN, Math.floor(n / 2));
+    let hadLeadingFix = false;
     for (let j = 1; j <= maxLeading; j++) {
       if (!isElevationJumpStep(seg[j - 1].pt, seg[j].pt)) continue;
 
@@ -2738,7 +2739,12 @@ function detectElevationSpikes(activity) {
             segRepaired.set(idx, stableEle);
           }
           leadingStableIdx = s;
-          spikeCount++;
+          if (!hadLeadingFix) {
+            hadLeadingFix = true;
+            spikeCount++;
+          }
+          j = s;
+          continue;
         }
       }
       break;
@@ -2824,7 +2830,7 @@ function detectElevationSpikes(activity) {
       Math.ceil(n / 2) - 1,
       n - 1 - MAX_ELE_EDGE_BURST_LEN,
     );
-    for (let j = n - 1; j > minTrailingAnchor; j--) {
+    for (let j = minTrailingAnchor + 1; j < n; j++) {
       if (segRepaired.has(j) || segRepaired.has(j - 1)) continue;
       if (!isElevationJumpStep(seg[j - 1].pt, seg[j].pt)) continue;
 
@@ -2841,7 +2847,11 @@ function detectElevationSpikes(activity) {
       if (
         s >= leadingStableIdx + 1 &&
         !segRepaired.has(s) &&
-        !(s > leadingStableIdx && isElevationJumpStep(seg[s - 1].pt, seg[s].pt))
+        !(
+          s > leadingStableIdx &&
+          !segRepaired.has(s - 1) &&
+          isElevationJumpStep(seg[s - 1].pt, seg[s].pt)
+        )
       ) {
         const stableEle = roundEle(seg[s].pt.ele);
         let maxDev = 0;
