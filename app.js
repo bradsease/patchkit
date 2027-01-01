@@ -3271,6 +3271,58 @@ function findLargestUnusedRange(fileId, totalDistance, activities) {
 }
 
 /**
+ * Snap a dragged trim distance to the nearest eligible overlaid boundary
+ * within `thresholdMeters`, respecting the slice's valid bounds and minimum
+ * retained range.
+ */
+function snapTrimDistance(
+  rawMeters,
+  side,
+  totalDistance,
+  minRetainedMeters,
+  oppositeBound,
+  snapTargets,
+  thresholdMeters,
+) {
+  const minAllowed = side === 'start' ? 0 : oppositeBound + minRetainedMeters;
+  const maxAllowed =
+    side === 'start' ? oppositeBound - minRetainedMeters : totalDistance;
+  const clamped = Math.max(minAllowed, Math.min(maxAllowed, rawMeters));
+
+  if (thresholdMeters <= 0 || snapTargets.length === 0) {
+    return { meters: clamped, snappedTo: null };
+  }
+
+  let bestTarget = null;
+  let bestDiff = thresholdMeters;
+
+  for (const target of snapTargets) {
+    if (target.side !== 'both' && target.side !== side) continue;
+    if (
+      target.meters < minAllowed - 1e-3 ||
+      target.meters > maxAllowed + 1e-3
+    ) {
+      continue;
+    }
+    const diff = Math.abs(clamped - target.meters);
+    if (diff <= bestDiff) {
+      bestDiff = diff;
+      bestTarget = target;
+    }
+  }
+
+  if (bestTarget !== null) {
+    const snappedMeters = Math.max(
+      minAllowed,
+      Math.min(maxAllowed, bestTarget.meters),
+    );
+    return { meters: snappedMeters, snappedTo: bestTarget };
+  }
+
+  return { meters: clamped, snappedTo: null };
+}
+
+/**
  * Analyze time gaps and timing conflicts between consecutive repaired files.
  */
 function analyzeFilePairs(repairedFiles) {
@@ -3601,6 +3653,7 @@ function sliceFileData(
     hasTimestamps: file.hasTimestamps,
     elevationProfile,
     overlapSpans: [],
+    snapTargets: [],
     keptPoints,
     keptLaps,
     calories,
@@ -4108,6 +4161,103 @@ function computePipeline({
     const nonEmptyActivities = computedActivities.filter(
       (a) => a.slices.length > 0,
     );
+
+    // Populate magnetic snap targets from overlaid same-file slices and same-activity handoffs
+    for (const act of computedActivities) {
+      for (const sl of act.slices) {
+        if (!sl.canTrimByDistance || sl.totalDistance <= 0) continue;
+        const targets = [];
+
+        // 1. Overlaid boundaries from any other slice referencing the same input file
+        for (const otherAct of computedActivities) {
+          for (const otherSl of otherAct.slices) {
+            if (otherSl.id === sl.id || otherSl.fileId !== sl.fileId) continue;
+            if (
+              otherSl.trimStart > 0.01 &&
+              otherSl.trimStart < sl.totalDistance - 0.01
+            ) {
+              targets.push({
+                meters: otherSl.trimStart,
+                side: 'both',
+                kind: 'same-file',
+              });
+            }
+            if (
+              otherSl.trimEnd > 0.01 &&
+              otherSl.trimEnd < sl.totalDistance - 0.01
+            ) {
+              targets.push({
+                meters: otherSl.trimEnd,
+                side: 'both',
+                kind: 'same-file',
+              });
+            }
+          }
+        }
+
+        // 2. Time-aligned boundaries from other files inside the same activity
+        const ref = repairedById.get(sl.fileId);
+        if (
+          ref !== undefined &&
+          sl.hasTimestamps &&
+          sl.fileStartTime !== null &&
+          sl.fileEndTime !== null
+        ) {
+          for (const otherSl of act.slices) {
+            if (
+              otherSl.id === sl.id ||
+              otherSl.fileId === sl.fileId ||
+              !otherSl.hasTimestamps
+            ) {
+              continue;
+            }
+            if (
+              otherSl.startTime !== null &&
+              otherSl.startTime > sl.fileStartTime &&
+              otherSl.startTime < sl.fileEndTime
+            ) {
+              const handoffEnd = findDistanceAtTime(
+                ref.file.points,
+                otherSl.startTime,
+                sl.totalDistance,
+                'before',
+              );
+              if (handoffEnd > 0.01 && handoffEnd < sl.totalDistance - 0.01) {
+                targets.push({
+                  meters: handoffEnd,
+                  side: 'end',
+                  kind: 'handoff',
+                });
+              }
+            }
+            if (
+              otherSl.endTime !== null &&
+              otherSl.endTime > sl.fileStartTime &&
+              otherSl.endTime < sl.fileEndTime
+            ) {
+              const handoffStart = findDistanceAtTime(
+                ref.file.points,
+                otherSl.endTime,
+                sl.totalDistance,
+                'after',
+              );
+              if (
+                handoffStart > 0.01 &&
+                handoffStart < sl.totalDistance - 0.01
+              ) {
+                targets.push({
+                  meters: handoffStart,
+                  side: 'start',
+                  kind: 'handoff',
+                });
+              }
+            }
+          }
+        }
+
+        sl.snapTargets = targets;
+      }
+    }
 
     // Union streams across active slices (or all loaded files if no slices yet)
     const availableSet = new Set();
@@ -4624,7 +4774,7 @@ function estimateExportSize(
   if (active.has('heart') || active.has('cadence')) bytesPerPt += 140;
   return Math.round(380 + pointCount * bytesPerPt);
 }
-return { computeMinRetainedMeters, findLargestUnusedRange, computePipeline };
+return { computeMinRetainedMeters, findLargestUnusedRange, snapTrimDistance, computePipeline };
 })();
 
 __modules["src/ui/icons.ts"] = (() => {
@@ -4696,7 +4846,7 @@ __modules["src/ui/app.ts"] = (() => {
 const { FORMAT_INFO, METERS_PER_MILE, STREAM_LABELS, distanceNumber, formatClockTime, formatDistance, formatDuration, formatFileSize, isActivityFormat, isStreamKey } = __req("src/model/activity.ts");
 const { createZipArchive, encodeActivityFile, parseActivityFile, warmupWasm } = __req("src/formats/index.ts");
 const { detectIssues } = __req("src/engine/repairs.ts");
-const { computePipeline, findLargestUnusedRange } = __req("src/engine/pipeline.ts");
+const { computePipeline, findLargestUnusedRange, snapTrimDistance } = __req("src/engine/pipeline.ts");
 const { brandMark, icon, mountainsIllustration } = __req("src/ui/icons.ts");
 const STEPS = ['Files', 'Repair', 'Trim & Join', 'Export'];
 const EXPORT_FORMATS = ['FIT', 'TCX', 'GPX'];
@@ -5335,10 +5485,9 @@ function initApp() {
 
       const otherUseHtml = [];
       p.activities.forEach((otherAct, oIdx) => {
-        if (otherAct.id === act.id) return;
         const oColor = activityColor(oIdx);
         for (const os of otherAct.slices) {
-          if (os.fileId !== sl.fileId) continue;
+          if (os.id === sl.id || os.fileId !== sl.fileId) continue;
           const l = (os.trimStart / total) * 100;
           const w = Math.max(1, ((os.trimEnd - os.trimStart) / total) * 100);
           otherUseHtml.push(
@@ -5363,6 +5512,7 @@ function initApp() {
           <div class="cut start" data-cut-start="${escapeHtml(sl.id)}" style="width:${pct(sl.trimStart)}"></div>
           <div class="cut end" data-cut-end="${escapeHtml(sl.id)}" style="width:${pct(total - sl.trimEnd)}"></div>
           ${otherUseHtml.join('')}
+          <div class="snap-guide" data-snap-guide="${escapeHtml(sl.id)}"></div>
           <div class="handle" data-handle-start="${escapeHtml(sl.id)}" style="left:${pct(sl.trimStart)}">
             <b></b>
             <input type="range" data-range="start" data-activity-id="${escapeHtml(act.id)}" data-slice-id="${escapeHtml(sl.id)}" aria-label="Start trim position for ${escapeHtml(sl.filename)} in Activity ${actIdx + 1}" min="0" max="${total.toFixed(2)}" step="${stepMeters.toFixed(2)}" value="${sl.trimStart.toFixed(2)}" aria-valuetext="${escapeHtml(formatDistance(sl.trimStart, state.imperial))}" />
@@ -5914,16 +6064,64 @@ function initApp() {
       if (compSl === undefined || !compSl.canTrimByDistance) continue;
 
       const total = compSl.totalDistance;
+      const minKeep = compSl.minRetainedMeters;
+      const snapTargets = compSl.snapTargets;
       let dragging = null;
       let activePointerId = null;
 
+      const setSnapVisual = (side, snappedMeters) => {
+        const escId = cssEscape(sliceId);
+        const guide = node.querySelector(`[data-snap-guide="${escId}"]`);
+        const hStart = node.querySelector(`[data-handle-start="${escId}"]`);
+        const hEnd = node.querySelector(`[data-handle-end="${escId}"]`);
+        if (hStart instanceof HTMLElement) {
+          hStart.classList.toggle(
+            'snapped',
+            side === 'start' && snappedMeters !== null,
+          );
+        }
+        if (hEnd instanceof HTMLElement) {
+          hEnd.classList.toggle(
+            'snapped',
+            side === 'end' && snappedMeters !== null,
+          );
+        }
+        if (guide instanceof HTMLElement) {
+          if (snappedMeters !== null && total > 0) {
+            guide.style.left = `${((snappedMeters / total) * 100).toFixed(4)}%`;
+            guide.classList.add('active');
+          } else {
+            guide.classList.remove('active');
+          }
+        }
+      };
+
       const posToMeters = (clientX) => {
         const rect = node.getBoundingClientRect();
-        const frac = Math.max(
-          0,
-          Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)),
+        const width = Math.max(1, rect.width);
+        const frac = Math.max(0, Math.min(1, (clientX - rect.left) / width));
+        return { meters: frac * total, width };
+      };
+
+      const applyDraggedPos = (side, clientX, pointerType) => {
+        const found = findMutableSlice(activityId, sliceId);
+        if (found === null) return;
+        const { meters: rawMeters, width } = posToMeters(clientX);
+        const snapPx = pointerType === 'touch' ? 14 : 10;
+        const thresholdMeters = (snapPx / width) * total;
+        const oppositeBound =
+          side === 'start' ? found.sl.trimEnd : found.sl.trimStart;
+        const { meters, snappedTo } = snapTrimDistance(
+          rawMeters,
+          side,
+          total,
+          minKeep,
+          oppositeBound,
+          snapTargets,
+          thresholdMeters,
         );
-        return frac * total;
+        updateSliceTrimDom(activityId, sliceId, side, meters);
+        setSnapVisual(side, snappedTo !== null ? meters : null);
       };
 
       const finishDrag = (e) => {
@@ -5937,6 +6135,7 @@ function initApp() {
         }
         dragging = null;
         activePointerId = null;
+        setSnapVisual(null, null);
         window.removeEventListener('pointermove', onWindowMove);
         window.removeEventListener('pointerup', finishDrag);
         window.removeEventListener('pointercancel', finishDrag);
@@ -5947,12 +6146,7 @@ function initApp() {
       const onWindowMove = (e) => {
         if (dragging === null || e.pointerId !== activePointerId) return;
         e.preventDefault();
-        updateSliceTrimDom(
-          activityId,
-          sliceId,
-          dragging,
-          posToMeters(e.clientX),
-        );
+        applyDraggedPos(dragging, e.clientX, e.pointerType);
       };
 
       node.onpointerdown = (e) => {
@@ -5965,7 +6159,7 @@ function initApp() {
         const targetEl = e.target instanceof Element ? e.target : null;
         const hitStart = targetEl?.closest('[data-handle-start]') !== null;
         const hitEnd = targetEl?.closest('[data-handle-end]') !== null;
-        const m = posToMeters(e.clientX);
+        const { meters: m } = posToMeters(e.clientX);
 
         if (hitStart && !hitEnd) {
           dragging = 'start';
@@ -5994,7 +6188,7 @@ function initApp() {
         window.addEventListener('pointermove', onWindowMove);
         window.addEventListener('pointerup', finishDrag);
         window.addEventListener('pointercancel', finishDrag);
-        updateSliceTrimDom(activityId, sliceId, dragging, m);
+        applyDraggedPos(dragging, e.clientX, e.pointerType);
       };
     }
   }

@@ -26,6 +26,7 @@ import { detectIssues } from '../engine/repairs.ts';
 import {
   computePipeline,
   findLargestUnusedRange,
+  snapTrimDistance,
   type ComputedSlice,
   type ElevationProfile,
   type LoadedFileEntry,
@@ -731,10 +732,9 @@ export function initApp(): void {
 
       const otherUseHtml: string[] = [];
       p.activities.forEach((otherAct, oIdx) => {
-        if (otherAct.id === act.id) return;
         const oColor = activityColor(oIdx);
         for (const os of otherAct.slices) {
-          if (os.fileId !== sl.fileId) continue;
+          if (os.id === sl.id || os.fileId !== sl.fileId) continue;
           const l = (os.trimStart / total) * 100;
           const w = Math.max(1, ((os.trimEnd - os.trimStart) / total) * 100);
           otherUseHtml.push(
@@ -759,6 +759,7 @@ export function initApp(): void {
           <div class="cut start" data-cut-start="${escapeHtml(sl.id)}" style="width:${pct(sl.trimStart)}"></div>
           <div class="cut end" data-cut-end="${escapeHtml(sl.id)}" style="width:${pct(total - sl.trimEnd)}"></div>
           ${otherUseHtml.join('')}
+          <div class="snap-guide" data-snap-guide="${escapeHtml(sl.id)}"></div>
           <div class="handle" data-handle-start="${escapeHtml(sl.id)}" style="left:${pct(sl.trimStart)}">
             <b></b>
             <input type="range" data-range="start" data-activity-id="${escapeHtml(act.id)}" data-slice-id="${escapeHtml(sl.id)}" aria-label="Start trim position for ${escapeHtml(sl.filename)} in Activity ${actIdx + 1}" min="0" max="${total.toFixed(2)}" step="${stepMeters.toFixed(2)}" value="${sl.trimStart.toFixed(2)}" aria-valuetext="${escapeHtml(formatDistance(sl.trimStart, state.imperial))}" />
@@ -1322,16 +1323,73 @@ export function initApp(): void {
       if (compSl === undefined || !compSl.canTrimByDistance) continue;
 
       const total = compSl.totalDistance;
+      const minKeep = compSl.minRetainedMeters;
+      const snapTargets = compSl.snapTargets;
       let dragging: TrimSide | null = null;
       let activePointerId: number | null = null;
 
-      const posToMeters = (clientX: number): number => {
+      const setSnapVisual = (
+        side: TrimSide | null,
+        snappedMeters: number | null,
+      ): void => {
+        const escId = cssEscape(sliceId);
+        const guide = node.querySelector(`[data-snap-guide="${escId}"]`);
+        const hStart = node.querySelector(`[data-handle-start="${escId}"]`);
+        const hEnd = node.querySelector(`[data-handle-end="${escId}"]`);
+        if (hStart instanceof HTMLElement) {
+          hStart.classList.toggle(
+            'snapped',
+            side === 'start' && snappedMeters !== null,
+          );
+        }
+        if (hEnd instanceof HTMLElement) {
+          hEnd.classList.toggle(
+            'snapped',
+            side === 'end' && snappedMeters !== null,
+          );
+        }
+        if (guide instanceof HTMLElement) {
+          if (snappedMeters !== null && total > 0) {
+            guide.style.left = `${((snappedMeters / total) * 100).toFixed(4)}%`;
+            guide.classList.add('active');
+          } else {
+            guide.classList.remove('active');
+          }
+        }
+      };
+
+      const posToMeters = (
+        clientX: number,
+      ): { meters: number; width: number } => {
         const rect = node.getBoundingClientRect();
-        const frac = Math.max(
-          0,
-          Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)),
+        const width = Math.max(1, rect.width);
+        const frac = Math.max(0, Math.min(1, (clientX - rect.left) / width));
+        return { meters: frac * total, width };
+      };
+
+      const applyDraggedPos = (
+        side: TrimSide,
+        clientX: number,
+        pointerType: string,
+      ): void => {
+        const found = findMutableSlice(activityId, sliceId);
+        if (found === null) return;
+        const { meters: rawMeters, width } = posToMeters(clientX);
+        const snapPx = pointerType === 'touch' ? 14 : 10;
+        const thresholdMeters = (snapPx / width) * total;
+        const oppositeBound =
+          side === 'start' ? found.sl.trimEnd : found.sl.trimStart;
+        const { meters, snappedTo } = snapTrimDistance(
+          rawMeters,
+          side,
+          total,
+          minKeep,
+          oppositeBound,
+          snapTargets,
+          thresholdMeters,
         );
-        return frac * total;
+        updateSliceTrimDom(activityId, sliceId, side, meters);
+        setSnapVisual(side, snappedTo !== null ? meters : null);
       };
 
       const finishDrag = (e: PointerEvent): void => {
@@ -1345,6 +1403,7 @@ export function initApp(): void {
         }
         dragging = null;
         activePointerId = null;
+        setSnapVisual(null, null);
         window.removeEventListener('pointermove', onWindowMove);
         window.removeEventListener('pointerup', finishDrag);
         window.removeEventListener('pointercancel', finishDrag);
@@ -1355,12 +1414,7 @@ export function initApp(): void {
       const onWindowMove = (e: PointerEvent): void => {
         if (dragging === null || e.pointerId !== activePointerId) return;
         e.preventDefault();
-        updateSliceTrimDom(
-          activityId,
-          sliceId,
-          dragging,
-          posToMeters(e.clientX),
-        );
+        applyDraggedPos(dragging, e.clientX, e.pointerType);
       };
 
       node.onpointerdown = (e: PointerEvent): void => {
@@ -1373,7 +1427,7 @@ export function initApp(): void {
         const targetEl = e.target instanceof Element ? e.target : null;
         const hitStart = targetEl?.closest('[data-handle-start]') !== null;
         const hitEnd = targetEl?.closest('[data-handle-end]') !== null;
-        const m = posToMeters(e.clientX);
+        const { meters: m } = posToMeters(e.clientX);
 
         if (hitStart && !hitEnd) {
           dragging = 'start';
@@ -1402,7 +1456,7 @@ export function initApp(): void {
         window.addEventListener('pointermove', onWindowMove);
         window.addEventListener('pointerup', finishDrag);
         window.addEventListener('pointercancel', finishDrag);
-        updateSliceTrimDom(activityId, sliceId, dragging, m);
+        applyDraggedPos(dragging, e.clientX, e.pointerType);
       };
     }
   }

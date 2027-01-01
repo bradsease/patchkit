@@ -12,6 +12,7 @@ import { detectIssues } from '../src/engine/repairs.ts';
 import {
   computePipeline,
   findLargestUnusedRange,
+  snapTrimDistance,
 } from '../src/engine/pipeline.ts';
 
 function makeGpx({
@@ -1201,4 +1202,169 @@ test('createZipArchive creates a valid PKZIP 2.0 archive with deduplicated filen
     0x02014b50,
     'Central directory starts right after local entries',
   );
+});
+
+test('computes snap targets for overlaid same-file slices and overlapping handoff boundaries and snaps cleanly', () => {
+  // 1. Same-file unequal split across 2 activities: Activity 1 ends at 1800m
+  const epicRaw = parseGpx(
+    makeGpx({
+      startIso: '2026-06-01T08:00:00Z',
+      count: 100,
+      stepMeters: 50,
+      stepSec: 10,
+    }),
+    'epic.gpx',
+    'f1',
+  );
+  const splitPipe = computePipeline({
+    loadedFiles: [{ raw: epicRaw, issues: [] }],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    activities: [
+      {
+        id: 'act-1',
+        slices: [{ id: 's1', fileId: 'f1', trimStart: 0, trimEnd: 1800 }],
+      },
+      {
+        id: 'act-2',
+        slices: [
+          {
+            id: 's2',
+            fileId: 'f1',
+            trimStart: 2500,
+            trimEnd: epicRaw.totalDistance,
+          },
+        ],
+      },
+    ],
+    exportFormat: 'GPX',
+  });
+
+  const act2Slice = splitPipe.nonEmptyActivities[1].slices[0];
+  assert.ok(
+    act2Slice.snapTargets.some(
+      (t) => t.kind === 'same-file' && Math.abs(t.meters - 1800) < 0.01,
+    ),
+    'Activity 2 slice should expose Activity 1 end (1800m) as a snap target',
+  );
+
+  // Dragging Activity 2 start to 1845m within 80m threshold snaps directly to 1800m
+  const snapped = snapTrimDistance(
+    1845,
+    'start',
+    act2Slice.totalDistance,
+    act2Slice.minRetainedMeters,
+    act2Slice.trimEnd,
+    act2Slice.snapTargets,
+    80,
+  );
+  assert.equal(snapped.meters, 1800);
+  assert.equal(snapped.snappedTo?.kind, 'same-file');
+
+  // Pulling further away (1950m > 80m threshold) releases the snap cleanly
+  const unsnapped = snapTrimDistance(
+    1950,
+    'start',
+    act2Slice.totalDistance,
+    act2Slice.minRetainedMeters,
+    act2Slice.trimEnd,
+    act2Slice.snapTargets,
+    80,
+  );
+  assert.equal(unsnapped.meters, 1950);
+  assert.equal(unsnapped.snappedTo, null);
+
+  // 2. Overlapping files in the same activity expose time-aligned handoff snap targets
+  const f1Raw = parseGpx(
+    makeGpx({
+      startIso: '2026-06-01T08:00:00Z',
+      count: 60,
+      stepMeters: 40,
+      stepSec: 10,
+    }),
+    'edge.gpx',
+    'o1',
+  );
+  const f2Raw = parseGpx(
+    makeGpx({
+      startIso: '2026-06-01T08:06:00Z',
+      count: 60,
+      stepMeters: 40,
+      stepSec: 10,
+      startLat: 37.79,
+    }),
+    'watch.gpx',
+    'o2',
+  );
+  const ovPipe = computePipeline({
+    loadedFiles: [
+      { raw: f1Raw, issues: [] },
+      { raw: f2Raw, issues: [] },
+    ],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    activities: [
+      {
+        id: 'act-1',
+        slices: [
+          {
+            id: 's1',
+            fileId: 'o1',
+            trimStart: 0,
+            trimEnd: f1Raw.totalDistance,
+          },
+          {
+            id: 's2',
+            fileId: 'o2',
+            trimStart: 0,
+            trimEnd: f2Raw.totalDistance,
+          },
+        ],
+      },
+    ],
+    exportFormat: 'GPX',
+  });
+
+  const s1 = ovPipe.nonEmptyActivities[0].slices[0];
+  const s2 = ovPipe.nonEmptyActivities[0].slices[1];
+  const s1Handoff = s1.snapTargets.find(
+    (t) => t.kind === 'handoff' && t.side === 'end',
+  );
+  const s2Handoff = s2.snapTargets.find(
+    (t) => t.kind === 'handoff' && t.side === 'start',
+  );
+  assert.ok(
+    s1Handoff,
+    'Earlier overlapping file should have end handoff snap target',
+  );
+  assert.ok(
+    s2Handoff,
+    'Later overlapping file should have start handoff snap target',
+  );
+
+  // Applying s1 end snap resolves the overlap cleanly
+  const snappedOv = computePipeline({
+    loadedFiles: [
+      { raw: f1Raw, issues: [] },
+      { raw: f2Raw, issues: [] },
+    ],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    activities: [
+      {
+        id: 'act-1',
+        slices: [
+          { id: 's1', fileId: 'o1', trimStart: 0, trimEnd: s1Handoff.meters },
+          {
+            id: 's2',
+            fileId: 'o2',
+            trimStart: 0,
+            trimEnd: f2Raw.totalDistance,
+          },
+        ],
+      },
+    ],
+    exportFormat: 'GPX',
+  });
+  assert.equal(snappedOv.hasAnyOverlap, false);
 });

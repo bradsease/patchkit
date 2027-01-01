@@ -74,6 +74,12 @@ export interface SliceOverlapSpan {
   endDist: number;
 }
 
+export interface SliceSnapTarget {
+  meters: number;
+  side: 'start' | 'end' | 'both';
+  kind: 'same-file' | 'handoff';
+}
+
 export interface ComputedSlice {
   id: string;
   fileId: string;
@@ -95,6 +101,7 @@ export interface ComputedSlice {
   hasTimestamps: boolean;
   elevationProfile: ElevationProfile | null;
   overlapSpans: SliceOverlapSpan[];
+  snapTargets: SliceSnapTarget[];
   keptPoints: TrackPoint[];
   keptLaps: Lap[];
   calories: number | null;
@@ -247,6 +254,58 @@ export function findLargestUnusedRange(
   if (gaps.length === 0) return { trimStart: 0, trimEnd: totalDistance };
   gaps.sort((a, b) => b[1] - b[0] - (a[1] - a[0]));
   return { trimStart: gaps[0][0], trimEnd: gaps[0][1] };
+}
+
+/**
+ * Snap a dragged trim distance to the nearest eligible overlaid boundary
+ * within `thresholdMeters`, respecting the slice's valid bounds and minimum
+ * retained range.
+ */
+export function snapTrimDistance(
+  rawMeters: number,
+  side: 'start' | 'end',
+  totalDistance: number,
+  minRetainedMeters: number,
+  oppositeBound: number,
+  snapTargets: readonly SliceSnapTarget[],
+  thresholdMeters: number,
+): { meters: number; snappedTo: SliceSnapTarget | null } {
+  const minAllowed = side === 'start' ? 0 : oppositeBound + minRetainedMeters;
+  const maxAllowed =
+    side === 'start' ? oppositeBound - minRetainedMeters : totalDistance;
+  const clamped = Math.max(minAllowed, Math.min(maxAllowed, rawMeters));
+
+  if (thresholdMeters <= 0 || snapTargets.length === 0) {
+    return { meters: clamped, snappedTo: null };
+  }
+
+  let bestTarget: SliceSnapTarget | null = null;
+  let bestDiff = thresholdMeters;
+
+  for (const target of snapTargets) {
+    if (target.side !== 'both' && target.side !== side) continue;
+    if (
+      target.meters < minAllowed - 1e-3 ||
+      target.meters > maxAllowed + 1e-3
+    ) {
+      continue;
+    }
+    const diff = Math.abs(clamped - target.meters);
+    if (diff <= bestDiff) {
+      bestDiff = diff;
+      bestTarget = target;
+    }
+  }
+
+  if (bestTarget !== null) {
+    const snappedMeters = Math.max(
+      minAllowed,
+      Math.min(maxAllowed, bestTarget.meters),
+    );
+    return { meters: snappedMeters, snappedTo: bestTarget };
+  }
+
+  return { meters: clamped, snappedTo: null };
 }
 
 /**
@@ -591,6 +650,7 @@ function sliceFileData(
     hasTimestamps: file.hasTimestamps,
     elevationProfile,
     overlapSpans: [],
+    snapTargets: [],
     keptPoints,
     keptLaps,
     calories,
@@ -1106,6 +1166,103 @@ export function computePipeline({
     const nonEmptyActivities = computedActivities.filter(
       (a) => a.slices.length > 0,
     );
+
+    // Populate magnetic snap targets from overlaid same-file slices and same-activity handoffs
+    for (const act of computedActivities) {
+      for (const sl of act.slices) {
+        if (!sl.canTrimByDistance || sl.totalDistance <= 0) continue;
+        const targets: SliceSnapTarget[] = [];
+
+        // 1. Overlaid boundaries from any other slice referencing the same input file
+        for (const otherAct of computedActivities) {
+          for (const otherSl of otherAct.slices) {
+            if (otherSl.id === sl.id || otherSl.fileId !== sl.fileId) continue;
+            if (
+              otherSl.trimStart > 0.01 &&
+              otherSl.trimStart < sl.totalDistance - 0.01
+            ) {
+              targets.push({
+                meters: otherSl.trimStart,
+                side: 'both',
+                kind: 'same-file',
+              });
+            }
+            if (
+              otherSl.trimEnd > 0.01 &&
+              otherSl.trimEnd < sl.totalDistance - 0.01
+            ) {
+              targets.push({
+                meters: otherSl.trimEnd,
+                side: 'both',
+                kind: 'same-file',
+              });
+            }
+          }
+        }
+
+        // 2. Time-aligned boundaries from other files inside the same activity
+        const ref = repairedById.get(sl.fileId);
+        if (
+          ref !== undefined &&
+          sl.hasTimestamps &&
+          sl.fileStartTime !== null &&
+          sl.fileEndTime !== null
+        ) {
+          for (const otherSl of act.slices) {
+            if (
+              otherSl.id === sl.id ||
+              otherSl.fileId === sl.fileId ||
+              !otherSl.hasTimestamps
+            ) {
+              continue;
+            }
+            if (
+              otherSl.startTime !== null &&
+              otherSl.startTime > sl.fileStartTime &&
+              otherSl.startTime < sl.fileEndTime
+            ) {
+              const handoffEnd = findDistanceAtTime(
+                ref.file.points,
+                otherSl.startTime,
+                sl.totalDistance,
+                'before',
+              );
+              if (handoffEnd > 0.01 && handoffEnd < sl.totalDistance - 0.01) {
+                targets.push({
+                  meters: handoffEnd,
+                  side: 'end',
+                  kind: 'handoff',
+                });
+              }
+            }
+            if (
+              otherSl.endTime !== null &&
+              otherSl.endTime > sl.fileStartTime &&
+              otherSl.endTime < sl.fileEndTime
+            ) {
+              const handoffStart = findDistanceAtTime(
+                ref.file.points,
+                otherSl.endTime,
+                sl.totalDistance,
+                'after',
+              );
+              if (
+                handoffStart > 0.01 &&
+                handoffStart < sl.totalDistance - 0.01
+              ) {
+                targets.push({
+                  meters: handoffStart,
+                  side: 'start',
+                  kind: 'handoff',
+                });
+              }
+            }
+          }
+        }
+
+        sl.snapTargets = targets;
+      }
+    }
 
     // Union streams across active slices (or all loaded files if no slices yet)
     const availableSet = new Set<StreamKey>();
