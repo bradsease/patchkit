@@ -102,7 +102,6 @@ export function initApp() {
     trimStart: 0,
     trimEnd: 0,
     exportFormat: 'FIT',
-    confirmLoss: false,
     errors: [], // persistent plain-English errors until dismissed or resolved
     loading: null, // { filename, percent, controller }
     pipeline: null,
@@ -522,8 +521,6 @@ export function initApp() {
     const p = state.pipeline;
     const firstFormat = p.files[0]?.raw.format || 'FIT';
     const lost = p.lostStreams;
-    const indoorGpxLoss = !p.hasGps && state.exportFormat === 'GPX';
-    const requiresConfirm = lost.length > 0 || indoorGpxLoss;
 
     const preserved = p.activeStreams.filter((k) => !lost.includes(k));
     const keptText = formatDistance(p.exportDistance ?? p.keptDistance, state.imperial);
@@ -557,26 +554,6 @@ export function initApp() {
       lossWarnings.push(notice);
     }
 
-    let confirmHtml = '';
-    if (state.confirmLoss && requiresConfirm) {
-      const heading =
-        lost.length > 0
-          ? `Download without ${formatListEn(lost)}?`
-          : 'Download GPX without GPS coordinates?';
-      const tip =
-        lost.length > 0 && !indoorGpxLoss
-          ? 'Switch to FIT to keep all selected data. Your original files stay unchanged.'
-          : 'Switch to FIT or TCX to preserve indoor activity data accurately. Your original files stay unchanged.';
-      confirmHtml = `<section class="confirm" aria-labelledby="confirmTitle" role="group">
-        <h2 id="confirmTitle">${escapeHtml(heading)}</h2>
-        <p>${escapeHtml(tip)}</p>
-        <div class="flex wrap">
-          <button type="button" id="cancelLoss" class="btn">Go back</button>
-          <button type="button" id="confirmDownload" class="btn primary">Download anyway</button>
-        </div>
-      </section>`;
-    }
-
     return `<h2>Output format</h2>
       ${formatsHtml}
       <div class="output">
@@ -587,12 +564,11 @@ export function initApp() {
         <p class="small">${escapeHtml(keptText)} · ${plural(p.selectedFixCount, 'fix', 'fixes')} applied${escapeHtml(pauseSummary)}</p>
         <p class="small muted">Included data · ${escapeHtml(formatListEn(preserved) || 'Track only')}</p>
       </div>
-      ${!state.confirmLoss && lossWarnings.length > 0 ? lossWarnings.map((w) => renderAlert(w)).join('') : ''}
-      ${confirmHtml}`;
+      ${lossWarnings.length > 0 ? lossWarnings.map((w) => renderAlert(w)).join('') : ''}`;
   }
 
   function renderFooter() {
-    if (state.loadedFiles.length === 0 || state.loading || state.confirmLoss) return '';
+    if (state.loadedFiles.length === 0 || state.loading) return '';
     const p = state.pipeline;
     const left =
       state.step > 0
@@ -806,7 +782,6 @@ export function initApp() {
         state.disabledStreams = new Set();
         state.visitedSteps = new Set([0]);
       }
-      state.confirmLoss = false;
       recompute(false);
     }
 
@@ -847,7 +822,6 @@ export function initApp() {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 
-    state.confirmLoss = false;
     state.visitedSteps.add(3);
     render('#downloadBtn');
     toast(`Downloaded ${p.outputFilename}`);
@@ -859,7 +833,6 @@ export function initApp() {
     state.visitedSteps.add(state.step);
     state.step = nextStep;
     state.visitedSteps.add(nextStep);
-    state.confirmLoss = false;
     render('#stepHeading');
     const heading = document.getElementById('stepHeading');
     if (heading && heading.getBoundingClientRect().top < 0) {
@@ -942,7 +915,6 @@ export function initApp() {
 
     if (t.name === 'exportFormat') {
       state.exportFormat = t.value;
-      state.confirmLoss = false;
       recompute(true);
       render();
       announce(`Output format changed to ${state.exportFormat}`);
@@ -1019,7 +991,6 @@ export function initApp() {
         state.trimStart = 0;
         state.trimEnd = 0;
         state.exportFormat = 'FIT';
-        state.confirmLoss = false;
         recompute(false);
         render();
         toast(`Removed ${removed?.raw.filename || 'file'}`);
@@ -1029,7 +1000,6 @@ export function initApp() {
       if (idx === 0) {
         state.exportFormat = state.loadedFiles[0].raw.format;
       }
-      state.confirmLoss = false;
       recompute(false);
       render();
       toast(`Removed ${removed?.raw.filename || 'file'}`);
@@ -1042,7 +1012,6 @@ export function initApp() {
       } else {
         state.selectedRepairIds.add(d.fix);
       }
-      state.confirmLoss = false;
       recompute(true);
       render();
       return;
@@ -1052,7 +1021,6 @@ export function initApp() {
       for (const iss of state.pipeline.allIssues) {
         state.selectedRepairIds.add(iss.id);
       }
-      state.confirmLoss = false;
       recompute(true);
       render();
       toast('All fixes applied');
@@ -1074,31 +1042,12 @@ export function initApp() {
       } else {
         state.disabledStreams.add(d.stream);
       }
-      state.confirmLoss = false;
       recompute(true);
       render();
       return;
     }
 
     if (target.id === 'downloadBtn') {
-      const p = state.pipeline;
-      const needsConfirm = p.lostStreams.length > 0 || (!p.hasGps && state.exportFormat === 'GPX');
-      if (needsConfirm) {
-        state.confirmLoss = true;
-        render('#cancelLoss');
-        return;
-      }
-      performDownload();
-      return;
-    }
-
-    if (target.id === 'cancelLoss') {
-      state.confirmLoss = false;
-      render('#downloadBtn');
-      return;
-    }
-
-    if (target.id === 'confirmDownload') {
       performDownload();
       return;
     }

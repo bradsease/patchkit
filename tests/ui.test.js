@@ -232,26 +232,20 @@ test('compiled app.js bundle boots empty, handles valid + corrupt files, units, 
   assert.ok(h.els.screen.innerHTML.includes('value="3.00"'));
   assert.ok(h.els.screen.innerHTML.includes('2.50 km'));
 
-  // 4. Jump straight to Export (step 3) and select TCX -> shows power data-loss warning (Review check 4)
+  // 4. Jump straight to Export (step 3) and select TCX -> shows visible power data-loss warning
   h.clickBtn({ 'data-step': '3' });
   assert.ok(h.els.screen.innerHTML.includes('Activity_edited.fit'));
   assert.ok(h.els.screen.innerHTML.includes('2.50 km'));
   h.changeInput({ name: 'exportFormat', value: 'TCX' });
   assert.ok(h.els.screen.innerHTML.includes('This TCX export will leave out power.'));
 
-  // Clicking Download opens confirmation instead of downloading immediately
-  h.clickBtn({ id: 'downloadBtn' });
-  assert.ok(h.els.screen.innerHTML.includes('Download without power?'));
-  assert.equal(h.getLastDownload(), null);
-
-  // Cancel confirmation, go to Trim & Join, turn off Power, return to Export -> warning disappears!
-  h.clickBtn({ id: 'cancelLoss' });
+  // Going to Trim & Join and turning off Power clears the warning
   h.clickBtn({ 'data-step': '2' });
   h.clickBtn({ 'data-stream': 'power' });
   h.clickBtn({ 'data-step': '3' });
   assert.ok(!h.els.screen.innerHTML.includes('leave out power'));
 
-  // Now Download succeeds immediately and produces valid TCX XML without Watts
+  // Clicking Download downloads directly without a confirmation dialog
   h.clickBtn({ id: 'downloadBtn' });
   assert.equal(h.getLastDownload()?.filename, 'Activity_edited.tcx');
   assert.ok(String(h.getLastBlobContent()).includes('<TrainingCenterDatabase'));

@@ -970,19 +970,14 @@ progress {
 
 .output + .alert {
   margin-top: 12px;
+}
+
+.output ~ .alert {
+  margin-bottom: 10px;
+}
+
+.output ~ .alert:last-child {
   margin-bottom: 0;
-}
-
-.confirm {
-  margin-top: 14px;
-  padding: 18px;
-  border: 1px solid var(--warn);
-  background: var(--warnbg);
-  border-radius: var(--btn);
-}
-
-.confirm p {
-  margin: 8px 0 16px;
 }
 
 /* Non-blocking toast */
