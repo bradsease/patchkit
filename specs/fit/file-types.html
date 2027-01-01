@@ -1,0 +1,126 @@
+<h1 id="fitfiletypes">FIT File Types</h1>
+
+<p>The FIT SDK defines a set of data storage templates, referred to as FIT messages, that can be used to store information such as sensor data, course points, workout instructions, device settings, etc. These messages and their fields define the structure of the data, and the FIT SDK provides the tools to serialize and deserialize messages to create FIT files.</p>
+
+<p>As designed, the FIT SDK allows for any combination of messages to be written to a FIT file. In practice, different applications of FIT files lead to a natural grouping of messages based on specific purposes. The FIT Profile defines a list of common file types but does not explicitly define which messages are to be used with each file type. The following sections of this guide describes the most common FIT file types, the common messages associated with each type, and best practices across all types.</p>
+
+<p>The file types described in this guide are ordinary FIT files that follow the FIT protocol. FIT files may contain additional messages beyond the minimum or recommended messages described in this guide. Over time, additional messages may be added to the FIT Profile, and additional message fields may be added to existing messages. Always refer to the FIT Profile for the most recent content.</p>
+
+<p>Unless otherwise specified, messages without timestamps are permitted in any order in the file while messages with timestamps must occur in ascending chronological order. Refer to individual file definitions for further details.</p>
+
+<h2 id="fitfilestructure">FIT File Structure</h2>
+
+<p>All FIT files have the same binary structure which consists of a File Header, Message Definitions, Messages, and a 2-byte CRC. The FIT SDK is responsible for the creation, serialization, and deserialization of the file header, CRC, and message definitions; and resolving native endianness between the file and the client platform. The FIT SDK also handles the serialization and deserialization of messages.</p>
+
+<p>Applications that create FIT files only need to be concerned with creating messages of the appropriate type, populating the message fields with data, and passing the message to the SDK to be serialized.</p>
+
+<p>For applications that read FIT files, the SDK handles deserializing the binary file data and reconstructing messages. The messages are then passed to the client application. In most instances the client application does not need to know how the messages are serialized or deserialized.</p>
+
+<p>More information on the FIT protocol, message definitions, and how messages are serialized and deserialized can be found in the <a href="/fit/protocol/">FIT File Protocol</a> section of this guide.</p>
+
+<h2 id="fileidmessage">File Id Message</h2>
+
+<p>All FIT files must contain a single File Id message. The File Id message identifies the intent of the FIT file through the Type field. The File Id message should be the first message in the file.</p>
+
+<table>
+<colgroup>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:left;"/>
+</colgroup>
+
+<thead>
+<tr>
+	<th style="text-align:center;"> File Id Field </th>
+	<th style="text-align:center;"> Required </th>
+	<th style="text-align:center;"> Type    </th>
+	<th style="text-align:left;"> Description             </th>
+</tr>
+</thead>
+
+<tbody>
+<tr>
+	<td style="text-align:center;"> type   </td>
+	<td style="text-align:center;"> Y  </td>
+	<td style="text-align:center;"> file (enum)   </td>
+	<td style="text-align:left;"> File type id             </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> manufacturer </td>
+	<td style="text-align:center;"> Y  </td>
+	<td style="text-align:center;"> manufacturer (enum) </td>
+	<td style="text-align:left;"> Managed by ANT+. Contact antalliance@thisisant.com for details </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> product  </td>
+	<td style="text-align:center;"> N  </td>
+	<td style="text-align:center;"> UINT16    </td>
+	<td style="text-align:left;"> Managed by manufacturer          </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> product name </td>
+	<td style="text-align:center;"> N  </td>
+	<td style="text-align:center;"> String    </td>
+	<td style="text-align:left;"> Managed by manufacturer          </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> serial number </td>
+	<td style="text-align:center;"> N  </td>
+	<td style="text-align:center;"> UINT32z    </td>
+	<td style="text-align:left;"> Device serial number, managed by manufacturer. The &#8216;z&#8217; indicates that the invalid value for the type is 0 and not 0xFFFFFFFF. </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> time created </td>
+	<td style="text-align:center;"> Y  </td>
+	<td style="text-align:center;"> date_time   </td>
+	<td style="text-align:left;"> File creation time           </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> number  </td>
+	<td style="text-align:center;"> N  </td>
+	<td style="text-align:center;"> UINT16    </td>
+	<td style="text-align:left;"> File identifier            </td>
+</tr>
+</tbody>
+</table>
+
+<h2 id="commonfitfiletypes">Common FIT File Types</h2>
+
+<p>The FIT protocol defines a list of common file types and the purpose of each type. Each SDK will define the File Id types either with an enum or as a group of constants.</p>
+
+<table>
+<colgroup>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:left;"/>
+</colgroup>
+
+<thead>
+<tr>
+	<th style="text-align:center;"> Type </th>
+	<th style="text-align:center;"> Name    </th>
+	<th style="text-align:left;"> Description             </th>
+</tr>
+</thead>
+
+<tbody>
+<tr>
+	<td style="text-align:center;"> 4 </td>
+	<td style="text-align:center;"> <a href="/fit/file-types/activity/">Activity</a> </td>
+	<td style="text-align:left;"> Records sensor data and events from active sessions   </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 5 </td>
+	<td style="text-align:center;"> <a href="/fit/file-types/workout/">Workout</a>  </td>
+	<td style="text-align:left;"> Describes a structured activity that can be designed on a computer and transferred to a display device to guide a user through the activity </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 6 </td>
+	<td style="text-align:center;"> <a href="/fit/file-types/course/">Course</a>  </td>
+	<td style="text-align:left;"> Uses data from an activity to recreate a course    </td>
+</tr>
+</tbody>
+</table>
+
+<p>The complete list of File Types is defined in File enum.</p>

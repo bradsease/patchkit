@@ -1,19 +1,18 @@
-# Trailhead
+# Patch Kit
 
-A lightweight, client-side web app concept for ingesting **`.fit`**, **`.gpx`**, and **`.tcx`** activity files to run simple repairs, conversions, trimming, and merging — all locally in the browser.
+Patch Kit is a browser-based editor for repairing, trimming, joining and converting FIT, GPX and TCX activity files. Files stay on your device. No account is required.
 
-## Status
+## Preview the design
 
-Early UI exploration. This repository currently contains only the initial interactive **guided pipeline mockup** (`index.html`) with working light and dark mode. File processing and exports are currently mocked.
+Open [the interactive mockup](design/mockups.html) directly in a browser. It starts with **A · Field guide**, the selected design. Choose a scenario to explore a split recording, review repairs or see a warning before a conversion drops data.
 
-## Preview
+The mockup simulates file processing and downloads. It needs no build step or external dependencies. The [original mockup](index.html) is available for reference.
 
-Open [`index.html`](index.html) directly in any browser (no build step or external dependencies required).
+## Planned workflow
 
-## Planned Features
+1. **Files** — Add recordings and check their distance, duration, health and any gaps between them.
+2. **Repair** — Fix GPS jumps, duplicate points and values that should be whole numbers.
+3. **Trim & Join** — Adjust the start and end, then choose which data to keep.
+4. **Export** — Review the output format and any data loss. Multiple recordings become one file on export, with pauses preserved.
 
-- **Ingest:** Drag-and-drop `.fit`, `.gpx`, and `.tcx` files locally (no uploads)
-- **Repair:** Detect and fix GPS teleport spikes, paused timestamp gaps, duplicate trackpoints, and noisy elevation
-- **Trim & Privacy:** Crop start/end points and optionally trim a privacy zone around start/home
-- **Merge:** Combine split activities with configurable gap handling
-- **Convert & Export:** Save clean `.gpx`, `.tcx`, or `.fit` output while preserving supported sensor streams (HR, cadence, power, laps)
+See the [design document](DESIGN.md) for interface decisions and the [product spec](SPEC.md) for v1 requirements.

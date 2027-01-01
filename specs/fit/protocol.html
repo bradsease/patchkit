@@ -1,0 +1,1630 @@
+<h1 id="flexibleandinteroperabledatatransferfitprotocol">Flexible and Interoperable Data Transfer (FIT) Protocol</h1>
+
+<h1 id="introduction">Introduction</h1>
+
+<p>The Flexible and Interoperable Data Transfer (FIT) protocol is a format designed specifically for the storing and sharing of data that originates from sport, fitness and health devices. It is specifically designed to be compact, interoperable and extensible. This section describes the FIT file structure and interpretation.</p>
+
+<p>The FIT protocol defines a set of data storage templates (FIT messages) that can be used to store information such as user profiles and activity data in files. Any FIT-compliant device can interpret a FIT file from any other FIT-compliant device. A software development kit (SDK) is available for download to generate code and libraries specific to a product&#8217;s requirements. The SDK enables efficient use of a binary format at the embedded level, to significantly reduce the development effort and allow for rapid product development.</p>
+
+<p>The following example use case illustrates one way that the FIT protocol is used to transfer activity data acquired during exercise to a fitness platform. (Figure 1):</p>
+
+<ol>
+<li>ANT+ Sensors measure parameters such as heart rate and running speed</li>
+<li>Data is broadcast in real time, using interoperable ANT+ data formats</li>
+<li>Session events and real time activity data is collected and saved into a FIT file on a display device</li>
+<li>The FIT file is transferred from the device using Bluetooth, WiFi, or ANT-FS</li>
+</ol>
+
+<p>The FIT data may be used directly on the PC or transferred to internet applications</p>
+
+<figure>
+<img src="resources/fitprotocol_figure01.png" class="imgClass" title="Figure 1. Data flow between devices using FIT protocol"></img>
+<figcaption>Figure 1. Data flow between devices using FIT protocol.</figcaption>
+</figure>
+
+<p>After the initial wireless sensor data is collected, the FIT protocol provides a consistent format allowing all devices in the subsequent chain to share and use the data.</p>
+
+<p>The FIT file protocol was designed to provide:</p>
+
+<ul>
+<li>Interoperability of device data across various device platforms</li>
+<li>Scalability from small embedded targets to large web databases</li>
+<li>Forward compatibility, allowing the protocol to grow and retain existing functionality</li>
+<li>Automated compatibility across platforms of different native endianness</li>
+</ul>
+
+<p>The FIT file protocol consists of:</p>
+
+<ul>
+<li>A file structure</li>
+<li>A global list of FIT messages and FIT, fields together with their defined data types</li>
+<li>Software Development Kit (SDK) to configure target products and generate the necessary FIT code and libraries</li>
+</ul>
+
+<h1 id="overviewofthefitfileprotocol">Overview of the FIT File Protocol</h1>
+
+<p>A FIT file contains a series of records that, in turn, contain a header and content. The record content is either a definition message that is used to specify upcoming data, or a data message that contains a series of data-filled fields (Figure 2). The FIT protocol defines the type and content of messages, the data format of each message&#8217;s field, and methods of compressing data (if applicable).</p>
+
+<figure>
+<img src="resources/fitprotocol_figure02.png" class="imgClass" title="Figure 2. Basic FIT File components"></img>
+<figcaption>Figure 2. Basic FIT File components.</figcaption>
+</figure>
+
+<h2 id="fitprofiles">FIT Profiles</h2>
+
+<p>There are two types of FIT profiles: global and product. All available FIT messages are outlined in the <em>Global FIT Profile</em>. This is then broken down into smaller subset, <em>Product Profiles,</em> outlining product-specific FIT messages (Figure 3).</p>
+
+<figure>
+<img src="resources/fitprotocol_figure03.png" class="imgClass" title="Figure 3. Components of Global and Product FIT Profiles"></img>
+<figcaption>Figure 3. Components of Global and Product FIT Profiles.</figcaption>
+</figure>
+
+<p>Each profile consists of system configuration information, defined FIT messages and fields, base data types, and FIT data types (Figure 3).</p>
+
+<h3 id="globalprofile">Global Profile</h3>
+
+<p>The <em>Global FIT Profile</em> is maintained by Garmin International, Inc. and consists of the complete collection of available system configurations, FIT messages, fields, and data types as described below:</p>
+
+<ul>
+<li>System Configurations: these describe system parameters such as byte endianness and alignment. The FIT protocol supports multiple system configurations</li>
+<li>FIT Messages: these define the FIT fields contained within each FIT message</li>
+<li>FIT Message Fields: these define the base type and format of data within each FIT field</li>
+<li>FIT Types: these describe the FIT field as a specific type of FIT variable (unsigned char, signed short, etc)</li>
+</ul>
+
+<p>New configurations, messages, and data types may be added as new versions of the SDK are released. Users should not modify existing definitions found in the global profile. Additions may be requested by contacting Garmin International, Inc. at www.thisisant.com.</p>
+
+<p>The relationships between FIT messages, fields, and base types are illustrated in Figure 4.</p>
+
+<figure>
+<img src="resources/fitprotocol_figure04.png" class="imgClass" title="Figure 4. FIT message, field and base type structure"></img>
+<figcaption>Figure 4. FIT message, field, and base type structure.</figcaption>
+</figure>
+
+<h3 id="productprofile">Product Profile</h3>
+
+<p>Not all messages defined in the global FIT profile will be relevant to a particular application. A <em>Product Profile</em> is an application specific subset of the Global Profile that defines only the necessary data messages in the configuration of the product&#8217;s architecture (Figure 3). An SDK is available to allow the developer to select the desired system configuration and relevant data messages and then generate application specific FIT code.</p>
+
+<p>Custom messages may be defined in the manufacturer specific message range (0xFF00&#8211;0xFFFE). Information contained in manufacturer specific messages will generally not be interoperable, since other applications will not have knowledge of them.</p>
+
+<p>Two different FIT devices may use different product profiles or versions of the complete Global Profile. This may result in one device receiving a FIT message that it does not recognize. When this occurs, the FIT file is maintained in its entirety and any unrecognized messages are simply ignored by the decoder without interrupting the operation of the receiving device, or causing any errors. Similarly, if a device does not receive data that it may expect, it will simply fill those fields with an invalid value rather than creating errors. In this way, the FIT protocol will ensure compatibility across devices that may not have the exact same profiles implemented. These compatibility processes are discussed in more detail in later sections.</p>
+
+<h2 id="fitfileprotocol">FIT File Protocol</h2>
+
+<p>The FIT protocol defines the process for which profiles are implemented and files are transferred. Figure 5 provides an overview of the FIT process. Typically, ANT+ broadcast data is collected by a display device. The display device would then encode the data into the FIT file format according to its product profile (i.e. product profile 1). The FIT file is then transferred to another device which would then decode the received files according to its own implemented product profile (i.e. product profile 2).</p>
+
+<figure>
+<img src="resources/fitprotocol_figure05.png" class="imgClass" title="Figure 5. Overview of the FIT File protocol"></img>
+<figcaption>Figure 5. Overview of the FIT File protocol.</figcaption>
+</figure>
+
+<p>Incoming data such as settings, events and sensor data are written into FIT message fields according to the formats defined by the device&#8217;s product profiles. The FIT encoding process is optimized, such that only valid fields are written to the file. The file can then be transferred to another FIT device. When the data is used by the receiving device, it is decoded according to its implemented product profiles, which relate the received FIT messages to the global FIT message list. The decoded values will then be passed as structures or objects to the application.</p>
+
+<p>The SDK code will resolve native endianness, reconstruct timestamp information and fill all message fields appropriately. If there is a difference in profile version between the two devices, any missing data will be set to invalid or default values as defined in the FIT protocol, and any unknown messages or data will be ignored. The FIT file is maintained in its original form for transfer to other devices, if desired.</p>
+
+<h2 id="fitfilestructure">FIT File Structure</h2>
+
+<p>All FIT files have the same structure which consists of a File Header, a main Data Records section that contains the encoded FIT messages, followed by a 2 byte CRC (Figure 6.a).</p>
+
+<figure>
+<img src="resources/fitprotocol_figure06.png" class="imgClass" title="Figure 6 (a) The FIT file structure (b) Data Record types"></img>
+<figcaption>Figure 6. (a) The FIT file structure (b) Data Record types.</figcaption>
+</figure>
+
+<h3 id="fileheader">File Header</h3>
+
+<p>The file header provides information about the FIT File. The minimum size of the file header is 12 bytes including protocol and profile version numbers, the amount of data contained in the file and data type signature. The 12 byte header is considered legacy, using the 14 byte header is preferred. The header size should always be decoded before attempting to interpret a FIT file, Garmin International, Inc. may extend the header as necessary. Computing the CRC is optional when using a 14 byte file header, it is permissible to set it to 0x0000. Including the CRC in the file header allows the CRC of the file to be computed as the file is being written when the amount of data to be contained in the file is not known. Table 1 outlines the FIT file header format.</p>
+
+<p>Table 1. Byte Description of File Header</p>
+
+<table>
+<colgroup>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:left;"/>
+</colgroup>
+
+<thead>
+<tr>
+	<th style="text-align:center;"> <strong>Byte</strong> </th>
+	<th style="text-align:center;"> <strong>Parameter</strong> </th>
+	<th style="text-align:center;"> <strong>Size (Bytes)</strong> </th>
+	<th style="text-align:left;"> <strong>Description</strong> </th>
+</tr>
+</thead>
+
+<tbody>
+<tr>
+	<td style="text-align:center;"> 0 </td>
+	<td style="text-align:center;"> Header Size </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:left;"> Indicates the length of this file header including header size. Minimum size is 12. This may be increased in future to add additional optional information</td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:center;"> Protocol Version </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:left;"> Protocol version number as provided in SDK </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 2 </td>
+	<td style="text-align:center;"> Profile Version LSB </td>
+	<td style="text-align:center;"> 2 </td>
+	<td style="text-align:left;"> Profile version number as provided in SDK </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 3 </td>
+	<td style="text-align:center;"> Profile Version MSB </td>
+	<td style="text-align:center;"> </td>
+	<td style="text-align:left;"> </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 4 </td>
+	<td style="text-align:center;"> Data Size LSB </td>
+	<td style="text-align:center;"> 4 </td>
+	<td style="text-align:left;"> Length of the Data Records section in bytesDoes not include Header or CRC </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 5 </td>
+	<td style="text-align:center;"> Data Size </td>
+	<td style="text-align:center;"> </td>
+	<td style="text-align:left;"> </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 6 </td>
+	<td style="text-align:center;"> Data Size </td>
+	<td style="text-align:center;"> </td>
+	<td style="text-align:left;"> </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 7 </td>
+	<td style="text-align:center;"> Data Size MSB </td>
+	<td style="text-align:center;"> </td>
+	<td style="text-align:left;"> </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 8 </td>
+	<td style="text-align:center;"> Data Type Byte[0] </td>
+	<td style="text-align:center;"> 4 </td>
+	<td style="text-align:left;"> ASCII values for &#8220;.FIT&#8221;. A FIT binary file opened with a text editor will contain a readable &#8220;.FIT&#8221; in the first line. </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 9 </td>
+	<td style="text-align:center;"> Data Type Byte[1] </td>
+	<td style="text-align:center;"> </td>
+	<td style="text-align:left;"> </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 10 </td>
+	<td style="text-align:center;"> Data Type Byte[2] </td>
+	<td style="text-align:center;"> </td>
+	<td style="text-align:left;"> </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 11 </td>
+	<td style="text-align:center;"> Data Type Byte[3] </td>
+	<td style="text-align:center;"> </td>
+	<td style="text-align:left;"> </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 12 </td>
+	<td style="text-align:center;"> CRC LSB </td>
+	<td style="text-align:center;"> 2 </td>
+	<td style="text-align:left;"> Contains the value of the CRC (see <a href="#crc">CRC</a> ) of Bytes 0 through 11, or may be set to 0x0000. This field is optional. </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 13 </td>
+	<td style="text-align:center;"> CRC MSB </td>
+	<td style="text-align:center;"> </td>
+	<td style="text-align:left;"> </td>
+</tr>
+</tbody>
+</table>
+
+<h3 id="crc">CRC</h3>
+
+<p>The final 2 bytes of a FIT file contain a 16 bit CRC in little endian format. The CRC is computed as follows:</p>
+
+<div class="preDiv"><pre class="preCode"><code>FIT_UINT16 FitCRC_Get16(FIT_UINT16 crc, FIT_UINT8 byte)
+{
+   static const FIT_UINT16 crc_table[16] =
+   {
+      0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401,
+      0xA001, 0x6C00, 0x7800, 0xB401, 0x5000, 0x9C01, 0x8801, 0x4400
+   };
+   FIT_UINT16 tmp;
+
+   // compute checksum of lower four bits of byte
+   tmp = crc_table[crc &amp; 0xF];
+   crc = (crc &gt;&gt; 4) &amp; 0x0FFF;
+   crc = crc ^ tmp ^ crc_table[byte &amp; 0xF];
+
+   // now compute checksum of upper four bits of byte
+   tmp = crc_table[crc &amp; 0xF];
+   crc = (crc &gt;&gt; 4) &amp; 0x0FFF;
+   crc = crc ^ tmp ^ crc_table[(byte &gt;&gt; 4) &amp; 0xF];
+
+   return crc;
+}
+</code></pre></div>
+
+<h3 id="datarecords">Data Records</h3>
+
+<p>The data records in the FIT file are the main content and purpose of the FIT protocol. There are two kinds of data records:</p>
+
+<p><strong>Definition Messages:</strong> these define the upcoming data messages. A definition message will define a local message type and associate it to a specific FIT message, and then designate the byte alignment and field contents of the upcoming data message.</p>
+
+<p><strong>Data Messages:</strong> these contain a local message type and populated data fields in the format described by the preceding definition message. The definition message and its associated data messages will have matching local message types. There are two types of data message:</p>
+
+<ul>
+<li>Normal Data Message</li>
+<li>Compressed Timestamp Data Message</li>
+</ul>
+
+<p>These messages will be further explained in the <a href="#recordformat">Record Format</a> section. All records contain a 1 byte Record Header that indicates whether the Record Content is a definition message, a normal data message or a compressed timestamp data message (Figure 6.b). The lengths of the records vary in size depending on the number and size of fields within them.</p>
+
+<p>All data messages are handled locally, and the definition messages are used to associate local data message types to the global FIT message profile. For example, a definition message may specify that data messages of local message type 0 are Global FIT &#8216;lap&#8217; messages (Figure 7). The definition message also specifies which of the &#8216;lap&#8217; fields are included in the data messages (start_time, start_position_lat, start_position_long, end_position_lat, end_position_long), and the format of the data in those fields. As a result, data messages can be optimized to contain only data, and the local message type is referenced in the header. Data messages are referenced to local message type.</p>
+
+<figure>
+<img src="resources/fitprotocol_figure07.png" class="imgClass" title="Figure 7 Definition message assigns Global FIT message to local message 0"></img>
+<figcaption>Figure 7. Definition message assigns Global FIT message to local message 0.</figcaption>
+</figure>
+
+<h3 id="chainedfitfiles">Chained FIT files</h3>
+
+<p>The FIT protocol allows for multiple FIT files to be chained together in a single FIT file. Each FIT file in the chain must be a properly formatted FIT file (header, data records, CRC).</p>
+
+<figure>
+<img src="resources/fitprotocol_figure08.png" class="imgClassSm" title="Figure 7 Chained FIT Files"></img>
+<figcaption>Figure 8. Chained FIT Files.</figcaption>
+</figure>
+
+<h1 id="recordformat">Record Format</h1>
+
+<p>A FIT record consists of two parts: a Record Header and the Record Content. The record header indicates whether the record content contains a definition message, a normal data message or a compressed timestamp data message. The record header also has a Local Message Type field that references the local message in the data record to its global FIT message.</p>
+
+<h2 id="recordheaderbyte">Record Header Byte</h2>
+
+<p>The Record Header is a one byte bit field. There are actually two types of record headers: <em>normal header</em> and <em>compressed timestamp header</em>. The header type is indicated in the most significant bit (msb) of the record header. The normal header identifies whether the record is a definition or data message, and identifies the local message type. A compressed timestamp header is a special compressed header that may also be used with some local data messages to allow a compressed time format.</p>
+
+<h3 id="normalheader">Normal Header</h3>
+
+<p>A value of 0 in Bit 7 of the record header indicates that this is a Normal Header. The bit field description for a normal header is shown below in Table 2.</p>
+
+<p>Table 2. Normal Header Bit Field Description</p>
+
+<table>
+<colgroup>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:left;"/>
+</colgroup>
+
+<thead>
+<tr>
+	<th style="text-align:center;"> <strong>Bit</strong> </th>
+	<th style="text-align:center;"> <strong>Value</strong> </th>
+	<th style="text-align:left;"> <strong>Description</strong> </th>
+</tr>
+</thead>
+
+<tbody>
+<tr>
+	<td style="text-align:center;"> 7 </td>
+	<td style="text-align:center;"> 0 </td>
+	<td style="text-align:left;"> Normal Header </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 6 </td>
+	<td style="text-align:center;"> 0 or 1 </td>
+	<td style="text-align:left;"> Message Type<br/>1: Definition Message<br/>0: Data Message </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 5 </td>
+	<td style="text-align:center;"> 0 (default) </td>
+	<td style="text-align:left;"> Message Type Specific </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 4 </td>
+	<td style="text-align:center;"> 0 </td>
+	<td style="text-align:left;"> Reserved </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 0 - 3 </td>
+	<td style="text-align:center;"> 0 - 15 </td>
+	<td style="text-align:left;"> Local Message Type </td>
+</tr>
+</tbody>
+</table>
+
+<h4 id="messagetype">Message Type</h4>
+
+<p>The message type indicates whether the record contains a definition or data message.</p>
+
+<h4 id="messagetypespecific">Message Type Specific</h4>
+
+<p>The value in bit 5 of a normal header changes based on if we are writing a Definition or Data Message</p>
+
+<h5 id="definition">Definition</h5>
+
+<p>If the bit is set the message contains extended definitions for developer data. The details of developer data are highlighted in 4.2.1.5.</p>
+
+<h5 id="data">Data</h5>
+
+<p>Reserved in data messages and should be set to 0.</p>
+
+<h4 id="datamessageheader">Data Message Header</h4>
+
+<h5 id="localmessagetype">Local Message Type</h5>
+
+<p>The Local Message Type is used to create an association between the definition message, data message and the FIT message in the Global FIT Profile.</p>
+
+<p><strong>Definition Message</strong> : In a definition message, the local message type is assigned to a Global FIT Message Number (mesg_num) relating the local messages to their respective FIT messages</p>
+
+<p><strong>Data Message</strong> : The local message type associates a data message to its respective definition message, and hence, its' global FIT message. A data message will follow the format as specified in its definition message of matching local message type.</p>
+
+<p><strong>Local Message Types can be redefined within a single FIT file</strong>, please refer to <a href="#redefininglocalmessagetypes">Redefining Local Message Types</a> for best practices when using a single local message type for different records.</p>
+
+<p><strong>Example:</strong></p>
+
+<p>Figure 9 shows an example of using data records with normal headers to designate definition and respective data messages for recording FIT &#8216;record&#8217; and &#8216;lap&#8217; messages.</p>
+
+<figure>
+<img src="resources/fitprotocol_figure09.png" class="imgClass" title="Figure 9 Normal Headers: example definition and data messages"></img>
+<figcaption>Figure 9. Normal Headers: example definition and data messages.</figcaption>
+</figure>
+
+<h3 id="compressedtimestampheader">Compressed Timestamp Header</h3>
+
+<p>The compressed timestamp header is a special form of record header that allows some timestamp information to be placed within the record header, rather than within the record content. In applicable use cases, this allows data to be recorded without the need of a 4 byte timestamp in every data record. The bit field description of a compressed timestamp header is shown in Table 3 below.</p>
+
+<p>Table 3. Compressed Timestamp Header Bit Field Description</p>
+
+<table>
+<colgroup>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:left;"/>
+</colgroup>
+
+<thead>
+<tr>
+	<th style="text-align:center;"> <strong>Bit</strong> </th>
+	<th style="text-align:center;"> <strong>Value</strong> </th>
+	<th style="text-align:left;"> <strong>Description</strong> </th>
+</tr>
+</thead>
+
+<tbody>
+<tr>
+	<td style="text-align:center;"> 7 </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:left;"> Compressed Timestamp Header </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 5 – 6 </td>
+	<td style="text-align:center;"> 0 - 3 </td>
+	<td style="text-align:left;"> Local Message Type </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 0 - 4 </td>
+	<td style="text-align:center;"> 0 - 31 </td>
+	<td style="text-align:left;"> Time Offset (seconds) </td>
+</tr>
+</tbody>
+</table>
+
+<p>Note this type of record header is used for a data message only.</p>
+
+<h4 id="localmessagetype">Local Message Type</h4>
+
+<p>In order to compress the header, only 2 bits are allocated for the local message type. As a result, the use of this special header is restricted to local message types 0&#8211;3, and cannot be used for local message types 4&#8211;15. The local message type can be redefined within a single FIT file, please refer to <a href="#redefininglocalmessagetypes">Redefining Local Message Types</a> for more details.</p>
+
+<h4 id="timeoffset">Time Offset</h4>
+
+<p>The five least significant bits (lsb) of the header represent the compressed timestamp, in seconds, from a fixed time reference. The time resolution is not configurable. The fixed time reference is provided in the form of any FIT message containing a full, four byte timestamp recorded prior to the use of the compressed timestamp header (see example). The 5-bit time offset rolls over every 32 seconds; hence, it is necessary that any two consecutive compressed timestamp records be measured less than 32 seconds apart.</p>
+
+<p>The actual timestamp value is determined by concatenating the most significant 27 bits of the previous timestamp value and the 5 bit value of the time offset field. Rollover must be taken into account such that:</p>
+
+<p><strong>If Time Offset &gt;= (Previous Timestamp)&amp;0x0000001F</strong> (i.e. offset value is greater than least significant 5 bits of previous timestamp):</p>
+
+<p>Timestamp = (Previous timestamp) &amp; 0xFFFFFFE0 + Time Offset</p>
+
+<p><strong>If Time Offset &lt; (Previous Timestamp) &amp; 0x0000001F</strong> (i.e. offset is less than least significant 5 bits of previous timestamp):</p>
+
+<p>Timestamp = (Previous timestamp) &amp; 0xFFFFFFE0 + Time Offset + 0x20</p>
+
+<p>The addition of 0x20 accounts for the rollover event</p>
+
+<p>Refer to Figure 10 for an example of using compressed timestamp headers. In this example, local message type 0 is used to define a message containing a both a timestamp field and multiple data fields (Record 1). Local message type 1 defines a message containing only data fields (Record 2).</p>
+
+<p>Record 3 is a data message which includes a timestamp value of 0xXXXXXX3B. For the purpose of this example, the values of the upper 3 bytes do not change and are set as 0xXX &#8216;don&#8217;t care&#8217; values.</p>
+
+<p>Record 4 is a data message using a compressed timestamp header. As the Time Offset value is the same as the 5 least significant bits of the previous timestamp, the calculated timestamp for record 4 is 0xXXXXXX3B.</p>
+
+<p>Record 5 is another data message using a compressed timestamp header. The Time Offset value is greater than the 5 least significant bits of the previous timestamp by 2 seconds, so the calculated timestamp for record 5 becomes 0xXXXXXX3D.</p>
+
+<p>Record 6 Time Offset value is 00010, which is smaller than the 5 least significant bits of the previous timestamp (5 lsb of 0xXXXXXX3D is 11101), indicating a rollover event has occurred. Therefore, the timestamp becomes 0xXXXXXX42.</p>
+
+<p>Similarly, record 7 shows an increase in time of 3 seconds and the timestamp becomes 0xXXXXXX45, and record 8 shows a rollover event resulting in a timestamp of 0xXXXXXX61.</p>
+
+<p>Finally, if a new data message containing a timestamp is recorded (i.e. record 9), then this becomes the new time reference for any subsequent compressed timestamp data records, such as records 10 and 11.</p>
+
+<figure>
+<img src="resources/fitprotocol_figure10.png" class="imgClass" title="Figure 10 Compressed Timestamp Header Example"></img>
+<figcaption>Figure 10. Compressed Timestamp Header Example.</figcaption>
+</figure>
+
+<h2 id="recordcontent">Record Content</h2>
+
+<p>The record content contains one of two messages:</p>
+
+<ul>
+<li>Definition Message: this describes the architecture, format, and fields of upcoming data messages</li>
+<li>Data Message: this contains data that is formatted according to a preceding definition message</li>
+</ul>
+
+<p>Definition and data messages are associated through the local message type. A data message must always be specified by a definition message before it can be used in a FIT file. If a data message is sent without first being defined, it will cause a decode error and the data will not be interpreted. Definition messages are used by the conversion tools to interpret subsequent data messages contained in a FIT file. For more details see <a href="#bestpractices">Best Practices</a></p>
+
+<h3 id="definitionmessage">Definition Message</h3>
+
+<p>The definition message is used to create an association between the local message type contained in the record header, and a Global Message Number (mesg_num) that relates to the global FIT message.</p>
+
+<figure>
+<img src="resources/fitprotocol_figure11.png" class="imgClass" title="Figure 11 Definition Message Structure"></img>
+<figcaption>Figure 11. Definition Message Structure.</figcaption>
+</figure>
+
+<figure>
+<img src="resources/fitprotocol_figure12.png" class="imgClass" title="Figure 12 Definition Message with Developer Data Structure"></img>
+<figcaption>Figure 12. Definition Message with Developer Data Structure.</figcaption>
+</figure>
+
+<p>Definition messages are extended to include additional Developer Field Definitions if the Developer Data flag is set in the record header.</p>
+
+<p>The record contents of a definition message are outlined in Table 4 below.</p>
+
+<p><strong>Table 4. Definition Message Contents</strong></p>
+
+<table>
+<colgroup>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:left;"/>
+</colgroup>
+
+<thead>
+<tr>
+	<th style="text-align:center;"> <strong>Byte</strong> </th>
+	<th style="text-align:center;"> <strong>Description</strong> </th>
+	<th style="text-align:center;"> <strong>Length</strong> </th>
+	<th style="text-align:left;"> <strong>Value</strong> </th>
+</tr>
+</thead>
+
+<tbody>
+<tr>
+	<td style="text-align:center;"> 0 </td>
+	<td style="text-align:center;"> Reserved </td>
+	<td style="text-align:center;"> 1 Byte </td>
+	<td style="text-align:left;"> 0 </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:center;"> Architecture </td>
+	<td style="text-align:center;"> 1 Byte </td>
+	<td style="text-align:left;"> Architecture Type<br>0: Definition and Data Messages are Little Endian<br>1: Definition and Data Message are Big Endian </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 2&#8211;3 </td>
+	<td style="text-align:center;"> Global Message Number </td>
+	<td style="text-align:center;"> 2 Bytes </td>
+	<td style="text-align:left;"> 0:65535 – Unique to each message <br>*Endianness of this 2 Byte value is defined in the Architecture byte </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 4 </td>
+	<td style="text-align:center;"> Fields </td>
+	<td style="text-align:center;"> 1 Byte </td>
+	<td style="text-align:left;"> Number of fields in the Data Message </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 5 –4 + Fields * 3 </td>
+	<td style="text-align:center;"> Field Definition </td>
+	<td style="text-align:center;"> 3 Bytes (per Field) </td>
+	<td style="text-align:left;"> See Field Definition Contents (Table 5) </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 5 + Fields * 3 </td>
+	<td style="text-align:center;"> # Developer Fields </td>
+	<td style="text-align:center;"> 1 Byte </td>
+	<td style="text-align:left;"> Number of Self Descriptive fields in the Data Message(Only if Developer Data Flag is set) </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 6 + Fields * 3 - END </td>
+	<td style="text-align:center;"> Developer Field Definition </td>
+	<td style="text-align:center;"> 3 bytes (per Field) </td>
+	<td style="text-align:left;"> See Developer Data Field Definition Contents (Table 8) </td>
+</tr>
+</tbody>
+</table>
+
+<h4 id="architecturetype">Architecture Type</h4>
+
+<p>The Architecture Type describes whether the system architecture is big or little endian. All data in the related definition and upcoming data message will follow this format.</p>
+
+<h4 id="globalmessagenumber">Global Message Number</h4>
+
+<p>The Global Message Number relates to the Global FIT Message. For example, the Global FIT Message &#8216;Record&#8217; has the global message number &#8216;20&#8217;. All Global Message Numbers are found in the mesg_num base type defined in the SDK.</p>
+
+<h4 id="fields">Fields</h4>
+
+<p>Fields defines the number of FIT fields that will be included in the data message. For example, if a given FIT message had 10 defined FIT fields, the application may only choose to send 4 of those FIT fields in the data message. In this case, the Fields byte would be set to &#8216;4&#8217;. All FIT messages and their respective fields are listed in the global FIT profile.</p>
+
+<h4 id="fielddefinition">Field Definition</h4>
+
+<p>The Field Definition bytes are used to specify which FIT fields of the global FIT message are to be included in the upcoming data message in this instance. Any subsequent data messages of a particular local message type are considered to be using the format described by the definition message of matching local message type. All FIT messages and their respective FIT fields are listed in the global FIT profile. Each Field Definition consists of 3 bytes as detailed in Table 5. Refer to Figure 14 for an example definition message.</p>
+
+<p><strong>Table 5. Field Definition Contents</strong></p>
+
+<table>
+<colgroup>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:left;"/>
+</colgroup>
+
+<thead>
+<tr>
+	<th style="text-align:center;"> <strong>Byte</strong> </th>
+	<th style="text-align:center;"> <strong>Name</strong> </th>
+	<th style="text-align:left;"> <strong>Description</strong> </th>
+</tr>
+</thead>
+
+<tbody>
+<tr>
+	<td style="text-align:center;"> 0 </td>
+	<td style="text-align:center;"> Field Definition Number </td>
+	<td style="text-align:left;"> Defined in the Global FIT profile for the specified FIT message </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:center;"> Size </td>
+	<td style="text-align:left;"> Size (in bytes) of the specified FIT message&#8217;s field </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 2 </td>
+	<td style="text-align:center;"> Base Type </td>
+	<td style="text-align:left;"> Base type of the specified FIT message&#8217;s field </td>
+</tr>
+</tbody>
+</table>
+
+<h5 id="fielddefinitionnumber">Field Definition Number</h5>
+
+<p>The Field Definition Number uniquely identifies a specific FIT field of the given FIT message. The field definition numbers for each global FIT message are provided in the SDK. 255 represents an invalid field number.</p>
+
+<h5 id="size">Size</h5>
+
+<p>The Size indicates the size of the defined field in bytes. The size may be a multiple of the underlying FIT Base Type size indicating the field contains multiple elements represented as an array.</p>
+
+<h5 id="basetype">Base Type</h5>
+
+<p>Base Type describes the FIT field as a specific type of FIT variable (unsigned char, signed short, etc). This allows the FIT decoder to appropriately handle invalid or unknown data of this type. The format of the base type bit field is shown below in Table 6. All available Base Types are fully defined in the fit.h file included in the SDK.</p>
+
+<p><strong>Table 6. Definition Message Contents</strong></p>
+
+<table>
+<colgroup>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:left;"/>
+</colgroup>
+
+<thead>
+<tr>
+	<th style="text-align:center;"> <strong>Bit</strong> </th>
+	<th style="text-align:center;"> <strong>Name</strong> </th>
+	<th style="text-align:left;"> <strong>Description</strong> </th>
+</tr>
+</thead>
+
+<tbody>
+<tr>
+	<td style="text-align:center;"> 7 </td>
+	<td style="text-align:center;"> Endian Ability </td>
+	<td style="text-align:left;"> 0 - for single byte data <br>1 - if base type has endianness (i.e. base type is 2 or more bytes) </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 5&#8211;6 </td>
+	<td style="text-align:center;"> Reserved </td>
+	<td style="text-align:left;"> Reserved </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 0&#8211;4 </td>
+	<td style="text-align:center;"> Base Type Number </td>
+	<td style="text-align:left;"> Number assigned to Base Type (provided in SDK) </td>
+</tr>
+</tbody>
+</table>
+
+<p>When the decoder encounters unknown or invalid data, it will assign an invalid value according to the designated base type. Base type numbers (bits 0:4) and their invalid values can also be found in the fit.h file provided in the SDK and as listed in Table 7 below.</p>
+
+<p><strong>Table 7. FIT Base Types and Invalid Values</strong></p>
+
+<table>
+<colgroup>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:left;"/>
+</colgroup>
+
+<thead>
+<tr>
+	<th style="text-align:center;"> <strong>Base Type # </strong></th>
+	<th style="text-align:center;">Endian Ability </th>
+	<th style="text-align:center;"> <strong>Base Type Field</strong> </th>
+	<th style="text-align:center;"> <strong>Type Name </strong></th>
+	<th style="text-align:center;">Invalid Value</th>
+	<th style="text-align:center;">Size (Bytes) </th>
+	<th style="text-align:left;"> <strong>Comment</strong> </th>
+</tr>
+</thead>
+
+<tbody>
+<tr>
+	<td style="text-align:center;"> 0 </td>
+	<td style="text-align:center;"> 0 </td>
+	<td style="text-align:center;"> 0x00 </td>
+	<td style="text-align:center;"> enum </td>
+	<td style="text-align:center;"> 0xFF </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:left;"> </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:center;"> 0 </td>
+	<td style="text-align:center;"> 0x01 </td>
+	<td style="text-align:center;"> sint8 </td>
+	<td style="text-align:center;"> 0x7F </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:left;"> 2&#8217;s complement format </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 2 </td>
+	<td style="text-align:center;"> 0 </td>
+	<td style="text-align:center;"> 0x02 </td>
+	<td style="text-align:center;"> uint8 </td>
+	<td style="text-align:center;"> 0xFF </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:left;"> </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 3 </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:center;"> 0x83 </td>
+	<td style="text-align:center;"> sint16 </td>
+	<td style="text-align:center;"> 0x7FFF </td>
+	<td style="text-align:center;"> 2 </td>
+	<td style="text-align:left;"> 2&#8217;s complement format </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 4 </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:center;"> 0x84 </td>
+	<td style="text-align:center;"> uint16 </td>
+	<td style="text-align:center;"> 0xFFFF </td>
+	<td style="text-align:center;"> 2 </td>
+	<td style="text-align:left;"> </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 5 </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:center;"> 0x85 </td>
+	<td style="text-align:center;"> sint32 </td>
+	<td style="text-align:center;"> 0x7FFFFFFF </td>
+	<td style="text-align:center;"> 4 </td>
+	<td style="text-align:left;"> 2&#8217;s complement format </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 6 </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:center;"> 0x86 </td>
+	<td style="text-align:center;"> uint32 </td>
+	<td style="text-align:center;"> 0xFFFFFFFF </td>
+	<td style="text-align:center;"> 4 </td>
+	<td style="text-align:left;"> </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 7 </td>
+	<td style="text-align:center;"> 0 </td>
+	<td style="text-align:center;"> 0x07 </td>
+	<td style="text-align:center;"> string </td>
+	<td style="text-align:center;"> 0x00 </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:left;"> Null terminated string encoded in UTF-8 format </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 8 </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:center;"> 0x88 </td>
+	<td style="text-align:center;"> float32 </td>
+	<td style="text-align:center;"> 0xFFFFFFFF </td>
+	<td style="text-align:center;"> 4 </td>
+	<td style="text-align:left;"> </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 9 </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:center;"> 0x89 </td>
+	<td style="text-align:center;"> float64 </td>
+	<td style="text-align:center;"> 0xFFFFFFFFFFFFFFFF </td>
+	<td style="text-align:center;"> 8 </td>
+	<td style="text-align:left;"> </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 10 </td>
+	<td style="text-align:center;"> 0 </td>
+	<td style="text-align:center;"> 0x0A </td>
+	<td style="text-align:center;"> uint8z </td>
+	<td style="text-align:center;"> 0x00 </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:left;"> </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 11 </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:center;"> 0x8B </td>
+	<td style="text-align:center;"> uint16z </td>
+	<td style="text-align:center;"> 0x0000 </td>
+	<td style="text-align:center;"> 2 </td>
+	<td style="text-align:left;"> </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 12 </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:center;"> 0x8C </td>
+	<td style="text-align:center;"> uint32z </td>
+	<td style="text-align:center;"> 0x00000000 </td>
+	<td style="text-align:center;"> 4 </td>
+	<td style="text-align:left;"> </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 13 </td>
+	<td style="text-align:center;"> 0 </td>
+	<td style="text-align:center;"> 0x0D </td>
+	<td style="text-align:center;"> byte </td>
+	<td style="text-align:center;"> 0xFF </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:left;"> Array of bytes. Field is invalid if all bytes are invalid. </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 14 </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:center;"> 0x8E </td>
+	<td style="text-align:center;"> sint64 </td>
+	<td style="text-align:center;"> 0x7FFFFFFFFFFFFFFF </td>
+	<td style="text-align:center;"> 8 </td>
+	<td style="text-align:left;"> 2&#8217;s complement format </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 15 </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:center;"> 0x8F </td>
+	<td style="text-align:center;"> uint64 </td>
+	<td style="text-align:center;"> 0xFFFFFFFFFFFFFFFF </td>
+	<td style="text-align:center;"> 8 </td>
+	<td style="text-align:left;"> </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 16 </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:center;"> 0x90 </td>
+	<td style="text-align:center;"> uint64z </td>
+	<td style="text-align:center;"> 0x0000000000000000 </td>
+	<td style="text-align:center;"> 8 </td>
+	<td style="text-align:left;"> </td>
+</tr>
+</tbody>
+</table>
+
+<h4 id="developerdatafielddescription">Developer Data Field Description</h4>
+
+<p>Developer data fields allow for files to define the meaning of data without requiring changes to the FIT profile being used. Rather than having information like Field Name, Units, and Base Type encoded into the profile this information is included in 2 special global messages that act as meta-data for the decode process. The developer data field description is used to map data within a data message to the appropriate meta-data.</p>
+
+<p><strong>Table 8 – Developer Field Description</strong></p>
+
+<table>
+<colgroup>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:left;"/>
+</colgroup>
+
+<thead>
+<tr>
+	<th style="text-align:center;"> <strong>Byte</strong> </th>
+	<th style="text-align:center;"> <strong>Name</strong> </th>
+	<th style="text-align:left;"> <strong>Description</strong> </th>
+</tr>
+</thead>
+
+<tbody>
+<tr>
+	<td style="text-align:center;"> 0 </td>
+	<td style="text-align:center;"> Field Number </td>
+	<td style="text-align:left;"> Maps to the field_definition_number of a field_description Message </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:center;"> Size </td>
+	<td style="text-align:left;"> Size (in bytes) of the specified FIT message&#8217;s field </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 2 </td>
+	<td style="text-align:center;"> Developer Data Index </td>
+	<td style="text-align:left;"> Maps to the developer_data_index of a developer_data_id Message </td>
+</tr>
+</tbody>
+</table>
+
+<h5 id="developerdataidmessages">Developer Data ID Messages</h5>
+
+<p>Developer data ID messages are used to uniquely identify developer data field sources, a FIT file can contain data for up to 255 unique developers. These messages must occur before any related field description messages.</p>
+
+<p><strong>Table 9 - Developer Data ID Message</strong></p>
+
+<table>
+<colgroup>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:left;"/>
+</colgroup>
+
+<thead>
+<tr>
+	<th style="text-align:center;"> <strong>Name</strong> </th>
+	<th style="text-align:center;"> <strong>Type</strong> </th>
+	<th style="text-align:center;"> <strong>Size</strong> </th>
+	<th style="text-align:left;"> <strong>Description</strong> </th>
+</tr>
+</thead>
+
+<tbody>
+<tr>
+	<td style="text-align:center;"> application_id </td>
+	<td style="text-align:center;"> uint8 </td>
+	<td style="text-align:center;"> 16 </td>
+	<td style="text-align:left;"> 16-byte identifier for the developer </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> developer_data_index </td>
+	<td style="text-align:center;"> uint8 </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:left;"> Developer Data Index that maps to this Message. </td>
+</tr>
+</tbody>
+</table>
+
+<h5 id="fielddescriptionmessages">Field Description Messages</h5>
+
+<p>Field description messages define the meaning of data within a dev field, a FIT file can contain up to 255 unique fields per developer. These messages must occur in the file before any related data is added.</p>
+
+<p><strong>Table 10 - Field Description Messages</strong></p>
+
+<table>
+<colgroup>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:left;"/>
+</colgroup>
+
+<thead>
+<tr>
+	<th style="text-align:center;"> <strong>Name</strong> </th>
+	<th style="text-align:center;"> <strong>Type</strong> </th>
+	<th style="text-align:center;"> <strong>Size</strong> </th>
+	<th style="text-align:left;"> <strong>Description</strong> </th>
+</tr>
+</thead>
+
+<tbody>
+<tr>
+	<td style="text-align:center;"> developer_data_index </td>
+	<td style="text-align:center;"> uint8 </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:left;"> Index of the developer that this message maps to </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> field_definition_number </td>
+	<td style="text-align:center;"> uint8 </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:left;"> Field Number that maps to this message </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> fit_base_type_id </td>
+	<td style="text-align:center;"> uint8 </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:left;"> Base type of the field </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> field_name </td>
+	<td style="text-align:center;"> string </td>
+	<td style="text-align:center;"> 64 </td>
+	<td style="text-align:left;"> Name of the field </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> units </td>
+	<td style="text-align:center;"> string </td>
+	<td style="text-align:center;"> 16 </td>
+	<td style="text-align:left;"> Units associated with the field </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> native_field_num </td>
+	<td style="text-align:center;"> uint8 </td>
+	<td style="text-align:center;"> 1 </td>
+	<td style="text-align:left;"> Equivalent native field number </td>
+</tr>
+</tbody>
+</table>
+
+<h6 id="nativefieldnumdetails">Native Field Num Details</h6>
+
+<p>The native_field_num field is used to indicate that a field can be considered equivalent to the corresponding field_number in the message that the developer data is included in. This field can be used to indicate to data consumers that the developer considers its data to be the same as native data.</p>
+
+<p>Developer Fields that override native FIT fields shall preserve the units defined for that field in the Profile.xlsx document. Scaling and offset defined in Profile.xlsx for the native data fields shall not be applied to the developer data field. Instead, the developer data field shall be logged with full precision and resolution using the appropriate base data type.</p>
+
+<p>For example, if overriding total_hemoglobin_conc in the record message, which has a scaling of 100, the developer data field should be logged as a float (to keep two decimal places of precision).</p>
+
+<p>Developer fields will be written to the FIT file in such a way that decoders do not need to manipulate them in any way. Decoders that are consuming developer data should not trust that developer data is logged correctly. It is still strongly recommended to do some basic data verification before attempting to display it.</p>
+
+<h3 id="datamessage">Data Message</h3>
+
+<p>Once a global FIT message has been associated to a local message type, and the format of the FIT fields defined, data messages may be written to the FIT file. Definition messages have a minimum length of 8 bytes, excluding the record header; however, data messages can be very compact.</p>
+
+<figure>
+<img src="resources/fitprotocol_figure13.png" class="imgClass" title="Figure 13 Data Message Structure"></img>
+<figcaption>Figure 13. Data Message Structure.</figcaption>
+</figure>
+
+<p>A data message must start with a normal or compressed timestamp header indicating its local message type, and the record content must be formatted according to the definition message of matching local message type.</p>
+
+<h2 id="fitfileexample">FIT File Example</h2>
+
+<p>The example FIT file in Figure 14 shows a simple FIT Activity file containing the 14-byte file header, data records, custom developer data and 2 byte CRC.</p>
+
+<figure>
+<img src="resources/fitprotocol_figure14.png" class="imgClass" title="Figure 14 Definition and data message example"></img>
+<figcaption>Figure 14. Definition and data message example.</figcaption>
+</figure>
+
+<h4 id="record1definitionmessage:file_idmesg_num0x00">Record 1 (definition message: &#8216;file_id&#8217; (mesg_num = 0x00))</h4>
+
+<p>Indicates the record is a definition message specifying the upcoming data messages (of local message type 0) are:</p>
+
+<ul>
+<li><p>Little Endian</p></li>
+<li><p>Global Message Number 0 identifies FIT &#8216;file_id&#8217; message</p></li>
+<li><p>The FIT file_id fields that will be included in the associated data message are:</p></li>
+<li><p> Field Definition Number: 0 (type); Size: 1 byte; Base Type: 0 (enum)</p></li>
+<li><p> Field Definition Number: 1 (manufacturer); Size: 2 bytes; Base Type: 132 (uint16)</p></li>
+<li><p> Field Definition Number: 2 (product); Size: 2 bytes; Base Type: 132 (uint16)</p></li>
+<li><p> Field Definition Number: 3 (serial number); Size: 4 bytes; Base Type: 140 (uint32z)</p></li>
+<li><p> Field Definition Number: 4 (time_created); Size: 4 bytes; Base Type: 134 (uint32)</p></li>
+</ul>
+
+<p><em>Global Message Number</em> is found in the mesg_num type of the FIT protocol.</p>
+
+<p><em>Field Definition Numbers</em> for each FIT message are found in the FIT profile provided in the SDK. <em>Size</em> and <em>Base Type</em> definitions are located in the fit.h file in the SDK, or as listed in Table 7 below.</p>
+
+<h4 id="record2datamessage:file_idlocalmsgtype0">Record 2 (data message: &#8216;file_id&#8217; (local msg type = 0))</h4>
+
+<p>Indicates the record is a data message of local message type 0. Data is formatted according to the definition message of local message type 0:</p>
+
+<ul>
+<li><p>Little Endian, FIT &#8216;file_id&#8217; message</p></li>
+<li><p>Included Fields and Data:</p></li>
+<li><p> type: 4* (activity file)</p></li>
+<li><p> manufacturer: 15* (Dynastream)</p></li>
+<li><p> product: 22</p></li>
+<li><p> serial number: 1234</p></li>
+<li><p> time_created: 621463080 (<sub>14</sub> Aug 2009)</p></li>
+</ul>
+
+<p>* These values are defined in the FIT protocol</p>
+
+<h4 id="record3definitionmessage:dev_data_idmesg_num0xcf">Record 3 (definition message: &#8216;dev_data_id&#8217; (mesg_num = 0xCF))</h4>
+
+<p>Indicates the record is a definition message specifying the upcoming data messages (of local message type 0) are:</p>
+
+<ul>
+<li><p>Little Endian</p></li>
+<li><p>Global Message Number 207 identifies FIT &#8216;dev_data_id&#8217; message</p></li>
+<li><p>The FIT file_id fields that will be included in the associated data message are:</p></li>
+<li><p> Field Definition Number: 1 (app_id); Size: 16 bytes; Base Type: 13 (byte)</p></li>
+<li><p> Field Definition Number: 3 (dev_data_index); Size: 1 byte; Base Type: 2 (uint8)</p></li>
+</ul>
+
+<h4 id="record4datamessage:dev_data_idlocalmsgtype0">Record 4 (data message: &#8216;dev_data_id&#8217; (local msg type = 0))</h4>
+
+<p>Indicates the record is a data message of local message type 0. Data is formatted according to the definition message of local message type 0:</p>
+
+<ul>
+<li><p>Little Endian, FIT &#8216;dev_data_id&#8217; message</p></li>
+<li><p>Included Fields and Data:</p></li>
+<li><p> app_id: [44, 1, 22, 2, 3, 1, 15, 1, 2, 12, 31, 41, 1, 2, 1, 88, 12, 13, 12, 22]</p></li>
+<li><p> dev_data_idx: 0</p></li>
+</ul>
+
+<h4 id="record5definitionmessage:field_descriptionmesg_num0xce">Record 5 (definition message: &#8216;field_description&#8217; (mesg_num = 0xCE))</h4>
+
+<p>Indicates the record is a definition message specifying the upcoming data messages (of local message type 0) are:</p>
+
+<ul>
+<li><p>Little Endian</p></li>
+<li><p>Global Message Number 206 identifies FIT &#8216;field_description&#8217; message</p></li>
+<li><p>The FIT file_id fields that will be included in the associated data message are:</p></li>
+<li><p> Field Definition Number: 0 (dev_data_idx); Size: 1 byte; Base Type: 2 (uint8)</p></li>
+<li><p> Field Definition Number: 1 (field_def_num); Size: 1 byte; Base Type: 2 (uint8)</p></li>
+<li><p> Field Definition Number: 2 (base_type_id); Size: 1 byte; Base Type: 2 (uint8)</p></li>
+<li><p> Field Definition Number: 3 (field_name); Size: 64 byte; Base Type: 7 (string)</p></li>
+<li><p> Field Definition Number: 8 (units); Size: 16 byte; Base Type: 7 (string)</p></li>
+</ul>
+
+<h4 id="record6datamessage:field_descriptionlocalmsgtype0">Record 6 (data message: &#8216;field_description&#8217; (local msg type = 0))</h4>
+
+<p>Indicates the record is a data message of local message type 0. Data is formatted according to the definition message of local message type 0:</p>
+
+<ul>
+<li><p>Little Endian, FIT &#8216;field_description&#8217; message</p></li>
+<li><p>Included Fields and Data:</p></li>
+<li><p> dev_data_idx: 0</p></li>
+<li><p> field_def_num: 0</p></li>
+<li><p> base_type_id: 1 (sint8)</p></li>
+<li><p> field_name: &quot;doughnuts_earned&quot;</p></li>
+<li><p> units: &quot;doughnuts&quot;</p></li>
+</ul>
+
+<h4 id="record7definitionmessage:recordmesg_num0x14">Record 7 (definition message: &#8216;record&#8217; (mesg_num = 0x14))</h4>
+
+<p>Indicates the record is a definition message specifying the upcoming data messages (of local message type 0) are:</p>
+
+<ul>
+<li><p>Little Endian</p></li>
+<li><p>Includes Custom Developer Data</p></li>
+<li><p>Global Message Number 20 identifies FIT &#8216;record&#8217; message</p></li>
+<li><p>The FIT record fields that will be included in the associated data message are:</p></li>
+<li><p> Field Definition Number: 3 (heart_rate); Size: 1 byte; Base Type: 2 (uint8)</p></li>
+<li><p> Field Definition Number: 4 (cadence); Size: 1 bytes; Base Type: 2 (uint8)</p></li>
+<li><p> Field Definition Number: 5 (distance); Size: 4 bytes; Base Type: 134 (uint32)</p></li>
+<li><p> Field Definition Number: 6 (speed); Size: 2 bytes; Base Type: 132 (uint16)</p></li>
+<li><p>The Developer data that will be included in the associated messages are:</p></li>
+<li><p> Field Number: 0; Size: 1 bytes; Developer Data Index: 0</p>
+
+<ul>
+<li>Mapping the Dev Data Index and Field Number to previous dev_data_id and field_description messages, indicates that this field is <em>doughnuts_earned</em></li>
+</ul></li>
+</ul>
+
+<p><em>Global Message Number</em> is found in the mesg_num type of the FIT protocol.</p>
+
+<p><em>Field Definition Numbers</em> for each FIT message are found in the FIT profile provided in the SDK. <em>Size</em> and <em>Base Type</em> definitions are located in the fit.h file in the SDK.</p>
+
+<h4 id="record8datamessage:recordlocalmsgtype0">Record 8 (data message: &#8216;record&#8217; (local msg type = 0))</h4>
+
+<p>Indicates the record is a data message of local message type 0. Data is formatted according to the definition message of local message type 0:</p>
+
+<ul>
+<li><p>Little Endian, FIT &#8216;record&#8217; message</p></li>
+<li><p>Included Fields and Data:</p></li>
+<li><p> heart_rate : 140 (bpm)</p></li>
+<li><p> cadence: 88 (rpm)</p></li>
+<li><p> distance: 510 (cm)</p></li>
+<li><p> speed: 2800 (mm/s)</p></li>
+<li><p> <em>doughnuts_earned:</em> <em>1 (doughnut)</em></p></li>
+</ul>
+
+<h4 id="record9datamessage:recordlocalmsgtype0">Record 9 (data message: &#8216;record&#8217; (local msg type = 0))</h4>
+
+<p>Indicates the record is a data message of local message type 0. Data is formatted according to the definition message of local message type 0:</p>
+
+<ul>
+<li><p>Little Endian, FIT &#8216;record&#8217; message</p></li>
+<li><p>Included Fields and Data:</p></li>
+<li><p> heart_rate : 143 (bpm)</p></li>
+<li><p> cadence: 90 (rpm)</p></li>
+<li><p> distance: 2080 (cm)</p></li>
+<li><p> speed: 2920 (mm/s)</p></li>
+<li><p> <em>doughnuts_earned:</em> <em>1 (doughnut)</em></p></li>
+</ul>
+
+<h4 id="record10datamessage:recordlocalmsgtype0">Record 10 (data message: &#8216;record&#8217; (local msg type = 0))</h4>
+
+<p>Indicates the record is a data message of local message type 0. Data is formatted according to the definition message of local message type 0:</p>
+
+<ul>
+<li><p>Little Endian, FIT &#8216;record&#8217; message</p></li>
+<li><p>Included Fields and Data:</p></li>
+<li><p> heart_rate : 144 (bpm)</p></li>
+<li><p> cadence: 92 (rpm)</p></li>
+<li><p> distance: 3710 (cm)</p></li>
+<li><p> speed: 3050 (mm/s)</p></li>
+<li><p> <em>doughnuts_earned:</em> <em>1 (doughnut)</em></p></li>
+</ul>
+
+<p>Note that in this example, the fields are defined in the order of increasing field number. This does not have to be the case. Field definitions do not need to be in the order of increasing field number, however, the order the fields are recorded in data message MUST follow the order they are defined in the definition message.</p>
+
+<h2 id="scaleoffset">Scale/Offset</h2>
+
+<p>The FIT SDK supports applying a scale or offset to binary fields. This allows efficient representation of values within a particular range and provides a convenient method for representing floating point values in integer systems. A scale or offset may be specified in the FIT profile for binary fields (sint/uint etc.) only. When specified, <strong>the binary quantity is divided by the scale factor and then the offset is subtracted</strong>, yielding a floating point quantity. The field access functions within the SDK automatically handle this conversion. If no scale and offset are specified, the field is interpreted as the underlying type and no extra conversion is necessary.</p>
+
+<p><strong>Table 11. Example Field Featuring Both Scale and Offset</strong></p>
+
+<table>
+<colgroup>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+</colgroup>
+
+<thead>
+<tr>
+	<th style="text-align:center;"> <strong>Field</strong> </th>
+	<th style="text-align:center;"> <strong>Type</strong> </th>
+	<th style="text-align:center;"> <strong>Scale</strong> </th>
+	<th style="text-align:center;"> <strong>Offset</strong> </th>
+	<th style="text-align:center;"> <strong>Units</strong> </th>
+</tr>
+</thead>
+
+<tbody>
+<tr>
+	<td style="text-align:center;"> altitude </td>
+	<td style="text-align:center;"> uint16 </td>
+	<td style="text-align:center;"> 5 </td>
+	<td style="text-align:center;"> 500 </td>
+	<td style="text-align:center;"> m </td>
+</tr>
+</tbody>
+</table>
+
+<p><strong>Table 12. Altitude Field Value Encoding</strong></p>
+
+<table>
+<colgroup>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+</colgroup>
+
+<thead>
+<tr>
+	<th style="text-align:center;"> <strong>Quantity</strong> </th>
+	<th style="text-align:center;"> <strong>Value</strong> </th>
+	<th style="text-align:center;"> <strong>Field Value (Decimal)</strong> </th>
+	<th style="text-align:center;"> <strong>Field Value (Hex)</strong> </th>
+</tr>
+</thead>
+
+<tbody>
+<tr>
+	<td style="text-align:center;"> Height of Aconcagua </td>
+	<td style="text-align:center;"> 6960.8m </td>
+	<td style="text-align:center;"> 37304 </td>
+	<td style="text-align:center;"> 0x91B8 </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> Minimum Value </td>
+	<td style="text-align:center;"> -500.0m </td>
+	<td style="text-align:center;"> 0 </td>
+	<td style="text-align:center;"> 0x0000 </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> Maximum Value </td>
+	<td style="text-align:center;"> 12606.8m </td>
+	<td style="text-align:center;"> 65534 </td>
+	<td style="text-align:center;"> 0xFFFE </td>
+</tr>
+</tbody>
+</table>
+
+<h2 id="dynamicfields">Dynamic Fields</h2>
+
+<p>The interpretation of some message fields depends on the value of another previously defined field. This is called a Dynamic Field. For example, field #3 of the &#8216;event&#8217; message is &#8216;data&#8217; and is a dynamic field. If the &#8216;event&#8217; field is equal to &#8216;battery&#8217; then &#8216;data&#8217; is interpreted as &#8216;battery level&#8217;. Similarly, if &#8216;event&#8217; is &#8216;fitness_equipment&#8217; then &#8216;data&#8217; is interpreted as &#8216;fitness_equipment_state&#8217;.</p>
+
+<figure>
+<img src="resources/fitprotocol_figure15.png" class="imgClass" title="Figure 15 Sample Dynamic Fields in the 'Event' Message"></img>
+<figcaption>Figure 15. Sample Dynamic Fields in the 'Event' Message.</figcaption>
+</figure>
+
+<p>These alternate field interpretations (e.g. &#8216;battery_level&#8217; and &#8216;fitness_equipment_state&#8217;) are known as subfields and differ somewhat from regular fields. They have no field number (&#8216;Field Def #&#8217; as shown in the figure above); instead, the field number of the main field (e.g. &#8216;data&#8217;) always applies. Subfields must have one or more reference field and reference value combinations. When the reference field contains the reference value, the field shall be interpreted using the properties (name, scale, type etc.) of the subfield rather than the main field. Reference fields must be of integer type, floating point reference values are not supported. If none of the reference field/value combinations are true then the field is interpreted as usual (as &#8216;data&#8217; in this example). Subfields may be of different type or size so long as each subfield is not larger than the main field. Care must be taken to define reference field/value combinations that are unambiguous for each desired subfield.</p>
+
+<p>Subfields may contain components. The FIT protocol supports nested components meaning subfields may contain components that are also subfields.</p>
+
+<p>The advantage of dynamic fields is that their use allows the interpretation of a field to change, without the usual prerequisite to write a new message definition. This optimizes the size of a file.</p>
+
+<h2 id="components">Components</h2>
+
+<p>Components are a way of compressing one or more fields into a bit field expressed in a single containing field. This can allow some space saving/compression. On decode the SDK will automatically create new field objects and extract the data from the containing field. A destination field of the same name must be defined for every component in the containing field but is not included in the message, it will be automatically generated by the decoder. The destination field can itself contain components requiring expansion.</p>
+
+<figure>
+<img src="resources/fitprotocol_figure16.png" class="imgClass" title="Figure 16 Example Components in the 'Event' Message"></img>
+<figcaption>Figure 16. Example Components in the 'Event' Message.</figcaption>
+</figure>
+
+<p>As shown in Figure 16, the subfield &#8216;gear_change_data&#8217; contains four components (&#8216;rear_gear_num&#8217;, &#8216;rear_gear&#8217;, &#8216;front_gear_num&#8217; and &#8216;front_gear&#8217;). This means when the subfield is encountered in an event message (i.e. if &#8216;event&#8217; is &#8216;front_gear_change&#8217; or &#8216;rear_gear_change&#8217;, see <a href="#dynamicfields">Dynamic Fields</a> for discussion of Subfields) the data is expanded into the four destination fields of the same name.</p>
+
+<p>The &#8216;bits&#8217; property is used to specify the format of the data in the containing field; N bits of data are right shifted from the containing field to generate the data for the destination field. Therefore all low order bits of the containing field must be contiguous component data. Extra undefined high order bits will be ignored by the decoder. The decoder will continue gracefully if the containing field is smaller than expected (i.e. it runs out of bits). The maximum value for &#8216;bits&#8217; is 32. Even though containing fields are often a byte array, &#8216;bits&#8217; need not be a multiple of 8. The decoder will correctly access successive array elements in the containing field in order to retrieve sufficient bits (for example to extract 16 bits from a containing field of basetype byte[]).</p>
+
+<p>Scale and offset must be specified for all components even if these are 1 and 0. However, scale and offset will not be applied to destination fields with types of string or enum.</p>
+
+<figure>
+<img src="resources/fitprotocol_figure17.png" class="imgClassSm" title="Figure 17 Example Component Expansion"></img>
+<figcaption>Figure 17.Example Component Expansion.</figcaption>
+</figure>
+
+<p>Figure 17 further demonstrates component expansion. During decode the decoder encounters an event message with 3 fields in the FIT source. Since there are 4 components defined for the active subfield (gear_change_data) these fields are generated and populated with data from the containing field in accordance with the &#8216;bits&#8217; property. The message object sent to the OnMesg handler will contain 7 fields.</p>
+
+<h2 id="commonfieldsfieldfieldnamefieldtype">Common Fields (Field#, Field Name, Field Type)</h2>
+
+<p>Certain fields are common across all FIT messages. These fields have a reserved field number that is also common across all FIT messages (including in the manufacturer specific space).</p>
+
+<h3 id="messageindexfield254message_indexmessage_index">Message Index (Field # = 254, message_index, message_index)</h3>
+
+<p>This field allows messages to be indexed with a common method.</p>
+
+<p>The SDK C code provides a FIT_LookupMessage function that returns the location of a message in a file by specifying the global message number and message index. The message index field also contains a bit to indicate a selected message. For example, the active user profile could be selected by setting the selected bit in the message index. Note, message_index fields must be recorded sequentially (i.e. numbered starting from 0 and incremented in steps of 1).</p>
+
+<p>Message index can be used to refer to a previously defined record. For example, the user_profile message has a message_index field. Multiple user_profile messages may be recorded using the message_index field. The blood_pressure message has a user_profile_index field that relates back to the user_profile_message. For example, if the blood_pressure message has a user_profile_index =1, this will correspond to the user_profile message that has message_index=1.</p>
+
+<h3 id="timestampfield253timestampdate_time">Timestamp (Field # = 253, timestamp, date_time)</h3>
+
+<p>Timestamp is a common UTC timestamp field for all FIT messages. This field may be used in combination with the compressed timestamp header.</p>
+
+<h3 id="partindexfield250part_indexuint32">Part Index (Field # = 250, part_index, uint32)</h3>
+
+<p>Part index acts as a sequence number and is used to order multi-part data. Each group of multi-part data must start with part_index 0 and each message increments by one. When part_index 0 is encountered again it indicates the start of a new multi-part block.</p>
+
+<h2 id="bestpractices">Best Practices</h2>
+
+<p>To properly encode/decode FIT files, the following MUST be included:</p>
+
+<ul>
+<li>FIT File header</li>
+<li>Data Record 1: file_id Definition Message</li>
+<li>Data Record 2: file_id Data Message</li>
+<li>Data Records: Ensure appropriate definition messages are included in the FIT file prior to recording any associated data messages. Note field definitions do not need to be in the order of increasing field number, however, the order the fields are recorded in a data message MUST follow the order they are defined in the definition message</li>
+<li>2 Byte CRC</li>
+</ul>
+
+<h3 id="fileidmessages">File ID Messages</h3>
+
+<p>The purpose of the &#8216;file_id&#8217; message is to uniquely identify the file in a global system. The fields in the data message may include file type, manufacturer, product, serial number, time created and file number depending on the FIT file type.</p>
+
+<h3 id="definingdatamessages">Defining Data Messages</h3>
+
+<p>A data message must always be specified by a definition message prior to recording any data. Once a data message has been properly defined, the FIT file can be properly decoded. Even if a device&#8217;s implemented profile does not include all of the FIT messages or fields contained in the FIT file, it will be decoded without error: unrecognized data will be ignored, and any expected values not included will be assigned invalid values. If a data message is recorded without an appropriate definition message, an error will occur.</p>
+
+<p>Often, multiple data messages of the exact same format are recorded. In this case, it is best practice to use a single definition message for all data messages; rather than recording a definition message for each data message. For example, in Figure 18, two types of data messages are being recorded: lap and record messages. The FIT file on the left contains a definition message for each data message. Although technically correct, this method of recording data is sub optimal; instead, define the lap and record messages once at the beginning of the file, followed by all lap and record messages as shown in the FIT file on the right.</p>
+
+<figure>
+<img src="resources/fitprotocol_figure18.png" class="imgClass" title="Figure 18 Best Practice for Defining Data Messages"></img>
+<figcaption>Figure 18. Best Practice for Defining Data Messages.</figcaption>
+</figure>
+
+<h3 id="redefininglocalmessagetypes">Redefining Local Message Types</h3>
+
+<p>Local message types can be redefined within a single FIT file. Figure 19, for example, shows a FIT file using a single local message type (i.e. 0) to record both the &#8216;file_id&#8217; and &#8216;record&#8217; data. Note that this FIT file contains the same data that is shown earlier in the <a href="#fitfileexample">FIT File Example</a>. The number of local message types used in a file should be minimized in order to minimize the RAM required to decode the file. For example, embedded devices may only support decoding data from local message type 0. The advantage of using multiple local message types is the file size is optimized because new definition messages are not required to interleave different message types. Multiple local message types should be avoided in file types such as settings where messages of the same type can be grouped together.</p>
+
+<p><strong>Care must be taken when redefining local message types. If data message formats are recorded without the new definition message, unpredictable results will occur and may cause the decoder to fail.</strong></p>
+
+<figure>
+<img src="resources/fitprotocol_figure19.png" class="imgClass" title="Figure 19 Redefining local message type within a single FIT file"></img>
+<figcaption>Figure 19. Redefining local message type within a single FIT file.</figcaption>
+</figure>
+
+<h1 id="fitmessageconversion">FIT Message Conversion</h1>
+
+<p>Reference C, C++, C#, and Java code for both embedded and PC conversions of FIT files are available in the downloadable SDK. The FIT protocol is fully backwards compatible, ensuring that devices with different versions of the FIT protocol can share files. The conversion tool handles all conversion-related issues such as differences in device architecture (big endian vs. little endian), and differences in messages between devices which have different versions of the FIT protocol.</p>
+
+<p>Figure 20 takes the example shown earlier in <a href="#fitfileexample">FIT File Example</a> and shows how an incoming message is encoded according to the device&#8217;s implemented <em>Product Profile</em> and added to the FIT file. In this case, the data corresponding to Record 5 of the previous example is used.</p>
+
+<figure>
+<img src="resources/fitprotocol_figure20.png" class="imgClass" title="Figure 20 Conversion of a FIT message"></img>
+<figcaption>Figure 20. Conversion of a FIT message.</figcaption>
+</figure>
+
+<p>In this simplified example, Device_A&#8217;s implemented product profile includes the FIT &#8216;record&#8217; message and its heart_rate, cadence, distance, and speed FIT fields. The incoming data is formatted and encoded according to the product profile and added to the FIT file. When all records have been added and the FIT file is complete, it is ready for transfer.</p>
+
+<p>Device_B, on the other hand, has a slightly different implemented product profile that still includes the FIT &#8216;record&#8217; message; however, this profile has a different set of FIT fields defined. Device_A and Device_B both have the heart_rate, cadence, and distance FIT fields, but Device_A includes speed, whereas Device_B includes grade and power data. As FIT is fully compatible across different versions of global and product FIT profiles, the protocol will automatically account for these differences.</p>
+
+<p>As illustrated in Figure 20, Device_B receives the FIT file, and the decoder will interpret and decode the information it recognizes (i.e. heart_rate, cadence, distance), ignore data it does not recognize (i.e. speed), and populate the remaining FIT fields with invalid values according to its base type (i.e. grade and power). In this way, the FIT file is maintained and can be transferred again in its original form, unrecognized or missing data is processed by Device_B without causing errors, and the resultant information is passed in the form of a C structure or object to Device_B&#8217;s application for further use.</p>
+
+<h2 id="compatibility">Compatibility</h2>
+
+<p>The FIT protocol is designed for extensibility. The software development code provided is designed to maintain compatibility as FIT files are transferred between systems. For compatibility between systems to be maintained, the FIT profile must be strictly adhered to. There is built in flexibility for system architectures. Endian architecture is described in each message definition and automatically handled within the FIT SDK.</p>
+
+<h2 id="commonfitfileapplications">Common FIT File Applications</h2>
+
+<p>Certain applications of FIT files lead to a natural grouping of messages based on purpose. Refer to the FIT File Types Description document for more details on the common message groupings and methods for best practice of the following file types:</p>
+
+<p><strong>Table 13. Common FIT File Types</strong></p>
+
+<table>
+<colgroup>
+<col style="text-align:center;"/>
+<col style="text-align:left;"/>
+</colgroup>
+
+<thead>
+<tr>
+	<th style="text-align:center;"> <strong>FIT File Type</strong> </th>
+	<th style="text-align:left;"> <strong>Purpose</strong> </th>
+</tr>
+</thead>
+
+<tbody>
+<tr>
+	<td style="text-align:center;"> Settings </td>
+	<td style="text-align:left;"> Describes a user&#8217;s parameters such as Age, Weight, and Height </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> Activity </td>
+	<td style="text-align:left;"> Records data and events from an active session </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> Workout </td>
+	<td style="text-align:left;"> Records data describing a workout&#8217;s parameters such as target rates and durations </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> Blood Pressure </td>
+	<td style="text-align:left;"> Provides summary data from a blood pressure device </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> Weight </td>
+	<td style="text-align:left;"> Provides summary data from a weight scale device </td>
+</tr>
+</tbody>
+</table>
+
+<h1 id="pluginframework">Plugin Framework</h1>
+
+<p>Version 16.30 of the FIT SDK introduced a plugin framework that allows for the manipulation FIT files before the output is pushed to the end-application. This allows for the pre-processing of messages before the consumer of the data receives messages and definitions in its listener call-backs.</p>
+
+<h2 id="pluginarchitecture">Plugin Architecture</h2>
+
+<p>The plugin architecture allows for developers to perform pre-processing on FIT data before the final output is returned to the application&#8217;s subscribed listeners. A new MesgBroadcaster was created called the BufferedMesgBroadcaster which receives the messages from the decoder as they are processed by invoking the Run() method. Multiple plugins can be registered to a BufferedMesgBroadcaster and when messages come in they are dispatched to the OnIncomingMesg() handler in the plugin. Once the decoder finishes the Run() function completes. The consumer application will then call the Broadcast() method on the BufferedMesgBroadcaster. The broadcast method causes the plugins to process each individual message and once processed they are sent to the application&#8217;s registered listeners.</p>
+
+<p>The plugin framework is implemented in C++, C#, and Java with very similar Application Programming Interfaces. The SDK includes the &quot;Heart Rate to Record&quot; Plugin which allows applications to process Garmin&#8217;s HRM-Tri &quot;hr&quot; messages and appends the heart rate values into the appropriate record message.</p>
+
+<p>Below is a block diagram below that shows the functional pieces that were introduced in the SDK to support plugins and the differences needed in the application code to get started using plugins. The example is based on the C++ implementation.</p>
+
+<figure>
+<img src="resources/fitprotocol_figure21.png" class="imgClass" title="Figure 21 Plugin Architecture Block Diagram"></img>
+<figcaption>Figure 21. Plugin Architecture Block Diagram.</figcaption>
+</figure>
+
+<h2 id="pluginexamplehr">Plugin Example (HR)</h2>
+
+<p>The Heart Rate to Record Plugin was created to parse Compressed Heart Rate data into many record messages. It takes a message like:</p>
+
+<p>Hr Mesg:</p>
+
+<ul>
+<li>filtered_bpm: 72|69|67|67|67|69|70|70 Units: bpm</li>
+<li>event_timestamp_12: 204|3|118|10|91|233|246|129|85|204|40|197 Units: none</li>
+<li>event_timestamp (Generated through Component Expansion) : 45544.950000|45545.840000|45546.760000|45547.640000|45548.490000|45549.340000|45550.200000|45551.080000 Units: seconds</li>
+</ul>
+
+<p>And converts it into multiple record messages shown below:</p>
+
+<ul>
+<li>Record Mesg</li>
+<li> timestamp: 799247263 Units: seconds</li>
+<li> heart_rate: 67 Units: bpm</li>
+<li>Record Mesg</li>
+<li> timestamp: 799247264 Units: seconds</li>
+<li> heart_rate: 67 Units: bpm</li>
+<li>Record Mesg</li>
+<li> timestamp: 799247266 Units: seconds</li>
+<li> heart_rate: 69 Units: bpm</li>
+<li>Record Mesg</li>
+<li> timestamp: 799247267 Units: seconds</li>
+<li> heart_rate: 70 Units: bpm</li>
+<li>Record Mesg</li>
+<li> timestamp: 799247268 Units: seconds</li>
+<li> heart_rate: 70 Units: bpm</li>
+</ul>
+
+<p>The plugin pre-processes all of the HR messages in a file, and maps the timestamps back to record messages and adds the heart rate values to the appropriate record messages.</p>
+
+<h2 id="threedsensoradjustmentpluginexplanationandexample">Three D Sensor Adjustment Plugin Explanation and Example</h2>
+
+<p><strong>Input:</strong></p>
+
+<p>Calibration message:</p>
+
+<ul>
+<li>Calibration Factor: Used to convert the data samples from counts to the desired units (i.e. deg/s, g, G, etc.)</li>
+<li>Calibration Divisor: The denominator of the calibration factor. Used to convert the data samples from counts to the desired units (i.e. deg/s, g, G, etc.)</li>
+<li>Level Shift: The applied shift, in counts, that was used to achieve a positive-valued measurement in the ADC conversion</li>
+<li>Offset Calibration: This is determined in the factory and when combined with a free floating accelerometer or a non-spinning gyroscope should produce a sample close to zero.</li>
+<li>Orientation Matrix: Can support values from +√3 and –√3 , which allows for mounting sensors at many different angles and defers adjusting the data until more processing power is available</li>
+<li>Sensor Type: The sensor type is an enum value used to indicate which sensor the calibration message is for. (Accelerometer = 0, Gyroscope = 1, Magnetometer = 2, Barometer= 3, Invalid =255)</li>
+</ul>
+
+<p>Data message:</p>
+
+<ul>
+<li>X, Y, and Z are the raw 3-axis sensor measurements. These values are limited to 16-bit accuracy and 30 samples per message.</li>
+</ul>
+
+<p><strong>Calibration Adjustment:</strong></p>
+
+<figure>
+<img src="resources/fitprotocol_figure22.png" class="imgClass" title="Figure 22 orientation matrix"></img>
+<figcaption>Figure 22. Orientation matrix.</figcaption>
+</figure>
+
+<p>*Note that the orientation matrix is a row major representation of a three by three matrix</p>
+
+<p><strong>Output:</strong></p>
+
+<p>The Three D Sensor Adjustment Plugin does the calibration adjustment and adds the calibrated values to the data message under the appropriate fields.</p>
+
+<p><strong>Example:</strong></p>
+
+<p>The Three D Sensor Adjustment Plugin was created to adjust the X, Y, and Z data points generated by the sensors (Accelerometer, Gyroscope, and Magnetometer) and convert them to the desired units. It takes messages that look like:</p>
+
+<p>three_d_sensor_calibration Message:</p>
+
+<ul>
+<li>timestamp: 3 Units: s</li>
+<li>calibration_factor: 5 Units: deg/s</li>
+<li>calibration_divisor: 82 Units: counts</li>
+<li>level_shift: 32768</li>
+<li>offset_cal: 22|13|34</li>
+<li>orientation_matrix: 0|-1|0|0|0|-1|1|0|0</li>
+<li>sensor_type: 1</li>
+</ul>
+
+<p>gyroscope_data Message:</p>
+
+<ul>
+<li>timestamp: 3 Units: s</li>
+<li>sample_time_offset: 0|100|200|300|400|500|600|700 Units: ms</li>
+<li>gyro_x: 32592|32242|32411|32646|32724|33000|32536|32950 Units: counts</li>
+<li>gyro_y: 32785|32669|33038|32744|32415|32742|32626|32588 Units: counts</li>
+<li>gyro_z: 33059|32190|33183|33085|32645|32928|33008|32785 Units: counts</li>
+<li>timestamp_ms: 658 Units: ms</li>
+</ul>
+
+<p>And alters the data message to look like:</p>
+
+<p>gyroscope_data Message:</p>
+
+<ul>
+<li>timestamp: 3 Units: s</li>
+<li>sample_time_offset: 0|100|200|300|400|500|600|700 Units: ms</li>
+<li>gyro_x: 32592|32242|32411|32646|32724|33000|32536|32950 Units: counts</li>
+<li>gyro_y: 32785|32669|33038|32744|32415|32742|32626|32588 Units: counts</li>
+<li>gyro_z: 33059|32190|33183|33085|32645|32928|33008|32785 Units: counts</li>
+<li>timestamp_ms: 658 Units: ms</li>
+<li>calibrated_gyro_x: -0.2439024|6.829268|-15.67073|2.256098|22.31707|2.378049|9.45122|11.76829 Units: deg/s</li>
+<li>calibrated_gyro_y: -15.67073|37.31707|-23.23171|-17.2561|9.573171|-7.682927|-12.56098|1.036585 Units: deg/s</li>
+<li>calibrated_gyro_z: -12.07317|-33.41463|-23.10976|-8.780488|-4.02439|12.80488|-15.4878|9.756098 Units: deg/s</li>
+</ul>
+
+<p>Figure 23 shows the flow of input and output messages through the Three D Sensor Adjustment Plugin.</p>
+
+<figure>
+<img src="resources/fitprotocol_figure23.png" class="imgClass" title="Figure 23 Three D Sensor Adjustment Plugin Illustration"></img>
+<figcaption>Figure 23. Three D Sensor Adjustment Plugin Illustration.</figcaption>
+</figure>
+
+<h2 id="revisionhistory">Revision History</h2>
+
+<table>
+<colgroup>
+<col style="text-align:center;"/>
+<col style="text-align:center;"/>
+<col style="text-align:left;"/>
+</colgroup>
+
+<thead>
+<tr>
+	<th style="text-align:center;"> <strong>Revision</strong> </th>
+	<th style="text-align:center;"> <strong>Effective Date</strong> </th>
+	<th style="text-align:left;"> <strong>Description</strong> </th>
+</tr>
+</thead>
+
+<tbody>
+<tr>
+	<td style="text-align:center;"> 1.0 </td>
+	<td style="text-align:center;"> May 2010 </td>
+	<td style="text-align:left;"> Initial Release </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 1.1 </td>
+	<td style="text-align:center;"> March 2011 </td>
+	<td style="text-align:left;"> Updated License </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 1.2 </td>
+	<td style="text-align:center;"> April 2011 </td>
+	<td style="text-align:left;"> Updated File Header InformationCorrected Compressed Timestamp header description</td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 1.3 </td>
+	<td style="text-align:center;"> April 2012 </td>
+	<td style="text-align:left;"> Corrected minor errors in documentation (omissions, typos, incorrect data) </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 1.4 </td>
+	<td style="text-align:center;"> February 2013 </td>
+	<td style="text-align:left;"> Updated templateUpdated agreementClarified global profile usageClarified FIT basetype definitions </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 1.5 </td>
+	<td style="text-align:center;"> February 2014 </td>
+	<td style="text-align:left;"> Clarified ArraysClarified SubfieldsClarified Common FieldsUpdated template </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 1.6 </td>
+	<td style="text-align:center;"> May 2014 </td>
+	<td style="text-align:left;"> Clarified Components </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 1.7 </td>
+	<td style="text-align:center;"> August 2014 </td>
+	<td style="text-align:left;"> Clarified Scale/Offset Usage </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 1.8 </td>
+	<td style="text-align:center;"> October 2015 </td>
+	<td style="text-align:left;"> Added chained FIT filesAdded Plugin Framework </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 1.9 </td>
+	<td style="text-align:center;"> April 2016 </td>
+	<td style="text-align:left;"> Added Developer Data </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 2.0 </td>
+	<td style="text-align:center;"> May 2016 </td>
+	<td style="text-align:left;"> Release for FIT 2.0Corrected Errors in Developer Data </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 2.1 </td>
+	<td style="text-align:center;"> June 2016 </td>
+	<td style="text-align:left;"> VirbX PluginCorrected some Typos </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 2.2 </td>
+	<td style="text-align:center;"> August 2016 </td>
+	<td style="text-align:left;"> Add Invalid Values for 64-bit integer typesAdd Description of Native Overrides in Developer Data </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 2.3 </td>
+	<td style="text-align:center;"> November 2016 </td>
+	<td style="text-align:left;"> Clarify Native Overrides in Developer Data </td>
+</tr>
+<tr>
+	<td style="text-align:center;"> 2.4 </td>
+	<td style="text-align:center;"> March 2019 </td>
+	<td style="text-align:left;"> Remove 255 byte message size limitation </td>
+</tr>
+</tbody>
+</table>
