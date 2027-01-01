@@ -239,7 +239,7 @@ test('compiled app.js bundle boots empty, handles valid + corrupt files, units, 
 
   // 1. Starts empty with no preloaded examples, Field guide branding, and local privacy message
   assert.ok(h.els.screen.innerHTML.includes('Drop activity files here'));
-  assert.ok(h.els.screen.innerHTML.includes('No uploads'));
+  assert.ok(!h.els.screen.innerHTML.includes('No uploads'));
   assert.ok(
     h.els.screen.innerHTML.includes(
       'Files stay on this device. Nothing is uploaded.',
