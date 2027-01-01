@@ -258,6 +258,26 @@ test('parses all valid fixtures accurately and rejects all corrupt/non-activity 
       `${f.path}: availableStreams`,
     );
 
+    if (f.expect.salvageReasons) {
+      assert.ok(act.salvage, `${f.path}: expected salvage metadata`);
+      assert.deepEqual(
+        act.salvage.reasons,
+        f.expect.salvageReasons,
+        `${f.path}: salvage reasons`,
+      );
+      assert.equal(
+        act.salvage.recoveredPoints,
+        f.expect.points,
+        `${f.path}: salvage recoveredPoints`,
+      );
+    } else {
+      assert.equal(
+        act.salvage,
+        undefined,
+        `${f.path}: non-corrupt fixture must not trigger salvage`,
+      );
+    }
+
     const issues = detectIssues(act);
     assert.deepEqual(
       issues.map((i) => i.type),
@@ -299,6 +319,11 @@ test('round-trips every valid fixture through the repair pipeline to FIT, TCX, a
       reparsedFit.points.length,
       expectedPts,
       `${f.path}: FIT round-trip point count`,
+    );
+    assert.equal(
+      reparsedFit.salvage,
+      undefined,
+      `${f.path}: re-exported FIT must parse strictly without salvage`,
     );
 
     // TCX round-trip
@@ -502,6 +527,170 @@ test('real-world repair fixtures toggle float, GPS jump, and duplicate fixes acc
     );
     assert.equal(detectIssues(rt).length, 0, `${fmt}: zero issues after fix`);
   }
+
+  // 5. Real-world FIT with early 3-point elevation spike (garmin-fenix-2-run.fit: 55 -> 142.4 -> 56 m)
+  const fenix2Buf = fs.readFileSync(
+    path.join(fixturesDir, 'fit/garmin-fenix-2-run.fit'),
+  );
+  const fenix2Act = parseActivityFile(
+    fenix2Buf,
+    'garmin-fenix-2-run.fit',
+    'f2-ele',
+  );
+  const fenix2Issues = detectIssues(fenix2Act);
+  assert.deepEqual(
+    fenix2Issues.map((i) => i.type),
+    ['elevation'],
+  );
+  assert.equal(fenix2Issues[0].spikeCount, 1);
+  assert.equal(fenix2Issues[0].pointCount, 3);
+  assert.match(fenix2Issues[0].describe(false), /86 m of fake elevation gain/);
+  assert.match(fenix2Issues[0].describe(true), /283 ft of fake elevation gain/);
+
+  // Toggle OFF -> preserves raw 142.4 m spike
+  const fenix2Off = computePipeline({
+    loadedFiles: [{ raw: fenix2Act, issues: fenix2Issues }],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'FIT',
+  });
+  assert.equal(fenix2Off.keptPoints[1].ele, fenix2Act.points[1].ele);
+  assert.ok(Math.abs(fenix2Off.keptPoints[1].ele - 142.4) < 0.01);
+  assert.ok(fenix2Off.elevationProfile.maxEle >= 142);
+
+  // Toggle ON -> smoothly interpolates indices 1..3 while keeping all 2809 points & sensors
+  const fenix2On = computePipeline({
+    loadedFiles: [{ raw: fenix2Act, issues: fenix2Issues }],
+    selectedRepairIds: new Set([fenix2Issues[0].id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'FIT',
+  });
+  assert.equal(fenix2On.keptPoints.length, 2809);
+  assert.ok(
+    fenix2On.keptPoints[1].ele > 55 && fenix2On.keptPoints[1].ele < 56,
+    `Expected interpolated ele in (55, 56), got ${fenix2On.keptPoints[1].ele}`,
+  );
+  assert.ok(fenix2On.keptPoints[2].ele > 55 && fenix2On.keptPoints[2].ele < 56);
+  assert.ok(fenix2On.keptPoints[3].ele > 55 && fenix2On.keptPoints[3].ele < 56);
+  assert.equal(fenix2On.keptPoints[1].lat, fenix2Act.points[1].lat);
+  assert.equal(fenix2On.keptPoints[1].lon, fenix2Act.points[1].lon);
+  assert.equal(fenix2On.keptPoints[1].time, fenix2Act.points[1].time);
+  assert.equal(fenix2On.keptPoints[1].hr, fenix2Act.points[1].hr);
+  assert.ok(
+    fenix2On.elevationProfile.maxEle < fenix2Off.elevationProfile.maxEle,
+    'Elevation profile maxEle should drop when spike is repaired',
+  );
+
+  for (const fmt of ['FIT', 'TCX', 'GPX']) {
+    const out = encodeActivityFile(fenix2On.exportActivity, fmt, {
+      enabledStreams: new Set(fenix2On.activeStreams),
+    });
+    const rt =
+      fmt === 'FIT'
+        ? parseFit(out.content, 'fixed.fit', 'f2-fit')
+        : fmt === 'TCX'
+          ? parseTcx(out.content, 'fixed.tcx', 'f2-tcx')
+          : parseGpx(out.content, 'fixed.gpx', 'f2-gpx');
+    assert.equal(rt.points.length, 2809, `${fmt}: preserves all trackpoints`);
+    assert.ok(
+      rt.points[1].ele > 54.9 && rt.points[1].ele < 56.1,
+      `${fmt}: repaired elevation persists`,
+    );
+    assert.equal(detectIssues(rt).length, 0, `${fmt}: zero issues after fix`);
+  }
+
+  // 6. Real-world TCX with leading cold-start altitude lock-in (cross-country-skiing.tcx: 1257.6 -> 2250.6 m)
+  const skiBuf = fs.readFileSync(
+    path.join(fixturesDir, 'tcx/cross-country-skiing.tcx'),
+  );
+  const skiAct = parseActivityFile(skiBuf, 'cross-country-skiing.tcx', 'ski');
+  const skiIssues = detectIssues(skiAct);
+  assert.deepEqual(
+    skiIssues.map((i) => i.type),
+    ['elevation'],
+  );
+  assert.equal(skiIssues[0].spikeCount, 1);
+  assert.equal(skiIssues[0].pointCount, 7);
+  assert.match(skiIssues[0].describe(false), /993 m of fake elevation gain/);
+  assert.match(skiIssues[0].describe(true), /3258 ft of fake elevation gain/);
+
+  // Toggle OFF -> preserves raw 1257.6 m cold-start
+  const skiOff = computePipeline({
+    loadedFiles: [{ raw: skiAct, issues: skiIssues }],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'TCX',
+  });
+  assert.equal(skiOff.keptPoints[0].ele, skiAct.points[0].ele);
+  assert.ok(Math.abs(skiOff.keptPoints[0].ele - 1257.6) < 0.01);
+  assert.ok(skiOff.elevationProfile.minEle < 1300);
+
+  // Toggle ON -> flattens indices 0..6 to 2250.6 m while keeping all 486 trackpoints & sensors
+  const skiOn = computePipeline({
+    loadedFiles: [{ raw: skiAct, issues: skiIssues }],
+    selectedRepairIds: new Set([skiIssues[0].id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'TCX',
+  });
+  assert.equal(skiOn.keptPoints.length, 486);
+  for (let i = 0; i < 7; i++) {
+    assert.equal(skiOn.keptPoints[i].ele, 2250.6);
+    assert.equal(skiOn.keptPoints[i].lat, skiAct.points[i].lat);
+    assert.equal(skiOn.keptPoints[i].lon, skiAct.points[i].lon);
+    assert.equal(skiOn.keptPoints[i].time, skiAct.points[i].time);
+    assert.equal(skiOn.keptPoints[i].hr, skiAct.points[i].hr);
+  }
+  assert.ok(skiOn.elevationProfile.minEle > 2200);
+
+  for (const fmt of ['FIT', 'TCX', 'GPX']) {
+    const out = encodeActivityFile(skiOn.exportActivity, fmt, {
+      enabledStreams: new Set(skiOn.activeStreams),
+    });
+    const rt =
+      fmt === 'FIT'
+        ? parseFit(out.content, 'fixed.fit', 'ski-fit')
+        : fmt === 'TCX'
+          ? parseTcx(out.content, 'fixed.tcx', 'ski-tcx')
+          : parseGpx(out.content, 'fixed.gpx', 'ski-gpx');
+    assert.equal(rt.points.length, 486, `${fmt}: preserves all trackpoints`);
+    assert.ok(
+      Math.abs(rt.points[0].ele - 2250.6) <= 0.2,
+      `${fmt}: flattened cold-start altitude persists`,
+    );
+    assert.equal(detectIssues(rt).length, 0, `${fmt}: zero issues after fix`);
+  }
+
+  // 7. Real-world sparse alpine route (outdooractive-export.gpx, Kilimanjaro) & non-advancing
+  // timestamps alpine hike (pre-1970-timestamps.gpx, Mojstrovka) must NOT trigger elevation false positives
+  const kiliAct = parseActivityFile(
+    fs.readFileSync(path.join(fixturesDir, 'gpx/outdooractive-export.gpx')),
+    'outdooractive-export.gpx',
+    'kili',
+  );
+  assert.equal(
+    detectIssues(kiliAct).filter((i) => i.type === 'elevation').length,
+    0,
+    'Kilimanjaro sparse waypoints should not trigger elevation spike false positives',
+  );
+
+  const pre1970Act = parseActivityFile(
+    fs.readFileSync(path.join(fixturesDir, 'gpx/pre-1970-timestamps.gpx')),
+    'pre-1970-timestamps.gpx',
+    'pre1970',
+  );
+  assert.equal(
+    detectIssues(pre1970Act).filter((i) => i.type === 'elevation').length,
+    0,
+    'Identical pre-1970 timestamps should not trigger vertical speed false positives',
+  );
 });
 
 test('cross-format paired 5K activity agrees across GPX and TCX, and real files merge and trim cleanly', () => {
@@ -571,4 +760,120 @@ test('cross-format paired 5K activity agrees across GPX and TCX, and real files 
   const reparsed = parseFit(fitOut.content, 'merged.fit', 'merged-rt');
   assert.ok(!reparsed.availableStreams.includes('heart'));
   assert.ok(reparsed.points.length > 0);
+});
+
+test('salvages damaged and truncated FIT fixtures, exports spec-compliant files, and still rejects non-activity FIT files', () => {
+  const salvageFixtures = [
+    {
+      rel: 'fit/corrupt-file-crc.fit',
+      expectedPoints: 14,
+      reasons: ['bad-file-crc'],
+      descMatch: /Recovered 14 points from a file that had a bad checksum/,
+    },
+    {
+      rel: 'fit/corrupt-unexpected-eof.fit',
+      expectedPoints: 14,
+      reasons: ['unexpected-eof'],
+      descMatch: /Recovered 14 points before this file ended early/,
+    },
+    {
+      rel: 'fit/corrupt-chained-crc.fit',
+      expectedPoints: 28,
+      reasons: ['bad-file-crc'],
+      descMatch: /Recovered 28 points from a file that had a bad checksum/,
+    },
+    {
+      rel: 'fit/corrupt-chained-header.fit',
+      expectedPoints: 14,
+      reasons: ['corrupt-chained-header'],
+      descMatch:
+        /Recovered 14 points before this file had a damaged chained section/,
+    },
+    {
+      rel: 'fit/corrupt-chained-nodata.fit',
+      expectedPoints: 14,
+      reasons: ['unexpected-eof'],
+      descMatch: /Recovered 14 points before this file ended early/,
+    },
+    {
+      rel: 'fit/strava-android-truncated.fit',
+      expectedPoints: 472,
+      reasons: ['unexpected-eof', 'corrupt-record'],
+      descMatch:
+        /Recovered 472 points before this file ended early and hit damaged data/,
+    },
+  ];
+
+  for (const fx of salvageFixtures) {
+    const buf = fs.readFileSync(path.join(fixturesDir, fx.rel));
+    const act = parseActivityFile(buf, path.basename(fx.rel), fx.rel);
+    assert.equal(act.points.length, fx.expectedPoints, fx.rel);
+    assert.ok(act.salvage, `${fx.rel}: missing salvage metadata`);
+    assert.deepEqual(act.salvage.reasons, fx.reasons, fx.rel);
+    assert.equal(act.salvage.recoveredPoints, fx.expectedPoints, fx.rel);
+
+    const issues = detectIssues(act);
+    const salvageIssue = issues.find((i) => i.type === 'salvage');
+    assert.ok(salvageIssue, `${fx.rel}: missing salvage repair issue`);
+    assert.equal(salvageIssue.title, 'Rebuild damaged FIT file');
+    assert.equal(salvageIssue.required, true);
+    assert.match(salvageIssue.describe(false), fx.descMatch);
+
+    // Salvage fix is always selected even when selectedRepairIds is empty
+    const pipe = computePipeline({
+      loadedFiles: [{ raw: act, issues }],
+      selectedRepairIds: new Set(),
+      disabledStreams: new Set(),
+      trimStart: 0,
+      trimEnd: Infinity,
+      exportFormat: 'FIT',
+    });
+    assert.ok(pipe.selectedFixCount >= 1);
+    assert.ok(!pipe.files[0].remainingIssues.some((i) => i.type === 'salvage'));
+
+    // Re-export to FIT, TCX, and GPX and verify clean strict re-parse
+    const fitOut = encodeActivityFile(pipe.exportActivity, 'FIT', {
+      enabledStreams: new Set(pipe.activeStreams),
+    });
+    assertValidFitBinary(fitOut.content, `${fx.rel} -> rebuilt FIT`);
+    const rtFit = parseFit(fitOut.content, 'rebuilt.fit', 'rt-fit');
+    assert.equal(rtFit.salvage, undefined, `${fx.rel}: no salvage on re-parse`);
+    assert.equal(rtFit.points.length, fx.expectedPoints);
+    assert.equal(
+      detectIssues(rtFit).filter((i) => i.type === 'salvage').length,
+      0,
+    );
+
+    const tcxOut = encodeActivityFile(pipe.exportActivity, 'TCX', {
+      enabledStreams: new Set(pipe.activeStreams),
+    });
+    assertValidTcxXml(tcxOut.content, `${fx.rel} -> rebuilt TCX`);
+    assert.equal(
+      parseTcx(tcxOut.content, 'rebuilt.tcx', 'rt-tcx').points.length,
+      fx.expectedPoints,
+    );
+
+    const gpxOut = encodeActivityFile(pipe.exportActivity, 'GPX', {
+      enabledStreams: new Set(pipe.activeStreams),
+    });
+    assertValidGpxXml(gpxOut.content, `${fx.rel} -> rebuilt GPX`);
+    assert.equal(
+      parseGpx(gpxOut.content, 'rebuilt.gpx', 'rt-gpx').points.length,
+      fx.expectedPoints,
+    );
+  }
+
+  // Non-activity FIT file must continue failing cleanly with a readable error
+  const sramBuf = fs.readFileSync(
+    path.join(fixturesDir, 'fit/non-activity-sram-settings.fit'),
+  );
+  assert.throws(
+    () =>
+      parseActivityFile(
+        sramBuf,
+        'non-activity-sram-settings.fit',
+        'non-activity',
+      ),
+    /not an activity recording/i,
+  );
 });

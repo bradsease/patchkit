@@ -184,19 +184,43 @@ test('handles corrupt, truncated, empty, and unsupported files gracefully', () =
     /No trackpoints/,
   );
 
-  // Truncated FIT file (cut official Activity.fit in half)
+  // Unsalvageable truncated FIT file (cut before any valid trackpoints) still throws cleanly
   const fitBuf = fs.readFileSync(
     path.join(repoRoot, 'specs/fit/sdk/examples/Activity.fit'),
   );
   assert.throws(
-    () => parseFit(fitBuf.subarray(0, 500), 'evening.fit', 'trunc'),
+    () => parseFit(fitBuf.subarray(0, 120), 'early-trunc.fit', 'trunc-early'),
     /ends early/i,
   );
+  assert.throws(
+    () => parseFit(new Uint8Array(64).fill(0xab), 'garbage.fit', 'garbage'),
+    /header size is invalid|not appear to be a valid FIT/i,
+  );
 
-  // Corrupted byte inside FIT file (CRC mismatch)
+  // Truncated FIT file WITH valid trackpoints (cut mid-record at byte 500) salvages 7 complete points
+  const salvagedTrunc = parseFit(
+    fitBuf.subarray(0, 500),
+    'evening.fit',
+    'trunc',
+  );
+  assert.equal(salvagedTrunc.points.length, 7);
+  assert.deepEqual(salvagedTrunc.salvage?.reasons, ['unexpected-eof']);
+  assert.equal(salvagedTrunc.salvage?.recoveredPoints, 7);
+
+  // Corrupted byte inside FIT file (CRC mismatch) salvages all 3601 valid trackpoints
   const corrupted = new Uint8Array(fitBuf);
   corrupted[100] ^= 0xff;
-  assert.throws(() => parseFit(corrupted, 'damaged.fit', 'crc'), /checksum/i);
+  const salvagedCrc = parseFit(corrupted, 'damaged.fit', 'crc');
+  assert.equal(salvagedCrc.points.length, 3601);
+  assert.deepEqual(salvagedCrc.salvage?.reasons, ['bad-file-crc']);
+
+  // Re-exporting a salvaged FIT file produces a clean FIT that strictly parses with no salvage flag
+  const rebuiltFit = encodeFit(salvagedTrunc, {
+    enabledStreams: new Set(salvagedTrunc.availableStreams),
+  });
+  const strictReparse = parseFit(rebuiltFit, 'rebuilt.fit', 'strict');
+  assert.equal(strictReparse.points.length, 7);
+  assert.equal(strictReparse.salvage, undefined);
 });
 
 test('handles indoor no-GPS TCX and FIT activities without crashing', () => {

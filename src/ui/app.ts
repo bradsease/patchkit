@@ -22,7 +22,7 @@ import {
   warmupWasm,
   type ZipEntry,
 } from '../formats/index.ts';
-import { detectIssues } from '../engine/repairs.ts';
+import { detectIssues, isRequiredIssue } from '../engine/repairs.ts';
 import {
   computePipeline,
   findLargestUnusedRange,
@@ -590,15 +590,16 @@ export function initApp(): void {
       .map((entry) => {
         const itemsHtml = entry.issues
           .map((iss) => {
-            const checked = state.selectedRepairIds.has(iss.id);
+            const required = isRequiredIssue(iss);
+            const checked = required || state.selectedRepairIds.has(iss.id);
             const desc = iss.describe(state.imperial);
-            return `<div class="row repair" data-repair-row="${escapeHtml(iss.id)}">
+            return `<div class="row repair${required ? ' locked' : ''}" data-repair-row="${escapeHtml(iss.id)}">
               <span class="tile">${icon(iss.type, 21)}</span>
               <div class="grow">
                 <strong>${escapeHtml(iss.title)}</strong>
                 <p>${escapeHtml(desc)}</p>
               </div>
-              <button type="button" class="switch" role="switch" aria-label="${escapeHtml(iss.title)} for ${escapeHtml(entry.raw.filename)}" aria-checked="${checked}" data-fix="${escapeHtml(iss.id)}"></button>
+              <button type="button" class="switch" role="switch" aria-label="${escapeHtml(iss.title)} for ${escapeHtml(entry.raw.filename)}" aria-checked="${checked}" data-fix="${escapeHtml(iss.id)}"${required ? ' disabled' : ''}></button>
             </div>`;
           })
           .join('');
@@ -1545,6 +1546,13 @@ export function initApp(): void {
     if (added.length > 0) {
       const wasEmpty = state.loadedFiles.length === 0;
       state.loadedFiles.push(...added);
+      for (const entry of added) {
+        for (const iss of entry.issues) {
+          if (isRequiredIssue(iss)) {
+            state.selectedRepairIds.add(iss.id);
+          }
+        }
+      }
       if (wasEmpty) {
         state.exportFormat = state.loadedFiles[0].raw.format;
         state.disabledStreams = new Set();
@@ -2018,6 +2026,10 @@ export function initApp(): void {
     }
 
     if (d.fix !== undefined) {
+      const targetIssue = state.pipeline.allIssues.find((i) => i.id === d.fix);
+      if (targetIssue !== undefined && isRequiredIssue(targetIssue)) {
+        return;
+      }
       if (state.selectedRepairIds.has(d.fix)) {
         state.selectedRepairIds.delete(d.fix);
       } else {

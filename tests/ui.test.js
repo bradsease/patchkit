@@ -483,3 +483,249 @@ test('compiled styles.css keeps base .btn rules and disables pointer events on h
     'Trim graph must set touch-action: none for smooth touch dragging',
   );
 });
+
+test('UI treats 221-250 bpm as valid and surfaces >250 bpm spikes with updated repair copy', async () => {
+  const makeGpx = (hrs) => {
+    const startMs = Date.parse('2026-06-05T08:00:00Z');
+    const pts = hrs
+      .map((hr, idx) => {
+        const lat = (37.7749 + idx * 0.0002).toFixed(7);
+        const t = new Date(startMs + idx * 5000)
+          .toISOString()
+          .replace(/\.\d{3}Z$/, 'Z');
+        return `      <trkpt lat="${lat}" lon="-122.4194000"><time>${t}</time><extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>${hr}</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions></trkpt>`;
+      })
+      .join('\n');
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Test" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">
+  <trk><name>HR Threshold UI Test</name><trkseg>\n${pts}\n  </trkseg></trk>
+</gpx>`;
+  };
+
+  // 1. Readings up to 250 bpm (including 221 and 250) produce no repair issue
+  const hValid = createDomHarness();
+  hValid.els.fileInput.files = [
+    hValid.makeMockFile('valid-high-hr.gpx', makeGpx([145, 221, 250, 160])),
+  ];
+  hValid.els.fileInput.dispatch('change', { target: hValid.els.fileInput });
+  for (
+    let i = 0;
+    i < 40 && !hValid.els.screen.innerHTML.includes('valid-high-hr.gpx');
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  assert.ok(!hValid.els.screen.innerHTML.includes('1 issue'));
+  hValid.clickBtn({ 'data-step': '1' });
+  assert.ok(!hValid.els.screen.innerHTML.includes('data-fix="file-1:heart"'));
+
+  // 2. Readings >250 bpm (251, 255) surface the spike repair with 250 bpm copy
+  const hSpike = createDomHarness();
+  hSpike.els.fileInput.files = [
+    hSpike.makeMockFile('spike-hr.gpx', makeGpx([145, 221, 250, 251, 255])),
+  ];
+  hSpike.els.fileInput.dispatch('change', { target: hSpike.els.fileInput });
+  for (
+    let i = 0;
+    i < 40 && !hSpike.els.screen.innerHTML.includes('spike-hr.gpx');
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  assert.ok(hSpike.els.screen.innerHTML.includes('1 issue'));
+  hSpike.clickBtn({ 'data-step': '1' });
+  assert.ok(hSpike.els.screen.innerHTML.includes('Clear heart rate spikes'));
+  assert.ok(
+    hSpike.els.screen.innerHTML.includes(
+      '2 heart rate readings spike above 250 bpm',
+    ),
+  );
+
+  // Toggle ON -> export clears 251 and 255 while preserving 221 and 250
+  hSpike.clickBtn({ 'data-fix': 'file-1:heart' });
+  hSpike.clickBtn({ 'data-step': '3' });
+  hSpike.clickBtn({ id: 'downloadBtn' });
+  const repairedGpx = String(hSpike.getLastBlobContent());
+  assert.ok(repairedGpx.includes('<gpxtpx:hr>221</gpxtpx:hr>'));
+  assert.ok(repairedGpx.includes('<gpxtpx:hr>250</gpxtpx:hr>'));
+  assert.ok(!repairedGpx.includes('<gpxtpx:hr>251</gpxtpx:hr>'));
+  assert.ok(!repairedGpx.includes('<gpxtpx:hr>255</gpxtpx:hr>'));
+
+  // Toggle OFF -> export preserves raw 251 and 255
+  hSpike.clickBtn({ 'data-step': '1' });
+  hSpike.clickBtn({ 'data-fix': 'file-1:heart' });
+  hSpike.clickBtn({ 'data-step': '3' });
+  hSpike.clickBtn({ id: 'downloadBtn' });
+  const rawGpx = String(hSpike.getLastBlobContent());
+  assert.ok(rawGpx.includes('<gpxtpx:hr>251</gpxtpx:hr>'));
+  assert.ok(rawGpx.includes('<gpxtpx:hr>255</gpxtpx:hr>'));
+});
+
+test('UI surfaces elevation spike repair toggle with metric/imperial descriptions and updates elevation profile', async () => {
+  const h = createDomHarness();
+  const fitBuf = fs.readFileSync(
+    path.join(repoRoot, 'tests/fixtures/fit/garmin-fenix-2-run.fit'),
+  );
+  const file = h.makeMockFile('garmin-fenix-2-run.fit', fitBuf);
+
+  h.els.fileInput.files = [file];
+  h.els.fileInput.dispatch('change', { target: h.els.fileInput });
+  for (
+    let i = 0;
+    i < 40 && !h.els.screen.innerHTML.includes('garmin-fenix-2-run.fit');
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+
+  assert.ok(h.els.screen.innerHTML.includes('1 issue'));
+
+  // Repair step shows plain-English elevation spike repair in metric (m)
+  h.clickBtn({ 'data-step': '1' });
+  assert.ok(h.els.screen.innerHTML.includes('Fix an elevation spike'));
+  assert.ok(h.els.screen.innerHTML.includes('86 m of fake elevation gain'));
+
+  // Switching to imperial updates description to feet (ft)
+  h.clickBtn({ 'data-unit': 'imperial' });
+  assert.ok(h.els.screen.innerHTML.includes('283 ft of fake elevation gain'));
+  h.clickBtn({ 'data-unit': 'metric' });
+
+  // Capture the raw elevation profile before applying the repair.
+  h.clickBtn({ 'data-step': '2' });
+  const profile = () =>
+    h.els.screen.innerHTML.match(/<svg class="trace"[\s\S]*?<\/svg>/)?.[0];
+  const rawProfile = profile();
+  assert.ok(rawProfile);
+  assert.ok(rawProfile.includes('Elevation profile'));
+
+  // Toggle elevation repair ON -> Trim & Join profile updates immediately
+  h.clickBtn({ 'data-step': '1' });
+  h.clickBtn({ 'data-fix': 'file-1:elevation' });
+  assert.ok(h.els.screen.innerHTML.includes('1 of 1 fix selected'));
+  h.clickBtn({ 'data-step': '2' });
+  assert.ok(profile());
+  assert.notEqual(profile(), rawProfile);
+
+  // Toggle elevation repair back OFF -> raw profile returns
+  h.clickBtn({ 'data-step': '1' });
+  h.clickBtn({ 'data-fix': 'file-1:elevation' });
+  h.clickBtn({ 'data-step': '2' });
+  assert.equal(profile(), rawProfile);
+});
+
+test('UI renders salvaged FIT repair as checked, disabled, and un-toggleable while rebuilding clean FIT output', async () => {
+  const { parseFit } = await import('../src/formats/index.ts');
+
+  // 1. Salvageable CRC-mismatch FIT file alongside non-activity SRAM settings file
+  const h = createDomHarness();
+  const crcBuf = fs.readFileSync(
+    path.join(repoRoot, 'tests/fixtures/fit/corrupt-file-crc.fit'),
+  );
+  const settingsBuf = fs.readFileSync(
+    path.join(repoRoot, 'tests/fixtures/fit/non-activity-sram-settings.fit'),
+  );
+
+  h.els.fileInput.files = [
+    h.makeMockFile('corrupt-file-crc.fit', crcBuf),
+    h.makeMockFile('non-activity-sram-settings.fit', settingsBuf),
+  ];
+  h.els.fileInput.dispatch('change', { target: h.els.fileInput });
+  for (
+    let i = 0;
+    i < 40 && !h.els.screen.innerHTML.includes('corrupt-file-crc.fit');
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+
+  // Salvageable file loaded cleanly, non-activity file rejected with readable error
+  assert.ok(h.els.screen.innerHTML.includes('corrupt-file-crc.fit'));
+  assert.ok(h.els.screen.innerHTML.includes('non-activity-sram-settings.fit'));
+  assert.ok(h.els.screen.innerHTML.includes('not an activity recording'));
+
+  // Repair step shows "Rebuild damaged FIT file" checked & disabled
+  h.clickBtn({ 'data-step': '1' });
+  assert.ok(h.els.screen.innerHTML.includes('Rebuild damaged FIT file'));
+  assert.ok(
+    h.els.screen.innerHTML.includes(
+      'Recovered 14 points from a file that had a bad checksum.',
+    ),
+  );
+  assert.ok(h.els.screen.innerHTML.includes('1 of 1 fix selected'));
+  assert.match(
+    h.els.screen.innerHTML,
+    /aria-checked="true"\s+data-fix="file-1:salvage"\s+disabled/,
+  );
+  assert.match(h.els.screen.innerHTML, /id="applyAllFixes"\s+disabled/);
+
+  // Attempting to toggle the salvage switch off must have no effect
+  h.clickBtn({ 'data-fix': 'file-1:salvage' });
+  assert.ok(h.els.screen.innerHTML.includes('1 of 1 fix selected'));
+  assert.match(
+    h.els.screen.innerHTML,
+    /aria-checked="true"\s+data-fix="file-1:salvage"\s+disabled/,
+  );
+
+  // Export produces a clean, spec-compliant FIT that strictly re-parses with no salvage flag
+  h.clickBtn({ 'data-step': '3' });
+  assert.ok(h.els.screen.innerHTML.includes('1 fix applied'));
+  h.clickBtn({ id: 'downloadBtn' });
+  assert.equal(h.getLastDownload()?.filename, 'corrupt-file-crc_edited.fit');
+  const downloaded = h.getLastBlobContent();
+  assert.ok(downloaded instanceof Uint8Array);
+  const reparsed = parseFit(downloaded, 'rebuilt.fit', 'ui-rt');
+  assert.equal(reparsed.points.length, 14);
+  assert.equal(reparsed.salvage, undefined);
+
+  // 2. Salvaged FIT file WITH an additional optional repair (strava-android-truncated.fit)
+  const h2 = createDomHarness();
+  const stravaBuf = fs.readFileSync(
+    path.join(repoRoot, 'tests/fixtures/fit/strava-android-truncated.fit'),
+  );
+  h2.els.fileInput.files = [
+    h2.makeMockFile('strava-android-truncated.fit', stravaBuf),
+  ];
+  h2.els.fileInput.dispatch('change', { target: h2.els.fileInput });
+  for (
+    let i = 0;
+    i < 40 && !h2.els.screen.innerHTML.includes('strava-android-truncated.fit');
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+
+  // 1 optional issue remaining (repeat); salvage is already checked
+  assert.ok(h2.els.screen.innerHTML.includes('1 issue'));
+  h2.clickBtn({ 'data-step': '1' });
+  assert.ok(h2.els.screen.innerHTML.includes('1 of 2 fixes selected'));
+  assert.ok(h2.els.screen.innerHTML.includes('Rebuild damaged FIT file'));
+  assert.ok(h2.els.screen.innerHTML.includes('Remove repeated points'));
+  assert.match(
+    h2.els.screen.innerHTML,
+    /aria-checked="true"\s+data-fix="file-1:salvage"\s+disabled/,
+  );
+  assert.match(
+    h2.els.screen.innerHTML,
+    /aria-checked="false"\s+data-fix="file-1:repeat"/,
+  );
+
+  // Apply all fixes enables repeat while keeping salvage locked on
+  h2.clickBtn({ id: 'applyAllFixes' });
+  assert.ok(h2.els.screen.innerHTML.includes('2 of 2 fixes selected'));
+  assert.match(
+    h2.els.screen.innerHTML,
+    /aria-checked="true"\s+data-fix="file-1:salvage"\s+disabled/,
+  );
+  assert.match(
+    h2.els.screen.innerHTML,
+    /aria-checked="true"\s+data-fix="file-1:repeat"/,
+  );
+
+  // Toggling repeat back off leaves salvage checked and disabled
+  h2.clickBtn({ 'data-fix': 'file-1:repeat' });
+  assert.ok(h2.els.screen.innerHTML.includes('1 of 2 fixes selected'));
+  assert.match(
+    h2.els.screen.innerHTML,
+    /aria-checked="true"\s+data-fix="file-1:salvage"\s+disabled/,
+  );
+});

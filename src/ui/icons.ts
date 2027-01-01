@@ -24,6 +24,8 @@ const ICON_PATHS = {
   jump: 'M2 13h5l3-10 4 18 3-10 2 2h3',
   repeat: 'M9 9h11v12H9zM5 15H3V3h12v2',
   number: 'M4 8h16M4 16h16M10 3 7 21M17 3l-3 18',
+  salvage:
+    'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9l-3.8 3.8Z',
   join: 'm4 3 8 8 8-8m-8 8v10m-4-4 4 4 4-4',
 } satisfies Record<string, string>;
 

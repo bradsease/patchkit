@@ -95,6 +95,14 @@ pub struct SourceMeta {
     pub activity_raw_floats: BTreeMap<&'static str, RawFloatVal>,
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct SalvageInfo {
+    pub reasons: Vec<&'static str>,
+    pub recovered_points: usize,
+    pub bytes_read: usize,
+    pub total_bytes: usize,
+}
+
 pub struct RawActivity {
     pub format: &'static str,
     pub file_size: usize,
@@ -108,6 +116,7 @@ pub struct RawActivity {
     pub float_findings: Vec<FloatFinding>,
     pub point_raw_floats: Vec<(usize, BTreeMap<&'static str, RawFloatVal>)>,
     pub source_meta: SourceMeta,
+    pub salvage: Option<SalvageInfo>,
 }
 
 #[inline]
@@ -636,7 +645,27 @@ pub fn finalize_and_serialize(
         j.raw(b"\"activityRawFloats\":");
         j.raw_floats_map(&sm.activity_raw_floats);
     }
-    j.raw(b"}}");
+    j.raw(b"}");
+
+    if let Some(ref salvage) = raw.salvage {
+        j.comma();
+        j.raw(b"\"salvage\":{\"reasons\":[");
+        for (idx, reason) in salvage.reasons.iter().enumerate() {
+            if idx > 0 {
+                j.comma();
+            }
+            j.str(reason);
+        }
+        j.raw(b"],");
+        j.kv_usize("recoveredPoints", salvage.recovered_points);
+        j.comma();
+        j.kv_usize("bytesRead", salvage.bytes_read);
+        j.comma();
+        j.kv_usize("totalBytes", salvage.total_bytes);
+        j.raw(b"}");
+    }
+
+    j.raw(b"}");
 }
 
 struct JsonWriter<'a> {

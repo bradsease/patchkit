@@ -17,7 +17,11 @@ import {
   type StreamKey,
   type TrackPoint,
 } from '../model/activity.ts';
-import { applyRepairsToActivity, type RepairIssue } from './repairs.ts';
+import {
+  applyRepairsToActivity,
+  isRequiredIssue,
+  type RepairIssue,
+} from './repairs.ts';
 
 export interface LoadedFileEntry {
   raw: ParsedActivity;
@@ -1099,15 +1103,24 @@ export function computePipeline({
     };
   }
 
+  const effectiveSelectedRepairIds = new Set<string>(selectedRepairIds);
+  for (const entry of loadedFiles) {
+    for (const iss of entry.issues) {
+      if (isRequiredIssue(iss)) {
+        effectiveSelectedRepairIds.add(iss.id);
+      }
+    }
+  }
+
   // 1. Apply selected repairs per file
   const repairedEntries: RepairedFileEntry[] = loadedFiles.map((entry) => {
     const repaired = applyRepairsToActivity(
       entry.raw,
       entry.issues,
-      selectedRepairIds,
+      effectiveSelectedRepairIds,
     );
     const remainingIssues = entry.issues.filter(
-      (iss) => !selectedRepairIds.has(iss.id),
+      (iss) => !effectiveSelectedRepairIds.has(iss.id),
     );
     return {
       id: entry.raw.id,
@@ -1120,7 +1133,7 @@ export function computePipeline({
 
   const allIssues = loadedFiles.flatMap((e) => e.issues);
   const selectedFixCount = allIssues.filter((i) =>
-    selectedRepairIds.has(i.id),
+    effectiveSelectedRepairIds.has(i.id),
   ).length;
   const repairedFiles = repairedEntries.map((e) => e.repaired);
 

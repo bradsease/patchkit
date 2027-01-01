@@ -878,6 +878,7 @@ pub fn parse_tcx(
             session_raw_floats: BTreeMap::new(),
             activity_raw_floats: BTreeMap::new(),
         },
+        salvage: None,
     };
 
     finalize_and_serialize(&raw, filename, id, points_buf, meta_out);
