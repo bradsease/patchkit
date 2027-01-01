@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Trailhead — Calm Guided Pipeline Mockup</title>
+<style>
+  :root,
+  [data-theme="light"] {
+    --bg: #f5f2eb;
+    --card: #ffffff;
+    --card-soft: #faf8f3;
+    --border: #e4dfd2;
+    --border-strong: #cfc7b4;
+    --ink: #1f2421;
+    --ink-2: #525954;
+    --ink-3: #787f7a;
+    --accent: #1b6b50;
+    --accent-hover: #14553f;
+    --accent-soft: #e8f3ee;
+    --accent-ink: #ffffff;
+    --warm: #c96a2b;
+    --warm-soft: #fdf0e6;
+    --sage: #3d7a64;
+    --map-tint: #eef1e9;
+    --map-line: #d7dfd0;
+    --shadow: 0 2px 6px rgba(31, 36, 33, 0.04), 0 12px 30px rgba(31, 36, 33, 0.04);
+  }
+  [data-theme="dark"] {
+    --bg: #101513;
+    --card: #171f1c;
+    --card-soft: #1d2723;
+    --border: #2a3731;
+    --border-strong: #3c4f46;
+    --ink: #edf2ee;
+    --ink-2: #b9c5be;
+    --ink-3: #83948b;
+    --accent: #4cc38a;
+    --accent-hover: #65d19d;
+    --accent-soft: rgba(76, 195, 138, 0.14);
+    --accent-ink: #0a1b14;
+    --warm: #f09457;
+    --warm-soft: rgba(240, 148, 87, 0.14);
+    --sage: #6fd3a4;
+    --map-tint: #131c18;
+    --map-line: #213029;
+    --shadow: 0 4px 20px rgba(0, 0, 0, 0.38);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+  }
+  .serif {
+    font-family: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+  }
+  .mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .wrap {
+    max-width: 780px;
+    margin: 0 auto;
+    padding: 18px 14px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  /* Header */
+  .nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 2px 2px 6px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .mark {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    background: var(--accent);
+    color: var(--accent-ink);
+    display: grid;
+    place-items: center;
+  }
+  .brand-name {
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1;
+  }
+  .brand-tag {
+    font-size: 11px;
+    color: var(--ink-3);
+    margin-top: 2px;
+  }
+  .nav-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .privacy-badge {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 5px 10px;
+    border-radius: 999px;
+  }
+  .theme-pill {
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--ink);
+    border-radius: 999px;
+    padding: 5px 11px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .theme-pill:hover { border-color: var(--border-strong); }
+
+  /* Hero intro + Steps */
+  .hero {
+    text-align: center;
+    padding: 6px 8px 2px;
+  }
+  .hero h1 {
+    font-size: 26px;
+    font-weight: 600;
+    margin: 0 0 6px;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+  }
+  .hero p {
+    margin: 0 auto;
+    max-width: 490px;
+    color: var(--ink-2);
+    font-size: 13.5px;
+    line-height: 1.5;
+  }
+
+  .steps {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    margin-top: 4px;
+  }
+  .step-pill {
+    border: 1px solid var(--border);
+    background: var(--card-soft);
+    color: var(--ink-2);
+    border-radius: 999px;
+    padding: 6px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.15s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+  }
+  .step-pill .num {
+    width: 17px; height: 17px; border-radius: 50%;
+    background: var(--border);
+    color: var(--ink-2);
+    font-size: 10px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .step-pill.active {
+    background: var(--card);
+    border-color: var(--accent);
+    color: var(--ink);
+    box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+  }
+  .step-pill.active .num {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+  .step-pill.done .num {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  /* Cards */
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 16px;
+    box-shadow: var(--shadow);
+  }
+  .card-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+  }
+  .card-title {
+    font-size: 16px;
+    font-weight: 650;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .card-sub {
+    font-size: 12.5px;
+    color: var(--ink-2);
+    margin: 3px 0 0;
+  }
+
+  /* Dropzone */
+  .dropzone {
+    display: block;
+    width: 100%;
+    border: 1.5px dashed var(--border-strong);
+    background: var(--card-soft);
+    border-radius: 14px;
+    padding: 16px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .dropzone:hover, .dropzone.drag {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .dropzone strong { display: block; font-size: 13.5px; margin-bottom: 3px; }
+  .dropzone span { font-size: 12px; color: var(--ink-3); }
+
+  .file-chips {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .track-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--card-soft);
+    flex-wrap: wrap;
+  }
+  .track-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .ext-circle {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 10px;
+    font-weight: 800;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .ext-circle.warm { background: var(--warm-soft); color: var(--warm); }
+  .track-name { font-size: 13px; font-weight: 650; }
+  .track-meta { font-size: 11.5px; color: var(--ink-3); }
+  .chip-status {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .chip-status.warn {
+    background: var(--warm-soft);
+    color: var(--warm);
+  }
+  .merge-bridge {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--ink-3);
+    padding: 1px 0;
+  }
+  .merge-bridge button {
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--ink-2);
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-size: 10.5px;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .merge-bridge button.on {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  /* Health Checks */
+  .check-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 12px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--card-soft);
+    margin-bottom: 8px;
+  }
+  .check-card:last-child { margin-bottom: 0; }
+  .check-card.applied {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .check-title { font-size: 13px; font-weight: 650; }
+  .check-desc { font-size: 11.5px; color: var(--ink-2); margin-top: 2px; }
+  .pill-btn {
+    border: 1px solid var(--border-strong);
+    background: var(--card);
+    color: var(--ink);
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-size: 11.5px;
+    font-weight: 650;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .pill-btn.applied {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-ink);
+  }
+
+  /* Route + Trim */
+  .map-strip {
+    background: var(--map-tint);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    padding: 8px 10px 6px;
+  }
+  .map-svg {
+    width: 100%;
+    height: 150px;
+    display: block;
+  }
+  .trim-controls {
+    margin-top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .trim-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+  .trim-row label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink-2);
+    margin-bottom: 4px;
+  }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .privacy-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--card-soft);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 9px 12px;
+    font-size: 12.5px;
+    gap: 10px;
+  }
+  .privacy-toggle input { accent-color: var(--accent); width: 16px; height: 16px; cursor: pointer; }
+
+  /* Format Picker */
+  .format-cards {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+  .fmt-card {
+    border: 1.5px solid var(--border);
+    background: var(--card-soft);
+    border-radius: 13px;
+    padding: 12px;
+    cursor: pointer;
+    text-align: left;
+    color: var(--ink);
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .fmt-card:hover { border-color: var(--border-strong); }
+  .fmt-card.selected {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .fmt-card strong { font-size: 15px; display: block; }
+  .fmt-card .fmt-best { font-size: 11px; font-weight: 600; color: var(--accent); margin-top: 2px; display: block; }
+  .fmt-card p { font-size: 11px; color: var(--ink-2); margin: 5px 0 0; line-height: 1.4; }
+
+  .export-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .btn-primary {
+    background: var(--accent);
+    color: var(--accent-ink);
+    border: 0;
+    border-radius: 12px;
+    padding: 11px 20px;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .summary-mini {
+    font-size: 12px;
+    color: var(--ink-2);
+  }
+  .summary-mini strong { color: var(--ink); }
+
+  .hidden { display: none !important; }
+  .toast {
+    display: none;
+    position: fixed;
+    bottom: 18px; left: 50%; transform: translateX(-50%);
+    background: var(--ink); color: var(--card);
+    padding: 9px 16px; border-radius: 999px;
+    font-size: 12.5px; font-weight: 600;
+    z-index: 50;
+  }
+  .toast.show { display: block; }
+
+  @media (max-width: 600px) {
+    .steps { grid-template-columns: repeat(2, 1fr); }
+    .format-cards { grid-template-columns: 1fr; }
+    .trim-row { grid-template-columns: 1fr; }
+    .privacy-badge { display: none; }
+    .hero h1 { font-size: 22px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="nav">
+    <div class="brand">
+      <div class="mark" aria-hidden="true">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s-7-5.3-7-12a7 7 0 0 1 14 0c0 6.7-7 12-7 12Z"/><circle cx="12" cy="10" r="2.5"/></svg>
+      </div>
+      <div>
+        <div class="brand-name serif">Trailhead</div>
+        <div class="brand-tag">Fix, trim &amp; convert activity files</div>
+      </div>
+    </div>
+    <div class="nav-right">
+      <span class="privacy-badge">● Runs locally</span>
+      <button class="theme-pill" id="themeToggle" aria-label="Toggle light and dark mode">
+        <span id="themeIcon">☾</span> <span id="themeText">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <section class="hero">
+    <h1 class="serif">Clean up your ride or run in seconds.</h1>
+    <p>Drop your Garmin, Wahoo, or Strava files to fix GPS glitches, trim the start around home, combine split tracks, and save in the format you need.</p>
+  </section>
+
+  <nav class="steps" aria-label="Workflow steps">
+    <button class="step-pill done" data-step="1"><span class="num">1</span> Files</button>
+    <button class="step-pill active" data-step="2"><span class="num">2</span> Repair</button>
+    <button class="step-pill" data-step="3"><span class="num">3</span> Trim &amp; Join</button>
+    <button class="step-pill" data-step="4"><span class="num">4</span> Export</button>
+  </nav>
+
+  <!-- Step 1: Files (always visible as compact queue or expanded) -->
+  <section class="card" id="secFiles">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title serif">1. Your Activity Files</h2>
+        <p class="card-sub">Supports <span class="mono">.FIT</span>, <span class="mono">.GPX</span>, and <span class="mono">.TCX</span> up to 50 MB — nothing is uploaded.</p>
+      </div>
+      <span class="chip-status mono" id="totalStatsChip">2 files · 34.2 km</span>
+    </div>
+
+    <label class="dropzone" id="dropZone">
+      <input type="file" id="fileInput" accept=".gpx,.tcx,.fit" multiple hidden />
+      <strong>Drop another file here, or click to browse</strong>
+      <span>Example rides below are loaded so you can try everything right away</span>
+    </label>
+
+    <div class="file-chips" id="fileList"></div>
+  </section>
+
+  <!-- Step 2: Plain-English Repair -->
+  <section class="card" id="secRepair">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title serif">2. Automatic Health Check</h2>
+        <p class="card-sub" id="repairSubtitle">We spotted 2 small issues that can cause upload errors on Strava or Garmin Connect.</p>
+      </div>
+      <button class="pill-btn applied" id="fixAllBtn">Fix all issues</button>
+    </div>
+    <div id="repairList"></div>
+  </section>
+
+  <!-- Step 3: Trim & Combine -->
+  <section class="card" id="secTrim">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title serif">3. Trim Ends &amp; Route Preview</h2>
+        <p class="card-sub">Shorten the start or finish, or hide the area near your home before sharing.</p>
+      </div>
+      <span class="chip-status mono" id="keptReadout">Keeping 34.2 km</span>
+    </div>
+
+    <div class="map-strip">
+      <svg class="map-svg" id="routeSvg" viewBox="0 0 640 150" preserveAspectRatio="xMidYMid meet"></svg>
+    </div>
+
+    <div class="trim-controls">
+      <div class="trim-row">
+        <div>
+          <label><span>Start point</span><span class="mono" id="sVal">0.0 km</span></label>
+          <input type="range" id="sRange" min="0" max="40" value="0" />
+        </div>
+        <div>
+          <label><span>End point</span><span class="mono" id="eVal">34.2 km</span></label>
+          <input type="range" id="eRange" min="60" max="100" value="100" />
+        </div>
+      </div>
+
+      <label class="privacy-toggle">
+        <span><strong>Privacy zone:</strong> Trim first &amp; last 300 m around start/home</span>
+        <input type="checkbox" id="privacyCheck" />
+      </label>
+    </div>
+  </section>
+
+  <!-- Step 4: Convert & Download -->
+  <section class="card" id="secExport">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title serif">4. Choose Format &amp; Save</h2>
+        <p class="card-sub">Every selected repair, trim, and merge step is bundled into one clean download.</p>
+      </div>
+    </div>
+
+    <div class="format-cards" id="fmtCards">
+      <button class="fmt-card selected" data-fmt="GPX">
+        <strong>.GPX</strong>
+        <span class="fmt-best">Most compatible</span>
+        <p>Works everywhere — AllTrails, Komoot, Strava, and desktop maps.</p>
+      </button>
+      <button class="fmt-card" data-fmt="TCX">
+        <strong>.TCX</strong>
+        <span class="fmt-best">Best for HR &amp; laps</span>
+        <p>XML format that keeps heart rate, cadence, calories, and lap splits.</p>
+      </button>
+      <button class="fmt-card" data-fmt="FIT">
+        <strong>.FIT</strong>
+        <span class="fmt-best">Smallest &amp; Garmin-native</span>
+        <p>Compact binary for Edge/Forerunner devices with full power &amp; sensor data.</p>
+      </button>
+    </div>
+
+    <div class="export-bar">
+      <div class="summary-mini" id="exportSummary">
+        Saving <strong>sunday_trail_merged.gpx</strong> · ~280 KB · <span id="appliedCount">2</span> fixes applied
+      </div>
+      <button class="btn-primary" id="downloadBtn">Download Fixed .GPX</button>
+    </div>
+  </section>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const state = {
+    theme: 'light',
+    mergeOn: true,
+    format: 'GPX',
+    start: 0,
+    end: 100,
+    privacy: false,
+    files: [
+      { id: 'a', name: 'sunday_forest_loop.fit', ext: 'FIT', km: 22.8, min: 68, issue: '2 glitches', warn: true },
+      { id: 'b', name: 'cafe_roll_home.gpx', ext: 'GPX', km: 11.4, min: 34, issue: 'Looks great', warn: false }
+    ],
+    fixes: [
+      { id: 'spike', title: 'Remove 2 GPS jump spikes', desc: 'Smoothed sudden 1.4 km jumps caused by tree cover near km 9.', applied: true },
+      { id: 'gap', title: 'Patch 35-second paused gap', desc: 'Connected a brief watch auto-pause cleanly so average pace stays accurate.', applied: true },
+      { id: 'elev', title: 'Smooth noisy elevation gain', desc: 'Removes ±6 m barometric jitter for cleaner climb totals.', applied: false }
+    ]
+  };
+  const $ = s => document.querySelector(s);
+  const toast = (msg) => {
+    const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(window.__t2); window.__t2 = setTimeout(() => t.classList.remove('show'), 2200);
+  };
+
+  function totalKm() {
+    if (!state.mergeOn) return state.files[0].km;
+    return state.files.reduce((a, f) => a + f.km, 0);
+  }
+
+  function renderFiles() {
+    const list = $('#fileList');
+    const html = [];
+    state.files.forEach((f, idx) => {
+      const dim = idx > 0 && !state.mergeOn;
+      const isFixed = f.warn && state.fixes.filter(x => x.applied).length >= 2;
+      const showWarn = f.warn && !isFixed;
+      html.push(`
+        <div class="track-row" style="${dim ? 'opacity:0.5;' : ''}">
+          <div class="track-left">
+            <div class="ext-circle ${showWarn ? 'warm' : ''}">.${f.ext}</div>
+            <div>
+              <div class="track-name">${f.name}</div>
+              <div class="track-meta mono">${f.km.toFixed(1)} km · ${f.min} min</div>
+            </div>
+          </div>
+          <span class="chip-status ${showWarn ? 'warn' : ''}">${f.warn ? (isFixed ? 'Fixed' : f.issue) : f.issue}</span>
+        </div>
+      `);
+      if (idx === 0 && state.files.length > 1) {
+        html.push(`
+          <div class="merge-bridge">
+            <span>↓ 8 min coffee stop between files</span>
+            <button id="toggleMergeBtn" class="${state.mergeOn ? 'on' : ''}">${state.mergeOn ? '✓ Joining into 1 file' : '+ Join together'}</button>
+          </div>
+        `);
+      }
+    });
+    list.innerHTML = html.join('');
+    const btn = $('#toggleMergeBtn');
+    if (btn) btn.addEventListener('click', () => { state.mergeOn = !state.mergeOn; render(); });
+    $('#totalStatsChip').textContent = `${state.mergeOn ? state.files.length : 1} file${state.mergeOn && state.files.length > 1 ? 's' : ''} · ${totalKm().toFixed(1)} km`;
+  }
+
+  function renderRepairs() {
+    const unapplied = state.fixes.filter(x => !x.applied).length;
+    $('#repairSubtitle').textContent = unapplied === 0
+      ? 'All detected issues are fixed and ready for export.'
+      : `We found ${unapplied} optional improvement${unapplied === 1 ? '' : 's'} — click any toggle to preview.`;
+    $('#repairList').innerHTML = state.fixes.map(fx => `
+      <div class="check-card ${fx.applied ? 'applied' : ''}">
+        <div>
+          <div class="check-title">${fx.title}</div>
+          <div class="check-desc">${fx.desc}</div>
+        </div>
+        <button class="pill-btn ${fx.applied ? 'applied' : ''}" data-fx="${fx.id}">${fx.applied ? '✓ Applied' : 'Apply fix'}</button>
+      </div>
+    `).join('');
+    document.querySelectorAll('[data-fx]').forEach(b => b.addEventListener('click', () => {
+      const item = state.fixes.find(x => x.id === b.dataset.fx);
+      item.applied = !item.applied;
+      render();
+    }));
+  }
+
+  function renderMap() {
+    const pts1 = [[32,120],[80,96],[132,108],[184,72],[236,54],[290,74],[340,46],[386,62]];
+    const pts2 = [[386,62],[430,84],[478,70],[526,96],[576,82],[612,110]];
+    const allPts = state.mergeOn ? pts1.concat(pts2.slice(1)) : pts1.map(p => [p[0] * 1.48, p[1]]);
+    const sIdx = Math.floor((state.start / 100) * (allPts.length - 1));
+    const eIdx = Math.max(sIdx + 1, Math.ceil((state.end / 100) * (allPts.length - 1)));
+    const kept = allPts.slice(sIdx, eIdx + 1);
+    const fmt = a => a.map(p => p.join(',')).join(' ');
+    const sp = kept[0], ep = kept[kept.length - 1];
+    const spikeOk = state.fixes.find(x => x.id === 'spike').applied;
+
+    $('#routeSvg').innerHTML = `
+      <path d="M0,122 Q160,88 320,106 T640,94" fill="none" stroke="var(--map-line)" stroke-width="18" opacity="0.5"/>
+      <path d="M0,44 Q180,22 360,36 T640,26" fill="none" stroke="var(--map-line)" stroke-width="10" opacity="0.45"/>
+      <polyline points="${fmt(allPts)}" fill="none" stroke="var(--border-strong)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2 6"/>
+      <polyline points="${fmt(kept)}" fill="none" stroke="var(--accent)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+      ${state.mergeOn ? `<circle cx="386" cy="62" r="4.5" fill="var(--card)" stroke="var(--warm)" stroke-width="2.5"/>` : ''}
+      ${!spikeOk ? `<polyline points="184,72 202,16 236,54" fill="none" stroke="var(--warm)" stroke-width="2" stroke-dasharray="4 3"/><circle cx="202" cy="16" r="4.5" fill="var(--warm)"/>` : ''}
+      <circle cx="${sp[0]}" cy="${sp[1]}" r="6.5" fill="var(--accent)" stroke="var(--card)" stroke-width="2.5"/>
+      <circle cx="${ep[0]}" cy="${ep[1]}" r="6.5" fill="var(--ink)" stroke="var(--card)" stroke-width="2.5"/>
+    `;
+
+    const km = totalKm();
+    const keptKm = km * ((state.end - state.start) / 100);
+    $('#sVal').textContent = `${(km * state.start / 100).toFixed(1)} km`;
+    $('#eVal').textContent = `${(km * state.end / 100).toFixed(1)} km`;
+    $('#keptReadout').textContent = `Keeping ${keptKm.toFixed(1)} km`;
+  }
+
+  function renderExport() {
+    const applied = state.fixes.filter(x => x.applied).length;
+    const base = state.mergeOn ? 'sunday_trail_merged' : 'sunday_forest_loop_fixed';
+    const mult = state.format === 'FIT' ? 110 : state.format === 'TCX' ? 245 : 290;
+    const est = Math.round(mult * ((state.end - state.start) / 100) * (state.mergeOn ? 1 : 0.68));
+    $('#exportSummary').innerHTML = `Saving <strong>${base}.${state.format.toLowerCase()}</strong> · ~${est} KB · ${applied} fix${applied === 1 ? '' : 'es'} applied`;
+    $('#downloadBtn').textContent = `Download Fixed .${state.format}`;
+  }
+
+  function render() {
+    renderFiles();
+    renderRepairs();
+    renderMap();
+    renderExport();
+  }
+
+  // Controls
+  $('#themeToggle').addEventListener('click', () => {
+    state.theme = state.theme === 'light' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', state.theme);
+    $('#themeIcon').textContent = state.theme === 'light' ? '☾' : '☀';
+    $('#themeText').textContent = state.theme === 'light' ? 'Dark' : 'Light';
+  });
+
+  $('#fixAllBtn').addEventListener('click', () => {
+    state.fixes.forEach(f => f.applied = true);
+    render();
+    toast('All health fixes applied');
+  });
+
+  $('#sRange').addEventListener('input', e => {
+    state.start = Math.min(+e.target.value, state.end - 12);
+    e.target.value = state.start;
+    state.privacy = state.start >= 5 && state.end <= 95;
+    $('#privacyCheck').checked = state.privacy;
+    renderMap(); renderExport();
+  });
+  $('#eRange').addEventListener('input', e => {
+    state.end = Math.max(+e.target.value, state.start + 12);
+    e.target.value = state.end;
+    state.privacy = state.start >= 5 && state.end <= 95;
+    $('#privacyCheck').checked = state.privacy;
+    renderMap(); renderExport();
+  });
+  $('#privacyCheck').addEventListener('change', e => {
+    if (e.target.checked) { state.start = 6; state.end = 94; }
+    else { state.start = 0; state.end = 100; }
+    $('#sRange').value = state.start;
+    $('#eRange').value = state.end;
+    renderMap(); renderExport();
+  });
+
+  document.querySelectorAll('.fmt-card').forEach(card => {
+    card.addEventListener('click', () => {
+      document.querySelectorAll('.fmt-card').forEach(c => c.classList.remove('selected'));
+      card.classList.add('selected');
+      state.format = card.dataset.fmt;
+      renderExport();
+    });
+  });
+
+  document.querySelectorAll('.step-pill').forEach(pill => {
+    pill.addEventListener('click', () => {
+      document.querySelectorAll('.step-pill').forEach(p => p.classList.remove('active'));
+      pill.classList.add('active');
+      const map = { 1: 'secFiles', 2: 'secRepair', 3: 'secTrim', 4: 'secExport' };
+      document.getElementById(map[pill.dataset.step]).scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  });
+
+  $('#downloadBtn').addEventListener('click', () => toast(`Prepared .${state.format} download (mock)`));
+
+  const addFiles = (fl) => {
+    Array.from(fl).forEach((file, i) => {
+      const ext = (file.name.split('.').pop() || 'GPX').toUpperCase();
+      if (!['GPX','TCX','FIT'].includes(ext)) return;
+      state.files.push({ id: 'u' + i + Date.now(), name: file.name, ext, km: 9.2, min: 28, issue: 'Ready', warn: false });
+      state.mergeOn = true;
+    });
+    render();
+    toast('Added file to Trailhead');
+  };
+  $('#fileInput').addEventListener('change', e => addFiles(e.target.files));
+  const dz = $('#dropZone');
+  dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+  dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('drag'); addFiles(e.dataTransfer.files); });
+
+  render();
+})();
+</script>
+</body>
+</html>
