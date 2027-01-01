@@ -602,9 +602,54 @@ ${lapXmls.join('\n')}
 </TrainingCenterDatabase>`;
 }
 
-test('detects isolated HR dropouts (0 and <30 bpm) and extreme spikes (>220 bpm), preserves trackpoints, and recalculates averages across FIT, TCX, and GPX', () => {
-  // Boundary values 30 and 220 must be treated as valid; 0, 29, 15, 221, 245 are invalid
-  const hrSeries = [140, 0, 15, 29, 30, 150, 220, 221, 245, 160];
+test('preserves valid high heart rate readings in 221-250 bpm (including boundaries 221 and 250) without flagging or modifying them', () => {
+  const hrSeries = [145, 221, 235, 250, 169];
+  const raw = parseTcx(makeTcxWithHr(hrSeries), 'high-valid-hr.tcx', 'hr-hi');
+  const issues = detectIssues(raw);
+
+  assert.equal(issues.length, 0);
+
+  const pipe = computePipeline({
+    loadedFiles: [{ raw, issues }],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'FIT',
+  });
+  assert.deepEqual(
+    pipe.keptPoints.map((p) => p.hr),
+    hrSeries,
+  );
+  assert.equal(pipe.keptLaps[0].avgHr, 204);
+  assert.equal(pipe.keptLaps[0].maxHr, 250);
+
+  for (const fmt of ['FIT', 'TCX', 'GPX']) {
+    const out = encodeActivityFile(pipe.exportActivity, fmt, {
+      enabledStreams: new Set(pipe.activeStreams),
+    });
+    const rt =
+      fmt === 'FIT'
+        ? parseFit(out.content, 'hi.fit', 'hi-fit')
+        : fmt === 'TCX'
+          ? parseTcx(out.content, 'hi.tcx', 'hi-tcx')
+          : parseGpx(out.content, 'hi.gpx', 'hi-gpx');
+    assert.deepEqual(
+      rt.points.map((p) => p.hr),
+      hrSeries,
+      `${fmt}: preserves 221-250 bpm readings`,
+    );
+    if (fmt !== 'GPX') {
+      assert.equal(rt.laps[0].avgHr, 204, `${fmt}: avgHr preserved`);
+      assert.equal(rt.laps[0].maxHr, 250, `${fmt}: maxHr preserved`);
+    }
+    assert.equal(detectIssues(rt).length, 0, `${fmt}: no issues detected`);
+  }
+});
+
+test('detects isolated HR dropouts (0 and <30 bpm) and extreme spikes (>250 bpm), preserves trackpoints, and recalculates averages across FIT, TCX, and GPX', () => {
+  // Boundary values 30, 221, and 250 must be treated as valid; 0, 15, 29, 251, 255 are invalid
+  const hrSeries = [140, 0, 15, 29, 30, 150, 221, 250, 251, 255, 169];
   const raw = parseTcx(makeTcxWithHr(hrSeries), 'hr-glitches.tcx', 'hr1');
   const issues = detectIssues(raw);
 
@@ -615,9 +660,12 @@ test('detects isolated HR dropouts (0 and <30 bpm) and extreme spikes (>220 bpm)
   assert.equal(issues[0].zeroCount, 1);
   assert.equal(issues[0].lowCount, 2);
   assert.equal(issues[0].highCount, 2);
-  assert.match(issues[0].describe(false), /^5 heart rate readings/);
+  assert.match(
+    issues[0].describe(false),
+    /^5 heart rate readings fall outside 30–250 bpm\./,
+  );
 
-  // Valid remaining values: [140, 30, 150, 220, 160] -> avg = 140, max = 220
+  // Valid remaining values: [140, 30, 150, 221, 250, 169] -> avg = 160, max = 250
   const pipeOn = computePipeline({
     loadedFiles: [{ raw, issues }],
     selectedRepairIds: new Set([issues[0].id]),
@@ -631,14 +679,14 @@ test('detects isolated HR dropouts (0 and <30 bpm) and extreme spikes (>220 bpm)
   assert.equal(pipeOn.keptPoints.length, hrSeries.length);
   assert.deepEqual(
     pipeOn.keptPoints.map((p) => p.hr),
-    [140, null, null, null, 30, 150, 220, null, null, 160],
+    [140, null, null, null, 30, 150, 221, 250, null, null, 169],
   );
   assert.ok(
     pipeOn.availableStreams.includes('heart'),
     'Heart stream remains available when valid readings remain',
   );
-  assert.equal(pipeOn.keptLaps[0].avgHr, 140);
-  assert.equal(pipeOn.keptLaps[0].maxHr, 220);
+  assert.equal(pipeOn.keptLaps[0].avgHr, 160);
+  assert.equal(pipeOn.keptLaps[0].maxHr, 250);
 
   // Round-trip FIT
   const fitOut = encodeActivityFile(pipeOn.exportActivity, 'FIT', {
@@ -648,10 +696,10 @@ test('detects isolated HR dropouts (0 and <30 bpm) and extreme spikes (>220 bpm)
   assert.equal(rtFit.points.length, hrSeries.length);
   assert.deepEqual(
     rtFit.points.map((p) => p.hr),
-    [140, null, null, null, 30, 150, 220, null, null, 160],
+    [140, null, null, null, 30, 150, 221, 250, null, null, 169],
   );
-  assert.equal(rtFit.laps[0].avgHr, 140);
-  assert.equal(rtFit.laps[0].maxHr, 220);
+  assert.equal(rtFit.laps[0].avgHr, 160);
+  assert.equal(rtFit.laps[0].maxHr, 250);
   assert.ok(rtFit.availableStreams.includes('heart'));
   assert.equal(detectIssues(rtFit).length, 0);
 
@@ -663,10 +711,10 @@ test('detects isolated HR dropouts (0 and <30 bpm) and extreme spikes (>220 bpm)
   assert.equal(rtTcx.points.length, hrSeries.length);
   assert.deepEqual(
     rtTcx.points.map((p) => p.hr),
-    [140, null, null, null, 30, 150, 220, null, null, 160],
+    [140, null, null, null, 30, 150, 221, 250, null, null, 169],
   );
-  assert.equal(rtTcx.laps[0].avgHr, 140);
-  assert.equal(rtTcx.laps[0].maxHr, 220);
+  assert.equal(rtTcx.laps[0].avgHr, 160);
+  assert.equal(rtTcx.laps[0].maxHr, 250);
   assert.ok(rtTcx.availableStreams.includes('heart'));
   assert.equal(detectIssues(rtTcx).length, 0);
 
@@ -678,7 +726,7 @@ test('detects isolated HR dropouts (0 and <30 bpm) and extreme spikes (>220 bpm)
   assert.equal(rtGpx.points.length, hrSeries.length);
   assert.deepEqual(
     rtGpx.points.map((p) => p.hr),
-    [140, null, null, null, 30, 150, 220, null, null, 160],
+    [140, null, null, null, 30, 150, 221, 250, null, null, 169],
   );
   assert.ok(rtGpx.availableStreams.includes('heart'));
   assert.equal(detectIssues(rtGpx).length, 0);
@@ -705,11 +753,12 @@ test('detects isolated HR dropouts (0 and <30 bpm) and extreme spikes (>220 bpm)
     'off.fit',
     'off-fit',
   );
+  // FIT UINT8 reserves 0xFF (255) as invalid sentinel, so 255 clamps to 254 on FIT encode
   assert.deepEqual(
     fitOff.points.map((p) => p.hr),
-    hrSeries,
+    [140, 0, 15, 29, 30, 150, 221, 250, 251, 254, 169],
   );
-  assert.equal(fitOff.laps[0].maxHr, 245);
+  assert.equal(fitOff.laps[0].maxHr, 254);
 
   const tcxOff = parseTcx(
     encodeActivityFile(pipeOff.exportActivity, 'TCX', {
@@ -719,8 +768,9 @@ test('detects isolated HR dropouts (0 and <30 bpm) and extreme spikes (>220 bpm)
     'off-tcx',
   );
   assert.equal(tcxOff.points[2].hr, 15);
-  assert.equal(tcxOff.points[8].hr, 245);
-  assert.equal(tcxOff.laps[0].maxHr, 245);
+  assert.equal(tcxOff.points[8].hr, 251);
+  assert.equal(tcxOff.points[9].hr, 255);
+  assert.equal(tcxOff.laps[0].maxHr, 255);
 
   const gpxOff = parseGpx(
     encodeActivityFile(pipeOff.exportActivity, 'GPX', {
@@ -730,12 +780,13 @@ test('detects isolated HR dropouts (0 and <30 bpm) and extreme spikes (>220 bpm)
     'off-gpx',
   );
   assert.equal(gpxOff.points[2].hr, 15);
-  assert.equal(gpxOff.points[8].hr, 245);
+  assert.equal(gpxOff.points[8].hr, 251);
+  assert.equal(gpxOff.points[9].hr, 255);
 });
 
 test('all-zero and fully invalid HR streams drop heart from availableStreams and omit HR across FIT, TCX, and GPX', () => {
-  // Multi-lap activity where lap 1 is all 0 bpm and lap 2 is all impossible spikes (245 bpm)
-  const hrSeries = [0, 0, 0, 0, 245, 245, 245, 245];
+  // Multi-lap activity where lap 1 is all 0 bpm and lap 2 is all impossible spikes (255 bpm)
+  const hrSeries = [0, 0, 0, 0, 255, 255, 255, 255];
   const raw = parseTcx(
     makeTcxWithHr(hrSeries, [
       { startIdx: 0, endIdx: 4 },
@@ -751,6 +802,7 @@ test('all-zero and fully invalid HR streams drop heart from availableStreams and
   assert.equal(issues[0].type, 'heart');
   assert.equal(issues[0].allInvalid, true);
   assert.equal(issues[0].invalidCount, 8);
+  assert.match(issues[0].describe(false), /outside 30–250 bpm/);
 
   // Repair ON -> availableStreams drops 'heart', laps clear avgHr/maxHr
   const pipeOn = computePipeline({
@@ -817,11 +869,11 @@ test('does not backfill cleared invalid HR from duplicate points or leak raw flo
       </trkpt>
       <trkpt lat="37.7751" lon="-122.4194">
         <time>2026-06-05T08:00:05Z</time>
-        <extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>245.5</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions>
+        <extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>255.5</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions>
       </trkpt>
       <trkpt lat="37.7751" lon="-122.4194">
         <time>2026-06-05T08:00:05Z</time>
-        <extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>245.5</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions>
+        <extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>255.5</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions>
       </trkpt>
       <trkpt lat="37.7753" lon="-122.4194">
         <time>2026-06-05T08:00:10Z</time>
@@ -837,6 +889,10 @@ test('does not backfill cleared invalid HR from duplicate points or leak raw flo
   const heartIssue = issues.find((i) => i.type === 'heart');
   const numberIssue = issues.find((i) => i.type === 'number');
   assert.ok(repeatIssue && heartIssue && numberIssue);
+  assert.match(
+    heartIssue.describe(false),
+    /^2 heart rate readings spike above 250 bpm\./,
+  );
 
   // Enable repeat + heart, keep number OFF -> cleared point must stay null even on FIT export
   const pipe = computePipeline({
@@ -863,9 +919,9 @@ test('does not backfill cleared invalid HR from duplicate points or leak raw flo
 });
 
 test('recalculates per-lap avg/max HR cleanly across multi-lap FIT and TCX exports when one lap has spikes and another has all-zero dropouts', () => {
-  // Lap 1: [140, 240, 160] -> valid [140, 160] => avg 150, max 160
+  // Lap 1: [140, 255, 160] -> valid [140, 160] => avg 150, max 160
   // Lap 2: [0, 0, 0] -> all cleared => avg null, max null
-  const hrSeries = [140, 240, 160, 0, 0, 0];
+  const hrSeries = [140, 255, 160, 0, 0, 0];
   const raw = parseTcx(
     makeTcxWithHr(hrSeries, [
       { startIdx: 0, endIdx: 3 },
