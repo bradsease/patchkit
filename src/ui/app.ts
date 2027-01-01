@@ -740,7 +740,7 @@ export function initApp(): void {
         const esc =
           typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
             ? CSS.escape(activeEl.dataset.fix)
-            : activeEl.dataset.fix.replace(/"/g, '\\"');
+            : activeEl.dataset.fix.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
         restoreRef = `[data-fix="${esc}"]`;
       } else if (
         activeEl instanceof HTMLInputElement &&
