@@ -713,7 +713,7 @@ __modules["src/formats/gpx-encoder.ts"] = (() => {
 const { escapeXml } = __req("src/formats/xml-util.ts");
 function formatIsoUtc(ms) {
   const d = new Date(ms);
-  return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+  return d.toISOString().replace(/\.000Z$/, 'Z');
 }
 
 function clampLat(lat) {
@@ -886,7 +886,7 @@ const { escapeXml } = __req("src/formats/xml-util.ts");
 const FALLBACK_EPOCH_MS = Date.UTC(2020, 0, 1, 0, 0, 0);
 
 function formatIsoUtc(ms) {
-  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  return new Date(ms).toISOString().replace(/\.000Z$/, 'Z');
 }
 
 function clampLat(lat) {

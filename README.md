@@ -21,5 +21,6 @@ Open [index.html](index.html) directly in a browser, or serve the repository roo
 - Rebuild only the Rust/WASM parsers: `npm run build:wasm`
 - Run strict quality checks (typecheck, ESLint rejecting type/non-null/definite-assignment assertions, and Prettier): `npm run typecheck && npm run lint && npm run format:check`
 - Run the automated test suite: `npm test` (and `cargo test --manifest-path wasm-parsers/Cargo.toml` for Rust unit tests)
+- Curated, attributed automated test fixtures (`FIT`, `GPX`, `TCX`): [tests/fixtures/ATTRIBUTION.md](tests/fixtures/ATTRIBUTION.md) (local private or large recordings can stay in the gitignored `data/` folder and be smoke-tested with `npm run test:local-data`)
 - Design study archive: [design/mockups.html](design/mockups.html)
 - Product specification: [SPEC.md](SPEC.md) · Design specification: [DESIGN.md](DESIGN.md)
