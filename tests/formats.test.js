@@ -341,3 +341,77 @@ test('decodes FIT compressed timestamp headers with 32-second rollover and big-e
   assert.equal(act.totalDistance, 25);
 });
 
+test('decodes FIT SESSION and LAP messages with more than 32 fields', () => {
+  const startTs = msToFitTimestamp(Date.UTC(2026, 5, 1, 9, 0, 0));
+  const data = [];
+  const pushU16 = (v) => data.push(v & 0xff, (v >> 8) & 0xff);
+  const pushU32 = (v) => data.push(v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >>> 24) & 0xff);
+
+  // file_id (local 0)
+  data.push(0x40, 0, 0); pushU16(MESG_NUM.FILE_ID); data.push(1);
+  data.push(0, 1, BASE_TYPE.ENUM);
+  data.push(0x00, 4);
+
+  // LAP with 35 padding fields (field nums 50..84) BEFORE key fields (start_time, timer, dist, cal, avgHr)
+  const lapFieldDefs = [];
+  for (let i = 0; i < 35; i++) lapFieldDefs.push([50 + i, 1, BASE_TYPE.UINT8]);
+  lapFieldDefs.push(
+    [253, 4, BASE_TYPE.UINT32],
+    [2, 4, BASE_TYPE.UINT32],
+    [8, 4, BASE_TYPE.UINT32],
+    [9, 4, BASE_TYPE.UINT32],
+    [11, 2, BASE_TYPE.UINT16],
+    [15, 1, BASE_TYPE.UINT8]
+  );
+  data.push(0x41, 0, 0); pushU16(MESG_NUM.LAP); data.push(lapFieldDefs.length);
+  for (const [n, sz, bt] of lapFieldDefs) data.push(n, sz, bt);
+  data.push(0x01);
+  for (let i = 0; i < 35; i++) data.push(1);
+  pushU32(startTs + 300); // timestamp
+  pushU32(startTs);       // start_time
+  pushU32(300_000);       // total_timer_time (300 s)
+  pushU32(100_000);       // total_distance (1000 m)
+  pushU16(120);           // calories
+  data.push(155);         // avg_heart_rate
+
+  // SESSION with 35 padding fields BEFORE sport, total_timer_time, total_calories
+  const sessFieldDefs = [];
+  for (let i = 0; i < 35; i++) sessFieldDefs.push([50 + i, 1, BASE_TYPE.UINT8]);
+  sessFieldDefs.push(
+    [253, 4, BASE_TYPE.UINT32],
+    [5, 1, BASE_TYPE.ENUM],
+    [8, 4, BASE_TYPE.UINT32],
+    [11, 2, BASE_TYPE.UINT16]
+  );
+  data.push(0x42, 0, 0); pushU16(MESG_NUM.SESSION); data.push(sessFieldDefs.length);
+  for (const [n, sz, bt] of sessFieldDefs) data.push(n, sz, bt);
+  data.push(0x02);
+  for (let i = 0; i < 35; i++) data.push(1);
+  pushU32(startTs + 300);
+  data.push(2);           // Cycling
+  pushU32(280_000);       // total_timer_time (280 s)
+  pushU16(450);           // total_calories
+
+  const dataBytes = new Uint8Array(data);
+  const out = new Uint8Array(14 + dataBytes.length + 2);
+  const view = new DataView(out.buffer);
+  out[0] = 14; out[1] = 0x20; view.setUint16(2, 2195, true);
+  view.setUint32(4, dataBytes.length, true);
+  out[8] = 0x2e; out[9] = 0x46; out[10] = 0x49; out[11] = 0x54;
+  view.setUint16(12, fitCrc16(out, 0, 12), true);
+  out.set(dataBytes, 14);
+  view.setUint16(14 + dataBytes.length, fitCrc16(out, 0, 14 + dataBytes.length), true);
+
+  const act = parseFit(out, 'wide-defs.fit', 'wide');
+  assert.equal(act.sport, 'Cycling');
+  assert.equal(act.fitSport, 2);
+  assert.equal(act.totalCalories, 450);
+  assert.equal(act.durationMs, 280000);
+  assert.equal(act.totalDistance, 1000);
+  assert.equal(act.laps.length, 1);
+  assert.equal(act.laps[0].calories, 120);
+  assert.equal(act.laps[0].avgHr, 155);
+  assert.ok(act.availableStreams.includes('heart'));
+  assert.ok(act.availableStreams.includes('calories'));
+});
+

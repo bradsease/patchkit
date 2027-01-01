@@ -1,13 +1,9 @@
 // Unified format dispatcher for parsing and encoding FIT, GPX, and TCX files.
 
-import { parseFit } from './fit-parser.js';
-import { parseGpx } from './gpx-parser.js';
-import { parseTcx } from './tcx-parser.js';
+import { parseFit, parseGpx, parseTcx, warmupWasm } from './wasm-parser.js';
 import { encodeFit } from './fit-encoder.js';
 import { encodeGpx } from './gpx-encoder.js';
 import { encodeTcx } from './tcx-encoder.js';
-
-const textDecoder = new TextDecoder('utf-8');
 
 export function detectExtension(filename) {
   const match = /\.([^.]+)$/.exec(String(filename || ''));
@@ -19,7 +15,7 @@ export function isSupportedExtension(ext) {
 }
 
 /**
- * Parse a raw ArrayBuffer or string into a canonical ParsedActivity.
+ * Parse a raw ArrayBuffer, Uint8Array, or string into a canonical ParsedActivity.
  */
 export function parseActivityFile(data, filename, id) {
   const ext = detectExtension(filename);
@@ -30,26 +26,32 @@ export function parseActivityFile(data, filename, id) {
   }
 
   if (ext === 'FIT') {
-    const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
-    if (bytes.length === 0) {
+    const bytes = ArrayBuffer.isView(data)
+      ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+      : new Uint8Array(data);
+    if (bytes.byteLength === 0) {
       throw new Error(`Couldn't open ${filename}. The file is empty.`);
     }
     return parseFit(bytes, filename, id);
   }
 
-  const text =
-    typeof data === 'string'
-      ? data
-      : textDecoder.decode(data instanceof Uint8Array ? data : new Uint8Array(data));
-
-  if (!text || !text.trim()) {
-    throw new Error(`Couldn't open ${filename}. The file is empty.`);
+  if (typeof data === 'string') {
+    if (!data || !data.trim()) {
+      throw new Error(`Couldn't open ${filename}. The file is empty.`);
+    }
+  } else {
+    const bytes = ArrayBuffer.isView(data)
+      ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+      : new Uint8Array(data);
+    if (bytes.byteLength === 0) {
+      throw new Error(`Couldn't open ${filename}. The file is empty.`);
+    }
   }
 
   if (ext === 'GPX') {
-    return parseGpx(text, filename, id);
+    return parseGpx(data, filename, id);
   }
-  return parseTcx(text, filename, id);
+  return parseTcx(data, filename, id);
 }
 
 /**
@@ -82,4 +84,4 @@ export function encodeActivityFile(activity, format, options = {}) {
   };
 }
 
-export { parseFit, parseGpx, parseTcx, encodeFit, encodeGpx, encodeTcx };
+export { parseFit, parseGpx, parseTcx, warmupWasm, encodeFit, encodeGpx, encodeTcx };
