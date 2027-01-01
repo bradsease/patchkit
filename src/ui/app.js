@@ -11,7 +11,7 @@ import {
   formatElevation,
   formatFileSize,
 } from '../model/activity.js';
-import { encodeActivityFile, parseActivityFile } from '../formats/index.js';
+import { encodeActivityFile, parseActivityFile, warmupWasm } from '../formats/index.js';
 import { detectIssues } from '../engine/repairs.js';
 import { computePipeline } from '../engine/pipeline.js';
 import { brandMark, icon, mountainsIllustration } from './icons.js';
@@ -1054,6 +1054,7 @@ export function initApp() {
   });
 
   // Initial empty state (no preloaded/example files per SPEC.md)
+  warmupWasm().catch(() => {});
   recompute(false);
   render();
 }
