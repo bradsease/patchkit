@@ -1142,7 +1142,7 @@ test('does not false-positive on normal steep climbs, fast descents, boundary st
     0,
   );
 
-  // 2. Boundary: exactly 50 m in 1 s (threshold is > 50 m) and 60 m in 4 s (15 m/s, threshold is > 15 m/s)
+  // 2. Boundary: exactly 50 m in 1 s (threshold is > 50 m) and 60 m in 6 s (10 m/s detrended impulse, threshold is > 10 m/s)
   const boundary50 = parseGpx(
     makeGpxWithElevations([100, 100, 150, 100, 100], { stepSec: 1 }),
     'boundary-50.gpx',
@@ -1153,13 +1153,13 @@ test('does not false-positive on normal steep climbs, fast descents, boundary st
     0,
   );
 
-  const boundary15mps = parseGpx(
-    makeGpxWithElevations([100, 100, 160, 100, 100], { stepSec: 4 }),
-    'boundary-15.gpx',
-    'b15',
+  const boundary10mps = parseGpx(
+    makeGpxWithElevations([100, 100, 160, 100, 100], { stepSec: 6 }),
+    'boundary-10.gpx',
+    'b10',
   );
   assert.equal(
-    detectIssues(boundary15mps).filter((i) => i.type === 'elevation').length,
+    detectIssues(boundary10mps).filter((i) => i.type === 'elevation').length,
     0,
   );
 
@@ -1448,4 +1448,207 @@ test('handles multi-step trailing plateaus, mid-track-before-trailing spikes, an
     'sc-rt',
   );
   assert.equal(detectIssues(scRt).length, 0);
+});
+
+test('does not false-positive on smooth high-speed vertical activities while still catching spikes during fast descents', () => {
+  // 1. Sustained downhill skiing at -25 m/s (including start/finish mid-descent)
+  const skiDescent = [];
+  for (let i = 0; i < 30; i++) skiDescent.push(2500 - i * 25);
+  const skiRaw = parseGpx(
+    makeGpxWithElevations(skiDescent, { stepSec: 1, stepMeters: 30 }),
+    'downhill-ski-25mps.gpx',
+    'fast-ski',
+  );
+  assert.equal(
+    detectIssues(skiRaw).filter((i) => i.type === 'elevation').length,
+    0,
+  );
+
+  // 2. Sustained skydiving at -60 m/s (recording starting and ending mid-freefall)
+  const skydive = [];
+  for (let i = 0; i < 30; i++) skydive.push(4000 - i * 60);
+  const skydiveRaw = parseGpx(
+    makeGpxWithElevations(skydive, { stepSec: 1, stepMeters: 5 }),
+    'skydive-60mps.gpx',
+    'fast-skydive',
+  );
+  assert.equal(
+    detectIssues(skydiveRaw).filter((i) => i.type === 'elevation').length,
+    0,
+  );
+
+  // 3. Fast lift ascent (+20 m/s) and descent (-20 m/s) with 3-second sampling (60 m per step)
+  const liftUp = [];
+  for (let i = 0; i < 20; i++) liftUp.push(1000 + i * 60);
+  const liftUpRaw = parseGpx(
+    makeGpxWithElevations(liftUp, { stepSec: 3, stepMeters: 10 }),
+    'fast-lift-up.gpx',
+    'lift-up',
+  );
+  assert.equal(
+    detectIssues(liftUpRaw).filter((i) => i.type === 'elevation').length,
+    0,
+  );
+
+  const liftDown = [];
+  for (let i = 0; i < 20; i++) liftDown.push(2200 - i * 60);
+  const liftDownRaw = parseGpx(
+    makeGpxWithElevations(liftDown, { stepSec: 3, stepMeters: 10 }),
+    'fast-lift-down.gpx',
+    'lift-down',
+  );
+  assert.equal(
+    detectIssues(liftDownRaw).filter((i) => i.type === 'elevation').length,
+    0,
+  );
+
+  // 4. Smooth transition: flat -> freefall acceleration (g=9.8 m/s^2) -> -60 m/s -> parachute opening -> -5 m/s canopy
+  const skydiveFull = [4000, 4000, 4000];
+  let ele = 4000;
+  let vel = 0;
+  // Accelerate smoothly from 0 to -60 m/s over 6 s
+  for (let t = 1; t <= 6; t++) {
+    vel = Math.max(-60, vel - 10);
+    ele += vel;
+    skydiveFull.push(ele);
+  }
+  // Sustained -60 m/s freefall for 15 s
+  for (let t = 0; t < 15; t++) {
+    ele -= 60;
+    skydiveFull.push(ele);
+  }
+  // Parachute opening: decelerate smoothly from -60 to -5 m/s over 6 s
+  for (let t = 1; t <= 6; t++) {
+    vel = Math.min(-5, vel + 10);
+    ele += vel;
+    skydiveFull.push(ele);
+  }
+  // Canopy flight at -5 m/s for 10 s
+  for (let t = 0; t < 10; t++) {
+    ele -= 5;
+    skydiveFull.push(ele);
+  }
+  const fullJumpRaw = parseGpx(
+    makeGpxWithElevations(skydiveFull, { stepSec: 1, stepMeters: 5 }),
+    'skydive-transition.gpx',
+    'jump-full',
+  );
+  assert.equal(
+    detectIssues(fullJumpRaw).filter((i) => i.type === 'elevation').length,
+    0,
+  );
+
+  // 5. Leading smooth -25 m/s ski descent (3 s sampling = -75 m/step) transitioning into flat runout
+  const skiToFlat = [];
+  for (let i = 0; i < 15; i++) skiToFlat.push(2000 - i * 75);
+  for (let i = 0; i < 20; i++) skiToFlat.push(950);
+  const skiToFlatRaw = parseGpx(
+    makeGpxWithElevations(skiToFlat, { stepSec: 3, stepMeters: 40 }),
+    'ski-to-flat.gpx',
+    'ski-flat',
+  );
+  assert.equal(
+    detectIssues(skiToFlatRaw).filter((i) => i.type === 'elevation').length,
+    0,
+  );
+
+  // 6. Real +150 m barometer spike DURING sustained -60 m/s skydiving IS caught and interpolated onto the -60 m/s trend
+  const skydiveWithSpike = [4000, 3940, 3880, 3970, 3760, 3700, 3640, 3580];
+  const spikeSkyRaw = parseGpx(
+    makeGpxWithElevations(skydiveWithSpike, { stepSec: 1, stepMeters: 5 }),
+    'skydive-with-spike.gpx',
+    'sky-spike',
+  );
+  const skyIssues = detectIssues(spikeSkyRaw);
+  assert.equal(skyIssues.length, 1);
+  assert.equal(skyIssues[0].type, 'elevation');
+  assert.equal(skyIssues[0].spikeCount, 1);
+  const skyPipe = computePipeline({
+    loadedFiles: [{ raw: spikeSkyRaw, issues: skyIssues }],
+    selectedRepairIds: new Set([skyIssues[0].id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'GPX',
+  });
+  assert.deepEqual(
+    skyPipe.keptPoints.map((p) => p.ele),
+    [4000, 3940, 3880, 3820, 3760, 3700, 3640, 3580],
+  );
+  const skyRt = parseGpx(
+    encodeActivityFile(skyPipe.exportActivity, 'GPX', {
+      enabledStreams: new Set(skyPipe.activeStreams),
+    }).content,
+    'sky-fixed.gpx',
+    'sky-rt',
+  );
+  assert.equal(detectIssues(skyRt).length, 0);
+
+  // 7. Early index-1 barometer spike during sustained -60 m/s skydiving
+  const earlySkySpike = parseGpx(
+    makeGpxWithElevations([4000, 4090, 3880, 3820, 3760, 3700], {
+      stepSec: 1,
+      stepMeters: 5,
+    }),
+    'early-skydive-spike.gpx',
+    'sky-early',
+  );
+  const earlySkyIssues = detectIssues(earlySkySpike);
+  assert.equal(earlySkyIssues.length, 1);
+  assert.equal(earlySkyIssues[0].type, 'elevation');
+  assert.equal(earlySkyIssues[0].spikeCount, 1);
+  const earlySkyPipe = computePipeline({
+    loadedFiles: [{ raw: earlySkySpike, issues: earlySkyIssues }],
+    selectedRepairIds: new Set([earlySkyIssues[0].id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'GPX',
+  });
+  assert.deepEqual(
+    earlySkyPipe.keptPoints.map((p) => p.ele),
+    [4000, 3940, 3880, 3820, 3760, 3700],
+  );
+  const earlySkyRt = parseGpx(
+    encodeActivityFile(earlySkyPipe.exportActivity, 'GPX', {
+      enabledStreams: new Set(earlySkyPipe.activeStreams),
+    }).content,
+    'early-sky-fixed.gpx',
+    'sky-early-rt',
+  );
+  assert.equal(detectIssues(earlySkyRt).length, 0);
+
+  // 8. Trailing barometer spike after sustained -60 m/s skydiving flattens only the trailing outlier
+  const trailingSkySpike = parseGpx(
+    makeGpxWithElevations([4000, 3940, 3880, 3820, 3760, 3700, 3640, 4200], {
+      stepSec: 1,
+      stepMeters: 5,
+    }),
+    'trailing-skydive-spike.gpx',
+    'sky-trail',
+  );
+  const trailSkyIssues = detectIssues(trailingSkySpike);
+  assert.equal(trailSkyIssues.length, 1);
+  assert.equal(trailSkyIssues[0].type, 'elevation');
+  assert.equal(trailSkyIssues[0].spikeCount, 1);
+  const trailSkyPipe = computePipeline({
+    loadedFiles: [{ raw: trailingSkySpike, issues: trailSkyIssues }],
+    selectedRepairIds: new Set([trailSkyIssues[0].id]),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'GPX',
+  });
+  assert.deepEqual(
+    trailSkyPipe.keptPoints.map((p) => p.ele),
+    [4000, 3940, 3880, 3820, 3760, 3700, 3640, 3640],
+  );
+  const trailSkyRt = parseGpx(
+    encodeActivityFile(trailSkyPipe.exportActivity, 'GPX', {
+      enabledStreams: new Set(trailSkyPipe.activeStreams),
+    }).content,
+    'trailing-sky-fixed.gpx',
+    'sky-trail-rt',
+  );
+  assert.equal(detectIssues(trailSkyRt).length, 0);
 });

@@ -2183,11 +2183,12 @@ const MIN_SPIKE_JUMP_M = 120; // minimum jump distance to avoid normal GPS drift
 const MAX_BURST_LEN = 5; // max consecutive points in a single GPS glitch burst
 const MIN_VALID_HR_BPM = 30;
 const MAX_VALID_HR_BPM = 220;
-const MIN_ELE_SPIKE_M = 50; // minimum vertical jump in meters
-const MAX_PLAUSIBLE_VERTICAL_SPEED_MPS = 15; // 15 m/s vertical speed (~54 km/h straight up/down)
+const MIN_ELE_SPIKE_M = 50; // minimum detrended vertical excursion in meters
+const MIN_DETRENDED_IMPULSE_MPS = 10; // minimum detrended residual impulse rate (m/s)
 const MAX_ELE_BURST_LEN = 10; // max consecutive points in a mid-track elevation spike burst
 const MAX_ELE_EDGE_BURST_LEN = 12; // max leading/trailing cold-start burst length
-const SETTLING_VERTICAL_SPEED_MPS = 5; // rapid convergence tail during cold-start lock-in
+const LOCAL_SLOPE_WINDOW = 4; // number of clean neighbor steps used to estimate local slope
+const SETTLING_DETRENDED_MPS = 5; // rapid convergence tail relative to settled slope
 const MIN_SETTLING_DELTA_M = 5;
 const MIN_TIMELESS_SPIKE_GRADE = 3.0; // >300% vertical wall when timestamps are unavailable or non-advancing
 function isInvalidHeartRate(hr) {
@@ -2629,52 +2630,103 @@ function detectElevationSpikes(activity) {
   const medianEleStep =
     allSteps.length > 0 ? allSteps[Math.floor((allSteps.length - 1) / 2)] : 1;
 
-  const isElevationJumpStep = (a, b) => {
-    const absDele = Math.abs(b.ele - a.ele);
-    if (absDele <= MIN_ELE_SPIKE_M) return false;
+  const stepDt = (a, b) => {
     if (a.time !== null && b.time !== null && b.time > a.time) {
-      const dt = Math.max(0.5, (b.time - a.time) / 1000);
-      return absDele / dt > MAX_PLAUSIBLE_VERTICAL_SPEED_MPS;
+      return Math.max(0.5, (b.time - a.time) / 1000);
     }
-    // Timestamp-less or non-advancing timestamp fallback: require physically
-    // implausible vertical wall relative to horizontal travel so sparse alpine
-    // routes (e.g., Kilimanjaro waypoints) are never flagged.
-    const hDist = eleStepHorizontalMeters(a, b);
-    if (hDist !== null) {
-      const grade = absDele / Math.max(1, hDist);
-      return grade > MIN_TIMELESS_SPIKE_GRADE;
-    }
-    return absDele > Math.max(100, medianEleStep * 15);
+    return null;
   };
 
-  const isRapidSettlingStep = (a, b) => {
-    const absDele = Math.abs(b.ele - a.ele);
-    if (a.time !== null && b.time !== null && b.time > a.time) {
-      const dt = Math.max(0.5, (b.time - a.time) / 1000);
+  const medianOf = (values) => {
+    if (values.length === 0) return null;
+    values.sort((x, y) => x - y);
+    return values[Math.floor((values.length - 1) / 2)];
+  };
+
+  const isTimelessJump = (a, b, deltaM) => {
+    const absDelta = Math.abs(deltaM);
+    if (absDelta <= MIN_ELE_SPIKE_M) return false;
+    const hDist = eleStepHorizontalMeters(a, b);
+    if (hDist !== null) {
+      return absDelta / Math.max(1, hDist) > MIN_TIMELESS_SPIKE_GRADE;
+    }
+    return absDelta > Math.max(100, medianEleStep * 15);
+  };
+
+  // Edge jump classifier for leading/trailing cold-start settling:
+  // Requires a large actual jump (>50 m) that ALSO departs >50 m from the
+  // settled baseline slope and exceeds the baseline's own vertical speed,
+  // so smooth high-speed starts/finishes (e.g., -25 m/s skiing, -60 m/s
+  // skydiving, or plane-to-freefall transitions) never false-positive.
+  const isEdgeJumpStep = (a, b, baselineSlope) => {
+    const actualDele = b.ele - a.ele;
+    const absActual = Math.abs(actualDele);
+    if (absActual <= MIN_ELE_SPIKE_M) return false;
+
+    const dt = stepDt(a, b);
+    if (dt !== null) {
+      const slope = baselineSlope ?? 0;
+      const detrendedDele = actualDele - slope * dt;
+      const absDetrended = Math.abs(detrendedDele);
+      if (absDetrended <= MIN_ELE_SPIKE_M) return false;
+      const actualRate = absActual / dt;
+      const detrendedRate = absDetrended / dt;
+      const minEdgeRate = Math.max(
+        MIN_DETRENDED_IMPULSE_MPS,
+        Math.abs(slope) * 2.5,
+      );
       return (
-        absDele > MIN_SETTLING_DELTA_M &&
-        absDele / dt > SETTLING_VERTICAL_SPEED_MPS
+        actualRate > minEdgeRate && detrendedRate > MIN_DETRENDED_IMPULSE_MPS
+      );
+    }
+
+    return isTimelessJump(a, b, actualDele);
+  };
+
+  const isSettlingStep = (a, b, baselineSlope) => {
+    const actualDele = b.ele - a.ele;
+    const dt = stepDt(a, b);
+    if (dt !== null) {
+      const slope = baselineSlope ?? 0;
+      const detrendedDele = Math.abs(actualDele - slope * dt);
+      const rateThresh = Math.max(
+        SETTLING_DETRENDED_MPS,
+        Math.abs(slope) * 0.5,
+      );
+      return (
+        detrendedDele > MIN_SETTLING_DELTA_M && detrendedDele / dt > rateThresh
       );
     }
     const hDist = eleStepHorizontalMeters(a, b);
     if (hDist !== null) {
-      return absDele > 10 && absDele / Math.max(1, hDist) > 2.0;
+      return (
+        Math.abs(actualDele) > 10 &&
+        Math.abs(actualDele) / Math.max(1, hDist) > 2.0
+      );
     }
     return false;
   };
 
-  const isEleBridgePlausible = (a, b, burstVerticalTravel) => {
-    const directDiff = Math.abs(b.ele - a.ele);
-    if (directDiff >= burstVerticalTravel * 0.5) return false;
-    if (a.time !== null && b.time !== null && b.time > a.time) {
-      const dt = Math.max(0.5, (b.time - a.time) / 1000);
-      return directDiff / dt <= MAX_PLAUSIBLE_VERTICAL_SPEED_MPS;
+  // Entry shock check for Pass 2 mid-track return-to-baseline spikes:
+  // Checks whether step a -> b departs sharply from the local pre-anchor slope.
+  const isMidTrackEntryShock = (a, b, preSlope) => {
+    const actualDele = b.ele - a.ele;
+    const dt = stepDt(a, b);
+    if (dt !== null) {
+      if (preSlope !== null) {
+        const detrended = Math.abs(actualDele - preSlope * dt);
+        return (
+          detrended > MIN_ELE_SPIKE_M &&
+          detrended / dt > MIN_DETRENDED_IMPULSE_MPS
+        );
+      }
+      // No prior slope yet (e.g., anchor at index 0): let the bridge check decide
+      return (
+        Math.abs(actualDele) > MIN_ELE_SPIKE_M &&
+        Math.abs(actualDele) / dt > MIN_DETRENDED_IMPULSE_MPS
+      );
     }
-    const hDist = eleStepHorizontalMeters(a, b);
-    if (hDist !== null) {
-      return directDiff / Math.max(1, hDist) <= 1.5;
-    }
-    return directDiff <= Math.max(MIN_ELE_SPIKE_M, medianEleStep * 10);
+    return isTimelessJump(a, b, actualDele);
   };
 
   let spikeCount = 0;
@@ -2688,46 +2740,281 @@ function detectElevationSpikes(activity) {
     const segRepaired = new Map(); // local index -> repaired ele
     let leadingStableIdx = 0;
 
-    // Pass 1: Leading cold-start altitude burst
+    const getEffEle = (idx) => segRepaired.get(idx) ?? seg[idx].pt.ele;
+
+    const localSlopeBefore = (idx, minIdx) => {
+      const rates = [];
+      for (let i = idx; i > minIdx && rates.length < LOCAL_SLOPE_WINDOW; i--) {
+        const dt = stepDt(seg[i - 1].pt, seg[i].pt);
+        if (dt !== null) {
+          rates.push((getEffEle(i) - getEffEle(i - 1)) / dt);
+        }
+      }
+      return medianOf(rates);
+    };
+
+    const localSlopeAfter = (idx, maxIdx) => {
+      const rates = [];
+      for (let i = idx; i < maxIdx && rates.length < LOCAL_SLOPE_WINDOW; i++) {
+        const dt = stepDt(seg[i].pt, seg[i + 1].pt);
+        if (dt !== null) {
+          rates.push((seg[i + 1].pt.ele - seg[i].pt.ele) / dt);
+        }
+      }
+      return medianOf(rates);
+    };
+
+    // Validate a mid-track burst (anchorIdx .. candIdx) using detrended
+    // local residuals relative to the linear bridge between clean anchors.
+    const isMidTrackBurstValid = (anchorIdx, candIdx, preSlope) => {
+      const prevPt = seg[anchorIdx].pt;
+      const candPt = seg[candIdx].pt;
+      const span = candIdx - anchorIdx;
+      if (span < 2) return false;
+
+      // Compute detrended residuals r[0..span] relative to the linear bridge
+      const residuals = new Array(span + 1);
+      residuals[0] = 0;
+      residuals[span] = 0;
+      let maxResidual = 0;
+      let peakOffset = 1;
+      let burstTravel = 0;
+
+      for (let o = 1; o < span; o++) {
+        const pt = seg[anchorIdx + o].pt;
+        const base = interpolateElevation(prevPt, candPt, pt, o, span);
+        const r = pt.ele - base;
+        residuals[o] = r;
+        const absR = Math.abs(r);
+        if (absR > maxResidual) {
+          maxResidual = absR;
+          peakOffset = o;
+        }
+        burstTravel += Math.abs(pt.ele - seg[anchorIdx + o - 1].pt.ele);
+      }
+      burstTravel += Math.abs(candPt.ele - seg[candIdx - 1].pt.ele);
+
+      if (
+        maxResidual <= MIN_ELE_SPIKE_M ||
+        Math.abs(residuals[1]) <= MIN_ELE_SPIKE_M * 0.5
+      ) {
+        return false;
+      }
+
+      // Check sharp detrended departure on entry side and sharp return on exit side
+      let maxEntryShock = 0;
+      let maxEntryRate = 0;
+      let maxEntryGrade = 0;
+      let entryHasTime = false;
+      let entryHasDist = false;
+      for (let o = 1; o <= peakOffset; o++) {
+        const a = seg[anchorIdx + o - 1].pt;
+        const b = seg[anchorIdx + o].pt;
+        const dR = Math.abs(residuals[o] - residuals[o - 1]);
+        if (dR > maxEntryShock) maxEntryShock = dR;
+        const dt = stepDt(a, b);
+        if (dt !== null) {
+          entryHasTime = true;
+          const rate = dR / dt;
+          if (rate > maxEntryRate) maxEntryRate = rate;
+        } else {
+          const hDist = eleStepHorizontalMeters(a, b);
+          if (hDist !== null) {
+            entryHasDist = true;
+            const grade = dR / Math.max(1, hDist);
+            if (grade > maxEntryGrade) maxEntryGrade = grade;
+          }
+        }
+      }
+
+      let maxExitShock = 0;
+      let maxExitRate = 0;
+      let maxExitGrade = 0;
+      let exitHasTime = false;
+      let exitHasDist = false;
+      for (let o = peakOffset + 1; o <= span; o++) {
+        const a = seg[anchorIdx + o - 1].pt;
+        const b = seg[anchorIdx + o].pt;
+        const dR = Math.abs(residuals[o] - residuals[o - 1]);
+        if (dR > maxExitShock) maxExitShock = dR;
+        const dt = stepDt(a, b);
+        if (dt !== null) {
+          exitHasTime = true;
+          const rate = dR / dt;
+          if (rate > maxExitRate) maxExitRate = rate;
+        } else {
+          const hDist = eleStepHorizontalMeters(a, b);
+          if (hDist !== null) {
+            exitHasDist = true;
+            const grade = dR / Math.max(1, hDist);
+            if (grade > maxExitGrade) maxExitGrade = grade;
+          }
+        }
+      }
+
+      if (
+        maxEntryShock <= MIN_ELE_SPIKE_M * 0.5 ||
+        maxExitShock <= MIN_ELE_SPIKE_M * 0.5
+      ) {
+        return false;
+      }
+
+      if (entryHasTime) {
+        if (maxEntryRate <= MIN_DETRENDED_IMPULSE_MPS) return false;
+      } else if (entryHasDist) {
+        if (maxEntryGrade <= MIN_TIMELESS_SPIKE_GRADE) return false;
+      } else if (maxEntryShock <= Math.max(100, medianEleStep * 15)) {
+        return false;
+      }
+
+      if (exitHasTime) {
+        if (maxExitRate <= MIN_DETRENDED_IMPULSE_MPS) return false;
+      } else if (exitHasDist) {
+        if (maxExitGrade <= MIN_TIMELESS_SPIKE_GRADE) return false;
+      } else if (maxExitShock <= Math.max(100, medianEleStep * 15)) {
+        return false;
+      }
+
+      // Verify bridge continuity with surrounding baseline (return-to-baseline)
+      const directDiff = Math.abs(candPt.ele - prevPt.ele);
+      const dtBridge = stepDt(prevPt, candPt);
+      if (dtBridge !== null) {
+        const bridgeSlope = (candPt.ele - prevPt.ele) / dtBridge;
+        if (preSlope !== null) {
+          const extrapError = Math.abs(
+            candPt.ele - (prevPt.ele + preSlope * dtBridge),
+          );
+          if (extrapError > Math.max(25, maxResidual * 0.4)) return false;
+          if (
+            Math.abs(bridgeSlope - preSlope) >
+            Math.max(MIN_DETRENDED_IMPULSE_MPS, Math.abs(preSlope) * 0.5)
+          ) {
+            return false;
+          }
+        } else {
+          if (directDiff >= burstTravel * 0.5) return false;
+          // If anchor..cand-1 is itself a steady straight line (anchor->anchor+1
+          // matches the internal slope of anchor+1..cand-1), then anchor+1 is not
+          // a spike departure; cand is the outlier instead (e.g., a trailing spike
+          // after a steady descent).
+          if (span >= 3) {
+            const dt01 = stepDt(prevPt, seg[anchorIdx + 1].pt);
+            const internalSlope = localSlopeAfter(anchorIdx + 1, candIdx - 1);
+            if (
+              dt01 !== null &&
+              internalSlope !== null &&
+              Math.abs(
+                seg[anchorIdx + 1].pt.ele - prevPt.ele - internalSlope * dt01,
+              ) <= MIN_ELE_SPIKE_M
+            ) {
+              return false;
+            }
+          }
+          // No preSlope yet (anchor at start of segment): verify cand actually
+          // matches the subsequent baseline (either local postSlope or 2-step
+          // slope across an immediately following alternating spike) so a later
+          // spike itself is never mistaken for a clean recovery anchor.
+          const postSlope = localSlopeAfter(candIdx, n - 1);
+          if (postSlope !== null) {
+            const matchesPost =
+              Math.abs(bridgeSlope - postSlope) <=
+              Math.max(MIN_DETRENDED_IMPULSE_MPS, Math.abs(postSlope) * 0.5);
+            let matchesTwoStep = false;
+            if (!matchesPost && candIdx + 2 < n) {
+              const dt2 = stepDt(candPt, seg[candIdx + 2].pt);
+              if (dt2 !== null) {
+                const slope2 = (seg[candIdx + 2].pt.ele - candPt.ele) / dt2;
+                matchesTwoStep =
+                  Math.abs(bridgeSlope - slope2) <=
+                  Math.max(MIN_DETRENDED_IMPULSE_MPS, Math.abs(slope2) * 0.5);
+              }
+            }
+            if (!matchesPost && !matchesTwoStep) {
+              return false;
+            }
+          }
+        }
+        return true;
+      }
+
+      if (directDiff >= burstTravel * 0.5) return false;
+      const hDistBridge = eleStepHorizontalMeters(prevPt, candPt);
+      if (hDistBridge !== null) {
+        return directDiff / Math.max(1, hDistBridge) <= 1.5;
+      }
+      return directDiff <= Math.max(MIN_ELE_SPIKE_M, medianEleStep * 10);
+    };
+
+    // Pass 1: Leading cold-start altitude burst (settling detection)
     const maxLeading = Math.min(MAX_ELE_EDGE_BURST_LEN, Math.floor(n / 2));
     let hadLeadingFix = false;
     for (let j = 1; j <= maxLeading; j++) {
-      if (!isElevationJumpStep(seg[j - 1].pt, seg[j].pt)) continue;
-
-      // If seg[j - 1] can bridge plausibly across a short burst, it is already
-      // at the true elevation (a mid-track spike, not a leading cold-start).
-      let bridgesBack = false;
-      let travel = Math.abs(seg[j].pt.ele - seg[j - 1].pt.ele);
-      for (
-        let burstLen = 1;
-        burstLen <= MAX_ELE_BURST_LEN && j + burstLen < n;
-        burstLen++
+      const preSlope =
+        j - 1 > leadingStableIdx
+          ? localSlopeBefore(j - 1, leadingStableIdx)
+          : null;
+      // If this step simply continues an already steady leading ramp/descent,
+      // it is not a cold-start discontinuity.
+      const dtStep = stepDt(seg[j - 1].pt, seg[j].pt);
+      if (
+        preSlope !== null &&
+        dtStep !== null &&
+        Math.abs(seg[j].pt.ele - seg[j - 1].pt.ele - preSlope * dtStep) <=
+          MIN_ELE_SPIKE_M
       ) {
-        const prevB = seg[j + burstLen - 1].pt;
-        const cand = seg[j + burstLen].pt;
-        travel += Math.abs(cand.ele - prevB.ele);
-        if (isEleBridgePlausible(seg[j - 1].pt, cand, travel)) {
-          bridgesBack = true;
+        continue;
+      }
+
+      // If seg[j - 1] departs sharply and bridges cleanly across a short burst
+      // back to the baseline, it is already at the true elevation (a mid-track
+      // spike, not a leading cold-start). Check this before the stricter edge
+      // speed guard so Pass 1 never skips an entry edge and misclassifies its
+      // return edge as a cold-start.
+      if (isMidTrackEntryShock(seg[j - 1].pt, seg[j].pt, preSlope)) {
+        let bridgesBack = false;
+        for (
+          let burstLen = 1;
+          burstLen <= MAX_ELE_BURST_LEN && j + burstLen < n;
+          burstLen++
+        ) {
+          if (isMidTrackBurstValid(j - 1, j + burstLen, preSlope)) {
+            bridgesBack = true;
+            break;
+          }
+        }
+        if (bridgesBack) {
           break;
         }
       }
-      if (bridgesBack) {
-        break;
+
+      const immediatePostSlope = localSlopeAfter(j, n - 1);
+      if (!isEdgeJumpStep(seg[j - 1].pt, seg[j].pt, immediatePostSlope)) {
+        continue;
       }
 
       // Advance past any remaining jump steps or rapid altimeter settling tail
       let s = j;
       const maxSettleIdx = Math.min(n - 2, maxLeading + 6);
-      while (
-        s < maxSettleIdx &&
-        (isElevationJumpStep(seg[s].pt, seg[s + 1].pt) ||
-          isRapidSettlingStep(seg[s].pt, seg[s + 1].pt))
-      ) {
-        s++;
+      while (s < maxSettleIdx) {
+        const aheadSlope = localSlopeAfter(Math.min(n - 2, s + 2), n - 1);
+        if (
+          isEdgeJumpStep(seg[s].pt, seg[s + 1].pt, aheadSlope) ||
+          isSettlingStep(seg[s].pt, seg[s + 1].pt, aheadSlope)
+        ) {
+          s++;
+        } else {
+          break;
+        }
       }
 
-      // Require at least 2 stable points remaining and a genuine >50 m glitch
-      if (n - s >= 2 && !isElevationJumpStep(seg[s].pt, seg[s + 1].pt)) {
+      // Confirm against the actual local settled slope after s, requiring at
+      // least 2 stable points remaining and a genuine >50 m cold-start glitch.
+      const postSlope = localSlopeAfter(s, n - 1);
+      if (
+        n - s >= 2 &&
+        isEdgeJumpStep(seg[j - 1].pt, seg[j].pt, postSlope) &&
+        !isEdgeJumpStep(seg[s].pt, seg[s + 1].pt, postSlope)
+      ) {
         const stableEle = roundEle(seg[s].pt.ele);
         let maxDev = 0;
         for (let idx = 0; idx < s; idx++) {
@@ -2750,7 +3037,7 @@ function detectElevationSpikes(activity) {
       break;
     }
 
-    // Pass 2: Mid-track elevation spikes (single or multi-point returning bursts)
+    // Pass 2: Mid-track elevation spikes (detrended local-residual return-to-baseline)
     let k = Math.max(1, leadingStableIdx + 1);
     while (k < n - 1) {
       let anchorIdx = k - 1;
@@ -2764,42 +3051,53 @@ function detectElevationSpikes(activity) {
 
       const prevPt = seg[anchorIdx].pt;
       const curPt = seg[k].pt;
-      if (!isElevationJumpStep(prevPt, curPt)) {
+      const preSlope =
+        anchorIdx > leadingStableIdx
+          ? localSlopeBefore(anchorIdx, leadingStableIdx)
+          : null;
+      if (!isMidTrackEntryShock(prevPt, curPt, preSlope)) {
         k++;
         continue;
       }
 
       let recoveredAt = -1;
-      let burstTravel = Math.abs(curPt.ele - prevPt.ele);
-
       for (
         let burstLen = 1;
         burstLen <= MAX_ELE_BURST_LEN && k + burstLen < n;
         burstLen++
       ) {
-        const lastInBurst = seg[k + burstLen - 1].pt;
         const candIdx = k + burstLen;
-        const cand = seg[candIdx].pt;
-        burstTravel += Math.abs(cand.ele - lastInBurst.ele);
-
-        if (isEleBridgePlausible(prevPt, cand, burstTravel)) {
-          // If the candidate is still rapidly settling closer to the anchor, keep extending
-          if (candIdx + 1 < n && burstLen < MAX_ELE_BURST_LEN) {
-            const afterCand = seg[candIdx + 1].pt;
-            const movesCloserToAnchor =
-              Math.abs(afterCand.ele - prevPt.ele) <
-              Math.abs(cand.ele - prevPt.ele);
-            if (
-              movesCloserToAnchor &&
-              (isElevationJumpStep(cand, afterCand) ||
-                isRapidSettlingStep(cand, afterCand))
-            ) {
-              continue;
-            }
-          }
-          recoveredAt = candIdx;
-          break;
+        if (!isMidTrackBurstValid(anchorIdx, candIdx, preSlope)) {
+          continue;
         }
+
+        // If the candidate is still rapidly settling closer to the bridge baseline, keep extending
+        if (candIdx + 1 < n && burstLen < MAX_ELE_BURST_LEN) {
+          const cand = seg[candIdx].pt;
+          const afterCand = seg[candIdx + 1].pt;
+          const dtCand = stepDt(prevPt, cand);
+          const dtAfter = stepDt(prevPt, afterCand);
+          const refSlope =
+            preSlope ??
+            (dtCand !== null ? (cand.ele - prevPt.ele) / dtCand : 0);
+          const candErr =
+            dtCand !== null
+              ? Math.abs(cand.ele - (prevPt.ele + refSlope * dtCand))
+              : Math.abs(cand.ele - prevPt.ele);
+          const afterErr =
+            dtAfter !== null
+              ? Math.abs(afterCand.ele - (prevPt.ele + refSlope * dtAfter))
+              : Math.abs(afterCand.ele - prevPt.ele);
+          if (
+            afterErr < candErr &&
+            (isEdgeJumpStep(cand, afterCand, refSlope) ||
+              isSettlingStep(cand, afterCand, refSlope))
+          ) {
+            continue;
+          }
+        }
+        recoveredAt = candIdx;
+        break;
       }
 
       if (recoveredAt !== -1) {
@@ -2824,7 +3122,7 @@ function detectElevationSpikes(activity) {
       }
     }
 
-    // Pass 3: Trailing end-of-track altitude glitch burst
+    // Pass 3: Trailing end-of-track altitude glitch burst (settling detection)
     const minTrailingAnchor = Math.max(
       leadingStableIdx + 1,
       Math.ceil(n / 2) - 1,
@@ -2832,25 +3130,30 @@ function detectElevationSpikes(activity) {
     );
     for (let j = minTrailingAnchor + 1; j < n; j++) {
       if (segRepaired.has(j) || segRepaired.has(j - 1)) continue;
-      if (!isElevationJumpStep(seg[j - 1].pt, seg[j].pt)) continue;
+      const preSlope = localSlopeBefore(j - 1, leadingStableIdx);
+      if (!isEdgeJumpStep(seg[j - 1].pt, seg[j].pt, preSlope)) continue;
 
       let s = j - 1;
-      while (
-        s > minTrailingAnchor &&
-        !segRepaired.has(s - 1) &&
-        (isElevationJumpStep(seg[s - 1].pt, seg[s].pt) ||
-          isRapidSettlingStep(seg[s - 1].pt, seg[s].pt))
-      ) {
-        s--;
+      while (s > minTrailingAnchor && !segRepaired.has(s - 1)) {
+        const stepSlope = localSlopeBefore(s - 1, leadingStableIdx) ?? preSlope;
+        if (
+          isEdgeJumpStep(seg[s - 1].pt, seg[s].pt, stepSlope) ||
+          isSettlingStep(seg[s - 1].pt, seg[s].pt, stepSlope)
+        ) {
+          s--;
+        } else {
+          break;
+        }
       }
 
+      const anchorSlope = localSlopeBefore(s, leadingStableIdx);
       if (
         s >= leadingStableIdx + 1 &&
         !segRepaired.has(s) &&
         !(
           s > leadingStableIdx &&
           !segRepaired.has(s - 1) &&
-          isElevationJumpStep(seg[s - 1].pt, seg[s].pt)
+          isEdgeJumpStep(seg[s - 1].pt, seg[s].pt, anchorSlope)
         )
       ) {
         const stableEle = roundEle(seg[s].pt.ele);
@@ -3480,7 +3783,7 @@ function applyRepairsToActivity(activity, issues, selectedRepairIds) {
       fixNumber === null && activity.floatFindings.length > 0,
   };
 }
-return { MIN_VALID_HR_BPM, MAX_VALID_HR_BPM, MIN_ELE_SPIKE_M, MAX_PLAUSIBLE_VERTICAL_SPEED_MPS, isInvalidHeartRate, detectGpsSpikes, detectDuplicatePoints, detectInvalidHeartRate, detectElevationSpikes, detectIssues, applyRepairsToActivity };
+return { MIN_VALID_HR_BPM, MAX_VALID_HR_BPM, MIN_ELE_SPIKE_M, MIN_DETRENDED_IMPULSE_MPS, isInvalidHeartRate, detectGpsSpikes, detectDuplicatePoints, detectInvalidHeartRate, detectElevationSpikes, detectIssues, applyRepairsToActivity };
 })();
 
 __modules["src/engine/pipeline.ts"] = (() => {

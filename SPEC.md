@@ -43,7 +43,7 @@ The app guides users through four steps: **Files → Repair → Trim & Join → 
   - **GPS jump spikes** — sudden unrealistic location jumps caused by poor signal.
   - **Duplicate trackpoints** — redundant consecutive points.
   - **Invalid heart rate readings** — sensor dropouts (`0 bpm` or `< 30 bpm`) and impossible spikes (`> 220 bpm`).
-  - **Elevation spikes and cold-start altitude glitches** — sudden unrealistic vertical jumps or altimeter lock-in bursts.
+  - **Elevation spikes and cold-start altitude glitches** — short vertical excursions from the local elevation trend and unstable leading/trailing altimeter settling bursts.
 - Users can toggle each repair on or off individually, or apply all detected fixes at once.
 - The repair summary, file status badges, trim summary, and export summary update immediately to reflect the active selection.
 - When no issues are detected, the user sees a clear confirmation that the file is ready for export.
