@@ -1,25 +1,74 @@
 // Spec-compliant FIT binary encoder (specs/fit/protocol.html, activity-file-type.html, Profile.xlsx)
 
 import {
+  mapCanonicalSportToFit,
+  type EncodeOptions,
+  type ExportActivity,
+  type Lap,
+  type StreamKey,
+  type TimedTrackPoint,
+  type TrackPoint,
+} from '../model/activity.ts';
+import {
   BASE_TYPE,
   DEG_TO_SEMICIRCLE,
   MESG_NUM,
   fitCrc16,
   msToFitTimestamp,
-} from './fit-constants.js';
-import { mapCanonicalSportToFit } from '../model/activity.js';
+} from './fit-constants.ts';
 
 const FALLBACK_EPOCH_MS = Date.UTC(2020, 0, 1, 0, 0, 0);
 const textEncoder = new TextEncoder();
 
+interface FitFieldDef {
+  num: number;
+  size: number;
+  baseType: number;
+}
+
+type FitFieldValue = number | string | null;
+
+interface FitLapMeta {
+  calories?: number | null;
+  intensity?: string;
+  trigger?: string;
+}
+
+interface FitLapGroup {
+  meta: FitLapMeta;
+  points: TimedTrackPoint[];
+}
+
+interface SummaryStats {
+  startMs: number;
+  endMs: number;
+  elapsedSec: number;
+  timerSec: number;
+  distM: number;
+  avgSpeed: number | null;
+  maxSpeed: number | null;
+  avgHr: number | null;
+  maxHr: number | null;
+  avgCad: number | null;
+  maxCad: number | null;
+  avgPower: number | null;
+  maxPower: number | null;
+  ascent: number | null;
+  descent: number | null;
+}
+
 class ByteBuilder {
+  buf: Uint8Array;
+  view: DataView;
+  len: number;
+
   constructor(initialCapacity = 4096) {
     this.buf = new Uint8Array(initialCapacity);
     this.view = new DataView(this.buf.buffer);
     this.len = 0;
   }
 
-  ensure(extra) {
+  ensure(extra: number): void {
     if (this.len + extra <= this.buf.length) return;
     let next = this.buf.length * 2;
     while (next < this.len + extra) next *= 2;
@@ -29,42 +78,42 @@ class ByteBuilder {
     this.view = new DataView(this.buf.buffer);
   }
 
-  u8(v) {
+  u8(v: number): void {
     this.ensure(1);
     this.buf[this.len++] = v & 0xff;
   }
 
-  i8(v) {
+  i8(v: number): void {
     this.ensure(1);
     this.view.setInt8(this.len, v);
     this.len += 1;
   }
 
-  u16(v) {
+  u16(v: number): void {
     this.ensure(2);
     this.view.setUint16(this.len, v & 0xffff, true);
     this.len += 2;
   }
 
-  i32(v) {
+  i32(v: number): void {
     this.ensure(4);
     this.view.setInt32(this.len, v | 0, true);
     this.len += 4;
   }
 
-  u32(v) {
+  u32(v: number): void {
     this.ensure(4);
     this.view.setUint32(this.len, v >>> 0, true);
     this.len += 4;
   }
 
-  f32(v) {
+  f32(v: number): void {
     this.ensure(4);
     this.view.setFloat32(this.len, v, true);
     this.len += 4;
   }
 
-  str(s, fixedLen) {
+  str(s: string, fixedLen: number): void {
     const encoded = textEncoder.encode(String(s || ''));
     this.ensure(fixedLen);
     const copyLen = Math.min(encoded.length, fixedLen - 1);
@@ -75,18 +124,17 @@ class ByteBuilder {
     this.len += fixedLen;
   }
 
-  bytes(arr) {
-    this.ensure(arr.length);
-    this.buf.set(arr, this.len);
-    this.len += arr.length;
-  }
-
-  toUint8Array() {
+  toUint8Array(): Uint8Array {
     return this.buf.slice(0, this.len);
   }
 }
 
-function writeDefinition(out, localNum, globalMsgNum, fields) {
+function writeDefinition(
+  out: ByteBuilder,
+  localNum: number,
+  globalMsgNum: number,
+  fields: readonly FitFieldDef[],
+): void {
   out.u8(0x40 | (localNum & 0x0f)); // Normal Definition Header
   out.u8(0); // Reserved
   out.u8(0); // Architecture: 0 = Little Endian
@@ -99,13 +147,20 @@ function writeDefinition(out, localNum, globalMsgNum, fields) {
   }
 }
 
-function writeFieldVal(out, field, val) {
+function writeFieldVal(
+  out: ByteBuilder,
+  field: FitFieldDef,
+  val: FitFieldValue,
+): void {
   const bt = field.baseType;
   if (bt === BASE_TYPE.STRING) {
-    out.str(val ?? '', field.size);
+    out.str(
+      typeof val === 'string' ? val : val === null ? '' : String(val),
+      field.size,
+    );
     return;
   }
-  if (val == null || !Number.isFinite(val)) {
+  if (typeof val !== 'number' || !Number.isFinite(val)) {
     // Write protocol-defined Invalid Value
     switch (bt) {
       case BASE_TYPE.ENUM:
@@ -169,19 +224,30 @@ function writeFieldVal(out, field, val) {
   }
 }
 
-function writeData(out, localNum, fields, values) {
+function writeData(
+  out: ByteBuilder,
+  localNum: number,
+  fields: readonly FitFieldDef[],
+  values: readonly FitFieldValue[],
+): void {
   out.u8(localNum & 0x0f); // Normal Data Header
   for (let i = 0; i < fields.length; i++) {
-    writeFieldVal(out, fields[i], values[i]);
+    writeFieldVal(out, fields[i], values[i] ?? null);
   }
 }
 
-function ensurePointTimestamps(points) {
-  const hasAny = points.some((p) => p.time != null && Number.isFinite(p.time));
+function hasFiniteTime(p: TrackPoint): p is TimedTrackPoint {
+  return p.time !== null && Number.isFinite(p.time);
+}
+
+function ensurePointTimestamps(
+  points: readonly TrackPoint[],
+): TimedTrackPoint[] {
+  const hasAny = points.some(hasFiniteTime);
   if (hasAny) {
-    let last = points.find((p) => p.time != null)?.time ?? FALLBACK_EPOCH_MS;
+    let last = points.find(hasFiniteTime)?.time ?? FALLBACK_EPOCH_MS;
     return points.map((p, idx) => {
-      if (p.time != null && Number.isFinite(p.time)) {
+      if (hasFiniteTime(p)) {
         last = p.time;
         return p;
       }
@@ -190,16 +256,29 @@ function ensurePointTimestamps(points) {
       return { ...p, time: syn };
     });
   }
-  return points.map((p, idx) => ({ ...p, time: FALLBACK_EPOCH_MS + idx * 1000 }));
+  return points.map((p, idx) => ({
+    ...p,
+    time: FALLBACK_EPOCH_MS + idx * 1000,
+  }));
 }
 
-function computeSummaryStats(pts, includeEle) {
-  let hrSum = 0, hrCount = 0, maxHr = 0;
-  let cadSum = 0, cadCount = 0, maxCad = 0;
-  let pwrSum = 0, pwrCount = 0, maxPwr = 0;
+function computeSummaryStats(
+  pts: readonly TimedTrackPoint[],
+  includeEle: boolean,
+): SummaryStats {
+  let hrSum = 0;
+  let hrCount = 0;
+  let maxHr = 0;
+  let cadSum = 0;
+  let cadCount = 0;
+  let maxCad = 0;
+  let pwrSum = 0;
+  let pwrCount = 0;
+  let maxPwr = 0;
   let maxSpeed = 0;
-  let ascent = 0, descent = 0;
-  let prevEle = null;
+  let ascent = 0;
+  let descent = 0;
+  let prevEle: number | null = null;
   let timerSec = 0;
 
   for (let i = 0; i < pts.length; i++) {
@@ -208,26 +287,26 @@ function computeSummaryStats(pts, includeEle) {
       const dt = (pt.time - pts[i - 1].time) / 1000;
       if (dt > 0) timerSec += dt;
     }
-    if (pt.hr != null && Number.isFinite(pt.hr) && pt.hr >= 1) {
+    if (pt.hr !== null && Number.isFinite(pt.hr) && pt.hr >= 1) {
       hrSum += pt.hr;
       hrCount++;
       if (pt.hr > maxHr) maxHr = pt.hr;
     }
-    if (pt.cad != null && Number.isFinite(pt.cad) && pt.cad >= 0) {
+    if (pt.cad !== null && Number.isFinite(pt.cad) && pt.cad >= 0) {
       cadSum += pt.cad;
       cadCount++;
       if (pt.cad > maxCad) maxCad = pt.cad;
     }
-    if (pt.power != null && Number.isFinite(pt.power) && pt.power >= 0) {
+    if (pt.power !== null && Number.isFinite(pt.power) && pt.power >= 0) {
       pwrSum += pt.power;
       pwrCount++;
       if (pt.power > maxPwr) maxPwr = pt.power;
     }
-    if (pt.speed != null && Number.isFinite(pt.speed) && pt.speed > maxSpeed) {
+    if (pt.speed !== null && Number.isFinite(pt.speed) && pt.speed > maxSpeed) {
       maxSpeed = pt.speed;
     }
-    if (includeEle && pt.ele != null && Number.isFinite(pt.ele)) {
-      if (prevEle != null) {
+    if (includeEle && pt.ele !== null && Number.isFinite(pt.ele)) {
+      if (prevEle !== null) {
         const dEle = pt.ele - prevEle;
         if (dEle > 0) ascent += dEle;
         else descent += -dEle;
@@ -240,7 +319,10 @@ function computeSummaryStats(pts, includeEle) {
   const endMs = pts[pts.length - 1]?.time ?? startMs;
   const elapsedSec = Math.max(0, (endMs - startMs) / 1000);
   if (timerSec === 0) timerSec = elapsedSec;
-  const distM = pts.length >= 2 ? Math.max(0, (pts[pts.length - 1].dist ?? 0) - (pts[0].dist ?? 0)) : 0;
+  const distM =
+    pts.length >= 2
+      ? Math.max(0, (pts[pts.length - 1].dist ?? 0) - (pts[0].dist ?? 0))
+      : 0;
   const avgSpeed = timerSec > 0 && distM > 0 ? distM / timerSec : null;
 
   return {
@@ -262,27 +344,35 @@ function computeSummaryStats(pts, includeEle) {
   };
 }
 
-function partitionLaps(points, sourceLaps, includeLaps, totalCalories) {
-  if (!includeLaps || !sourceLaps || sourceLaps.length <= 1) {
-    const first = sourceLaps?.[0] || {};
+function partitionLaps(
+  points: TimedTrackPoint[],
+  sourceLaps: readonly Lap[],
+  includeLaps: boolean,
+  totalCalories: number | null,
+): FitLapGroup[] {
+  if (!includeLaps || sourceLaps.length <= 1) {
+    const first: FitLapMeta = sourceLaps[0] ?? {};
     const cal =
-      totalCalories != null
+      totalCalories !== null
         ? totalCalories
-        : sourceLaps?.reduce((sum, l) => sum + (l.calories || 0), 0) || null;
+        : sourceLaps.reduce((sum, l) => sum + (l.calories ?? 0), 0) || null;
     return [{ meta: { ...first, calories: cal }, points }];
   }
-  const buckets = sourceLaps.map((lap) => ({ meta: lap, points: [] }));
+  const buckets: FitLapGroup[] = sourceLaps.map((lap) => ({
+    meta: lap,
+    points: [],
+  }));
   for (const pt of points) {
     let assigned = -1;
     for (let i = 0; i < sourceLaps.length; i++) {
       const lap = sourceLaps[i];
-      const nextStart = sourceLaps[i + 1]?.startTime;
-      if (lap.startTime != null) {
+      const nextStart = sourceLaps[i + 1]?.startTime ?? null;
+      if (lap.startTime !== null) {
         const after = pt.time >= lap.startTime;
         const before =
-          nextStart != null
+          nextStart !== null
             ? pt.time < nextStart
-            : lap.endTime != null
+            : lap.endTime !== null
               ? pt.time <= lap.endTime + 1000
               : true;
         if (after && before) {
@@ -295,7 +385,9 @@ function partitionLaps(points, sourceLaps, includeLaps, totalCalories) {
       let best = 0;
       let bestDiff = Infinity;
       for (let i = 0; i < sourceLaps.length; i++) {
-        const diff = Math.abs(pt.time - (sourceLaps[i].startTime ?? FALLBACK_EPOCH_MS));
+        const diff = Math.abs(
+          pt.time - (sourceLaps[i].startTime ?? FALLBACK_EPOCH_MS),
+        );
         if (diff < bestDiff) {
           bestDiff = diff;
           best = i;
@@ -306,25 +398,41 @@ function partitionLaps(points, sourceLaps, includeLaps, totalCalories) {
     buckets[assigned].points.push(pt);
   }
   const nonEmpty = buckets.filter((b) => b.points.length > 0);
-  return nonEmpty.length > 0 ? nonEmpty : [{ meta: sourceLaps[0] || {}, points }];
+  return nonEmpty.length > 0
+    ? nonEmpty
+    : [{ meta: sourceLaps[0] ?? {}, points }];
 }
 
-function mapTriggerToFit(trigger) {
+function mapTriggerToFit(trigger: string | undefined): number {
   switch (trigger) {
-    case 'Time': return 1;
-    case 'Distance': return 2;
-    case 'Location': return 4;
-    default: return 0; // manual
+    case 'Time':
+      return 1;
+    case 'Distance':
+      return 2;
+    case 'Location':
+      return 4;
+    default:
+      return 0; // manual
   }
 }
 
 /**
  * Encode a merged/processed activity into a spec-compliant FIT binary Uint8Array.
  */
-export function encodeFit(activity, options = {}) {
-  const enabled =
-    options.enabledStreams ||
-    new Set(['heart', 'cadence', 'power', 'elevation', 'calories', 'laps']);
+export function encodeFit(
+  activity: ExportActivity,
+  options: EncodeOptions = {},
+): Uint8Array<ArrayBuffer> {
+  const enabled: ReadonlySet<StreamKey> =
+    options.enabledStreams ??
+    new Set<StreamKey>([
+      'heart',
+      'cadence',
+      'power',
+      'elevation',
+      'calories',
+      'laps',
+    ]);
   const keepRawFloat = Boolean(options.keepUnrepairedFloats);
 
   const includeEle = enabled.has('elevation');
@@ -334,30 +442,39 @@ export function encodeFit(activity, options = {}) {
   const includeCal = enabled.has('calories');
   const includeLaps = enabled.has('laps');
 
-  const points = ensurePointTimestamps(activity.points || []);
+  const points = ensurePointTimestamps(activity.points);
   const startMs = points[0]?.time ?? activity.startTime ?? FALLBACK_EPOCH_MS;
   const endMs = points[points.length - 1]?.time ?? startMs;
   const startFitTs = msToFitTimestamp(startMs);
   const endFitTs = msToFitTimestamp(endMs);
 
-  const hasGps = points.some((p) => p.lat != null && p.lon != null);
-  const hasEle = includeEle && points.some((p) => p.ele != null);
-  const hasHr = includeHr && points.some((p) => p.hr != null);
-  const hasCad = includeCad && points.some((p) => p.cad != null);
-  const hasPower = includePower && points.some((p) => p.power != null);
-  const hasSpeed = points.some((p) => p.speed != null);
+  const hasGps = points.some((p) => p.lat !== null && p.lon !== null);
+  const hasEle = includeEle && points.some((p) => p.ele !== null);
+  const hasHr = includeHr && points.some((p) => p.hr !== null);
+  const hasCad = includeCad && points.some((p) => p.cad !== null);
+  const hasPower = includePower && points.some((p) => p.power !== null);
+  const hasSpeed = points.some((p) => p.speed !== null);
 
   // Check if un-repaired float-in-int fields should be preserved as float32
-  const floatHr = keepRawFloat && points.some((p) => p.rawFloats?.hr != null);
-  const floatCad = keepRawFloat && points.some((p) => p.rawFloats?.cad != null);
-  const floatPower = keepRawFloat && points.some((p) => p.rawFloats?.power != null);
-  const floatNumLaps = keepRawFloat && activity.sourceMeta?.sessionRawFloats?.numLaps != null;
-  const floatSessionCal = keepRawFloat && activity.sourceMeta?.sessionRawFloats?.calories != null;
+  const floatHr =
+    keepRawFloat && points.some((p) => p.rawFloats?.hr !== undefined);
+  const floatCad =
+    keepRawFloat && points.some((p) => p.rawFloats?.cad !== undefined);
+  const floatPower =
+    keepRawFloat && points.some((p) => p.rawFloats?.power !== undefined);
+  const rawSessionNumLaps = keepRawFloat
+    ? activity.sourceMeta?.sessionRawFloats?.numLaps
+    : undefined;
+  const rawSessionCal = keepRawFloat
+    ? activity.sourceMeta?.sessionRawFloats?.calories
+    : undefined;
+  const floatNumLaps = rawSessionNumLaps !== undefined;
+  const floatSessionCal = rawSessionCal !== undefined;
 
   const data = new ByteBuilder(Math.max(4096, points.length * 36 + 1024));
 
   // 1. file_id (local 0, global 0)
-  const fileIdFields = [
+  const fileIdFields: FitFieldDef[] = [
     { num: 0, size: 1, baseType: BASE_TYPE.ENUM }, // type = 4 (activity)
     { num: 1, size: 2, baseType: BASE_TYPE.UINT16 }, // manufacturer
     { num: 2, size: 2, baseType: BASE_TYPE.UINT16 }, // product
@@ -374,7 +491,7 @@ export function encodeFit(activity, options = {}) {
   ]);
 
   // 2. device_info (local 1, global 23)
-  const devInfoFields = [
+  const devInfoFields: FitFieldDef[] = [
     { num: 253, size: 4, baseType: BASE_TYPE.UINT32 }, // timestamp
     { num: 0, size: 1, baseType: BASE_TYPE.UINT8 }, // device_index = 0 (creator)
     { num: 2, size: 2, baseType: BASE_TYPE.UINT16 }, // manufacturer
@@ -391,7 +508,7 @@ export function encodeFit(activity, options = {}) {
   ]);
 
   // 3. event definition (local 2, global 21)
-  const eventFields = [
+  const eventFields: FitFieldDef[] = [
     { num: 253, size: 4, baseType: BASE_TYPE.UINT32 }, // timestamp
     { num: 0, size: 1, baseType: BASE_TYPE.ENUM }, // event (0 = timer)
     { num: 1, size: 1, baseType: BASE_TYPE.ENUM }, // event_type (0 = start, 4 = stop_all)
@@ -402,7 +519,7 @@ export function encodeFit(activity, options = {}) {
   writeData(data, 2, eventFields, [startFitTs, 0, 0]);
 
   // 4. record definition (local 3, global 20)
-  const recordFields = [
+  const recordFields: FitFieldDef[] = [
     { num: 253, size: 4, baseType: BASE_TYPE.UINT32 }, // timestamp
     { num: 5, size: 4, baseType: BASE_TYPE.UINT32 }, // distance (m * 100)
   ];
@@ -455,16 +572,18 @@ export function encodeFit(activity, options = {}) {
       prevSeg = curSeg;
     }
 
-    const vals = [
+    const vals: FitFieldValue[] = [
       curTs,
-      pt.dist != null && Number.isFinite(pt.dist) ? Math.max(0, pt.dist * 100) : null,
+      pt.dist !== null && Number.isFinite(pt.dist)
+        ? Math.max(0, pt.dist * 100)
+        : null,
     ];
     if (hasGps) {
-      vals.push(pt.lat != null ? pt.lat * DEG_TO_SEMICIRCLE : null);
-      vals.push(pt.lon != null ? pt.lon * DEG_TO_SEMICIRCLE : null);
+      vals.push(pt.lat !== null ? pt.lat * DEG_TO_SEMICIRCLE : null);
+      vals.push(pt.lon !== null ? pt.lon * DEG_TO_SEMICIRCLE : null);
     }
     if (hasEle) {
-      if (pt.ele != null && Number.isFinite(pt.ele)) {
+      if (pt.ele !== null && Number.isFinite(pt.ele)) {
         const scaled = Math.max(0, (pt.ele + 500) * 5);
         vals.push(scaled);
         vals.push(scaled <= 65534 ? scaled : null);
@@ -473,16 +592,32 @@ export function encodeFit(activity, options = {}) {
       }
     }
     if (hasHr) {
-      vals.push(floatHr && pt.rawFloats?.hr != null ? Number(pt.rawFloats.hr) : pt.hr);
+      vals.push(
+        floatHr && pt.rawFloats?.hr !== undefined
+          ? Number(pt.rawFloats.hr)
+          : pt.hr,
+      );
     }
     if (hasCad) {
-      vals.push(floatCad && pt.rawFloats?.cad != null ? Number(pt.rawFloats.cad) : pt.cad);
+      vals.push(
+        floatCad && pt.rawFloats?.cad !== undefined
+          ? Number(pt.rawFloats.cad)
+          : pt.cad,
+      );
     }
     if (hasPower) {
-      vals.push(floatPower && pt.rawFloats?.power != null ? Number(pt.rawFloats.power) : pt.power);
+      vals.push(
+        floatPower && pt.rawFloats?.power !== undefined
+          ? Number(pt.rawFloats.power)
+          : pt.power,
+      );
     }
     if (hasSpeed) {
-      vals.push(pt.speed != null && Number.isFinite(pt.speed) ? Math.max(0, pt.speed * 1000) : null);
+      vals.push(
+        pt.speed !== null && Number.isFinite(pt.speed)
+          ? Math.max(0, pt.speed * 1000)
+          : null,
+      );
     }
 
     writeData(data, 3, recordFields, vals);
@@ -495,9 +630,14 @@ export function encodeFit(activity, options = {}) {
   // 5. lap messages (local 4, global 19)
   const fitSport = activity.fitSport ?? mapCanonicalSportToFit(activity.sport);
   const fitSubSport = activity.fitSubSport ?? 0;
-  const lapGroups = partitionLaps(points, activity.laps || [], includeLaps, activity.totalCalories);
+  const lapGroups = partitionLaps(
+    points,
+    activity.laps,
+    includeLaps,
+    activity.totalCalories,
+  );
 
-  const lapFields = [
+  const lapFields: FitFieldDef[] = [
     { num: 254, size: 2, baseType: BASE_TYPE.UINT16 }, // message_index
     { num: 253, size: 4, baseType: BASE_TYPE.UINT32 }, // timestamp
     { num: 0, size: 1, baseType: BASE_TYPE.ENUM }, // event (9 = lap)
@@ -538,12 +678,15 @@ export function encodeFit(activity, options = {}) {
     const grp = lapGroups[idx];
     const st = computeSummaryStats(grp.points, includeEle);
     const lapCal =
-      includeCal && grp.meta?.calories != null && Number.isFinite(grp.meta.calories)
+      includeCal &&
+      grp.meta.calories !== undefined &&
+      grp.meta.calories !== null &&
+      Number.isFinite(grp.meta.calories)
         ? grp.meta.calories
         : null;
-    if (lapCal != null) sumLapCalories += lapCal;
+    if (lapCal !== null) sumLapCalories += lapCal;
 
-    const vals = [
+    const vals: FitFieldValue[] = [
       idx,
       msToFitTimestamp(st.endMs),
       9,
@@ -552,8 +695,8 @@ export function encodeFit(activity, options = {}) {
       st.elapsedSec * 1000,
       st.timerSec * 1000,
       st.distM * 100,
-      grp.meta?.intensity === 'Resting' ? 1 : 0,
-      mapTriggerToFit(grp.meta?.trigger),
+      grp.meta.intensity === 'Resting' ? 1 : 0,
+      mapTriggerToFit(grp.meta.trigger),
       fitSport,
       fitSubSport,
     ];
@@ -568,16 +711,15 @@ export function encodeFit(activity, options = {}) {
 
   // 6. session message (local 5, global 18)
   const overall = computeSummaryStats(points, includeEle);
-  const totalCalories =
-    includeCal
-      ? activity.totalCalories != null
-        ? activity.totalCalories
-        : sumLapCalories > 0
-          ? sumLapCalories
-          : null
-      : null;
+  const totalCalories = includeCal
+    ? activity.totalCalories !== null
+      ? activity.totalCalories
+      : sumLapCalories > 0
+        ? sumLapCalories
+        : null
+    : null;
 
-  const sessionFields = [
+  const sessionFields: FitFieldDef[] = [
     { num: 254, size: 2, baseType: BASE_TYPE.UINT16 }, // message_index
     { num: 253, size: 4, baseType: BASE_TYPE.UINT32 }, // timestamp
     { num: 0, size: 1, baseType: BASE_TYPE.ENUM }, // event (9 = lap/session)
@@ -596,7 +738,7 @@ export function encodeFit(activity, options = {}) {
     }, // num_laps
     { num: 28, size: 1, baseType: BASE_TYPE.ENUM }, // trigger = 0 (activity_end)
   ];
-  if (includeCal && totalCalories != null) {
+  if (includeCal && totalCalories !== null) {
     sessionFields.push({
       num: 11,
       size: floatSessionCal ? 4 : 2,
@@ -621,7 +763,7 @@ export function encodeFit(activity, options = {}) {
   }
 
   writeDefinition(data, 5, MESG_NUM.SESSION, sessionFields);
-  const sessionVals = [
+  const sessionVals: FitFieldValue[] = [
     0,
     endFitTs,
     9,
@@ -633,12 +775,14 @@ export function encodeFit(activity, options = {}) {
     overall.timerSec * 1000,
     overall.distM * 100,
     0,
-    floatNumLaps ? Number(activity.sourceMeta.sessionRawFloats.numLaps) : lapGroups.length,
+    rawSessionNumLaps !== undefined
+      ? Number(rawSessionNumLaps)
+      : lapGroups.length,
     0,
   ];
-  if (includeCal && totalCalories != null) {
+  if (includeCal && totalCalories !== null) {
     sessionVals.push(
-      floatSessionCal ? Number(activity.sourceMeta.sessionRawFloats.calories) : totalCalories
+      rawSessionCal !== undefined ? Number(rawSessionCal) : totalCalories,
     );
   }
   if (hasHr) sessionVals.push(overall.avgHr, overall.maxHr);
@@ -649,7 +793,7 @@ export function encodeFit(activity, options = {}) {
   writeData(data, 5, sessionFields, sessionVals);
 
   // 7. activity message (local 6, global 34)
-  const actFields = [
+  const actFields: FitFieldDef[] = [
     { num: 253, size: 4, baseType: BASE_TYPE.UINT32 }, // timestamp
     { num: 0, size: 4, baseType: BASE_TYPE.UINT32 }, // total_timer_time (*1000)
     { num: 1, size: 2, baseType: BASE_TYPE.UINT16 }, // num_sessions

@@ -1,31 +1,57 @@
 // Unified format dispatcher for parsing and encoding FIT, GPX, and TCX files.
 
-import { parseFit, parseGpx, parseTcx, warmupWasm } from './wasm-parser.js';
-import { encodeFit } from './fit-encoder.js';
-import { encodeGpx } from './gpx-encoder.js';
-import { encodeTcx } from './tcx-encoder.js';
+import {
+  isActivityFormat,
+  type ActivityFormat,
+  type EncodeOptions,
+  type ExportActivity,
+  type ParsedActivity,
+} from '../model/activity.ts';
+import {
+  parseFit,
+  parseGpx,
+  parseTcx,
+  warmupWasm,
+  type ActivityFileInput,
+} from './wasm-parser.ts';
+import { encodeFit } from './fit-encoder.ts';
+import { encodeGpx } from './gpx-encoder.ts';
+import { encodeTcx } from './tcx-encoder.ts';
 
-export function detectExtension(filename) {
+export interface EncodedActivityFile {
+  content: Uint8Array<ArrayBuffer> | string;
+  mimeType: string;
+  byteLength: number;
+}
+
+export function detectExtension(filename: string): string {
   const match = /\.([^.]+)$/.exec(String(filename || ''));
   return match ? match[1].toUpperCase() : '';
 }
 
-export function isSupportedExtension(ext) {
-  return ext === 'FIT' || ext === 'GPX' || ext === 'TCX';
+export function isSupportedExtension(ext: string): ext is ActivityFormat {
+  return isActivityFormat(ext);
 }
 
 /**
  * Parse a raw ArrayBuffer, Uint8Array, or string into a canonical ParsedActivity.
  */
-export function parseActivityFile(data, filename, id) {
+export function parseActivityFile(
+  data: ActivityFileInput,
+  filename: string,
+  id: string,
+): ParsedActivity {
   const ext = detectExtension(filename);
   if (!isSupportedExtension(ext)) {
     throw new Error(
-      `Couldn't open ${filename}. Only FIT, GPX, and TCX files are supported.`
+      `Couldn't open ${filename}. Only FIT, GPX, and TCX files are supported.`,
     );
   }
 
   if (ext === 'FIT') {
+    if (typeof data === 'string') {
+      throw new Error(`Couldn't open ${filename}. FIT files must be binary.`);
+    }
     const bytes = ArrayBuffer.isView(data)
       ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
       : new Uint8Array(data);
@@ -56,9 +82,12 @@ export function parseActivityFile(data, filename, id) {
 
 /**
  * Encode an export activity to FIT (Uint8Array), GPX (string), or TCX (string).
- * Returns { content, mimeType, byteLength }.
  */
-export function encodeActivityFile(activity, format, options = {}) {
+export function encodeActivityFile(
+  activity: ExportActivity,
+  format: ActivityFormat | string,
+  options: EncodeOptions = {},
+): EncodedActivityFile {
   const fmt = String(format || 'FIT').toUpperCase();
   if (fmt === 'FIT') {
     const bytes = encodeFit(activity, options);
@@ -84,4 +113,12 @@ export function encodeActivityFile(activity, format, options = {}) {
   };
 }
 
-export { parseFit, parseGpx, parseTcx, warmupWasm, encodeFit, encodeGpx, encodeTcx };
+export {
+  parseFit,
+  parseGpx,
+  parseTcx,
+  warmupWasm,
+  encodeFit,
+  encodeGpx,
+  encodeTcx,
+};

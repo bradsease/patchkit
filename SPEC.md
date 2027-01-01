@@ -5,12 +5,14 @@
 Patch Kit is a lightweight, client-side web app for cleaning up, trimming, merging, and converting **`.fit`**, **`.gpx`**, and **`.tcx`** activity files directly in the browser.
 
 ### Constraints
+
 - All file reading, inspection, repair, trimming, merging, and export happen locally in the browser.
 - User files are never uploaded to a server.
 - No account or login is required.
 - Output files must be compliant with the official specifications for their format (`.fit`, `.gpx`, `.tcx`).
 
 ### Out of Scope (v1)
+
 - Cloud storage, sharing links, or direct platform uploads (OAuth/API sync).
 - Manual editing of individual trackpoints.
 - Route map visualization, interactive basemap tiles, or turn-by-turn route planning.
@@ -24,6 +26,7 @@ Patch Kit is a lightweight, client-side web app for cleaning up, trimming, mergi
 The app guides users through four steps: **Files → Repair → Trim & Join → Export**.
 
 ### 1. Files (Ingest)
+
 - The app starts empty with no built-in example files.
 - Users can add one or more `.fit`, `.gpx`, or `.tcx` files via drag-and-drop or a file picker.
 - After loading, each file displays its filename, format, total distance, duration, and health status (ready or number of issues found).
@@ -33,6 +36,7 @@ The app guides users through four steps: **Files → Repair → Trim & Join → 
 - Unsupported file types or unreadable files are rejected with a clear, plain-English error without discarding already loaded files.
 
 ### 2. Repair (Automatic Health Check)
+
 - Patch Kit inspects loaded files and lists detected issues in plain English, explaining what was found and why it matters.
 - Supported repair types:
   - **Nonstandard float fields that should be integers** — values encoded as floating-point numbers where the format specification expects integers.
@@ -43,6 +47,7 @@ The app guides users through four steps: **Files → Repair → Trim & Join → 
 - When no issues are detected, the user sees a clear confirmation that the file is ready for export.
 
 ### 3. Trim & Join
+
 - Patch Kit does **not** visualize the route on a map.
 - Users can adjust **start** and **end** trim controls with live distance readouts for the trim positions and total kept distance.
 - Users cannot collapse the track past a usable minimum length.
@@ -50,6 +55,7 @@ The app guides users through four steps: **Files → Repair → Trim & Join → 
 - When **2 or more files** are loaded, the trim range and kept distance readout reflect the combined sequence that will be merged on export, while preserving any paused time gap between them.
 
 ### 4. Export
+
 - Users can choose one output format:
   - **`.gpx`** — broadest compatibility across mapping and activity apps.
   - **`.tcx`** — preserves heart rate, cadence, calories, and lap splits.

@@ -1,18 +1,30 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en" data-theme="light">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Patch Kit — Repair, trim, join &amp; convert activity files</title>
-  <link rel="stylesheet" href="styles.css" />
-</head>
-<body>
-  <div id="app">
-    <input type="file" id="fileInput" accept=".fit,.gpx,.tcx" multiple hidden />
-    <main id="screen" class="shell"></main>
-    <div id="toast" class="toast" aria-hidden="true"></div>
-    <div id="live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
-  </div>
-  <script src="app.js"></script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Patch Kit — Repair, trim, join &amp; convert activity files</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <input
+        type="file"
+        id="fileInput"
+        accept=".fit,.gpx,.tcx"
+        multiple
+        hidden
+      />
+      <main id="screen" class="shell"></main>
+      <div id="toast" class="toast" aria-hidden="true"></div>
+      <div
+        id="live"
+        class="sr-only"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      ></div>
+    </div>
+    <script src="app.js"></script>
+  </body>
 </html>

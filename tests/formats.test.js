@@ -13,9 +13,14 @@ import {
   parseFit,
   parseGpx,
   parseTcx,
-} from '../src/formats/index.js';
-import { BASE_TYPE, MESG_NUM, fitCrc16, msToFitTimestamp } from '../src/formats/fit-constants.js';
-import { childElements, firstChild, parseXmlRoot } from '../src/formats/xml-util.js';
+} from '../src/formats/index.ts';
+import {
+  BASE_TYPE,
+  MESG_NUM,
+  fitCrc16,
+  msToFitTimestamp,
+} from '../src/formats/fit-constants.ts';
+import { childElements, firstChild, parseXmlRoot } from './xml-test-util.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -27,7 +32,10 @@ test('parses official Garmin FIT SDK Activity.fit matching Activity.csv', () => 
 
   assert.equal(act.format, 'FIT');
   assert.equal(act.points.length, 3601);
-  assert.ok(Math.abs(act.totalDistance - 3600) < 1, `Expected ~3600 m, got ${act.totalDistance}`);
+  assert.ok(
+    Math.abs(act.totalDistance - 3600) < 1,
+    `Expected ~3600 m, got ${act.totalDistance}`,
+  );
   assert.equal(act.durationMs, 3601000);
   assert.equal(act.laps.length, 1);
   assert.equal(act.hasGps, true);
@@ -54,16 +62,30 @@ test('round-trips official Activity.fit -> FIT, TCX, and GPX with spec complianc
 
   // 1. FIT -> FIT
   const fitBytes = encodeFit(orig, {
-    enabledStreams: new Set(['heart', 'cadence', 'power', 'elevation', 'calories', 'laps']),
+    enabledStreams: new Set([
+      'heart',
+      'cadence',
+      'power',
+      'elevation',
+      'calories',
+      'laps',
+    ]),
   });
   // Verify 14-byte header, .FIT signature, header CRC, and file CRC
   assert.equal(fitBytes[0], 14);
-  assert.equal(String.fromCharCode(fitBytes[8], fitBytes[9], fitBytes[10], fitBytes[11]), '.FIT');
-  const view = new DataView(fitBytes.buffer, fitBytes.byteOffset, fitBytes.byteLength);
+  assert.equal(
+    String.fromCharCode(fitBytes[8], fitBytes[9], fitBytes[10], fitBytes[11]),
+    '.FIT',
+  );
+  const view = new DataView(
+    fitBytes.buffer,
+    fitBytes.byteOffset,
+    fitBytes.byteLength,
+  );
   assert.equal(view.getUint16(12, true), fitCrc16(fitBytes, 0, 12));
   assert.equal(
     view.getUint16(fitBytes.length - 2, true),
-    fitCrc16(fitBytes, 0, fitBytes.length - 2)
+    fitCrc16(fitBytes, 0, fitBytes.length - 2),
   );
 
   const reparsedFit = parseFit(fitBytes, 'out.fit', 'out');
@@ -75,12 +97,20 @@ test('round-trips official Activity.fit -> FIT, TCX, and GPX with spec complianc
 
   // 2. FIT -> TCX (verify schema element order & values)
   const tcxXml = encodeTcx(orig, {
-    enabledStreams: new Set(['heart', 'cadence', 'elevation', 'calories', 'laps']),
+    enabledStreams: new Set([
+      'heart',
+      'cadence',
+      'elevation',
+      'calories',
+      'laps',
+    ]),
   });
   const tcxRoot = parseXmlRoot(tcxXml);
   assert.equal(tcxRoot.localName, 'TrainingCenterDatabase');
   const tcxAct = firstChild(firstChild(tcxRoot, 'Activities'), 'Activity');
-  assert.ok(['Running', 'Biking', 'Other'].includes(tcxAct.getAttribute('Sport')));
+  assert.ok(
+    ['Running', 'Biking', 'Other'].includes(tcxAct.getAttribute('Sport')),
+  );
   const tcxLap = firstChild(tcxAct, 'Lap');
   const lapChildNames = childElements(tcxLap).map((c) => c.localName);
   const expectedLapOrder = [
@@ -128,43 +158,45 @@ test('round-trips official Activity.fit -> FIT, TCX, and GPX with spec complianc
 test('handles corrupt, truncated, empty, and unsupported files gracefully', () => {
   assert.throws(
     () => parseActivityFile(new Uint8Array([1, 2, 3]), 'notes.csv', 'bad-1'),
-    /Only FIT, GPX, and TCX files are supported/
+    /Only FIT, GPX, and TCX files are supported/,
   );
   assert.throws(
     () => parseActivityFile(new Uint8Array([]), 'empty.fit', 'bad-2'),
-    /empty/i
+    /empty/i,
   );
-  assert.throws(
-    () => parseActivityFile('', 'empty.gpx', 'bad-3'),
-    /empty/i
-  );
+  assert.throws(() => parseActivityFile('', 'empty.gpx', 'bad-3'), /empty/i);
   assert.throws(
     () => parseActivityFile('<gpx><trk><trkseg><trkpt', 'broken.gpx', 'bad-4'),
-    /Couldn't open broken\.gpx/
+    /Couldn't open broken\.gpx/,
   );
   assert.throws(
-    () => parseActivityFile('<html><body>not gpx</body></html>', 'page.gpx', 'bad-5'),
-    /Expected a GPX file/
+    () =>
+      parseActivityFile(
+        '<html><body>not gpx</body></html>',
+        'page.gpx',
+        'bad-5',
+      ),
+    /Expected a GPX file/,
   );
   assert.throws(
-    () => parseActivityFile('<gpx version="1.1"></gpx>', 'nopoints.gpx', 'bad-6'),
-    /No trackpoints/
+    () =>
+      parseActivityFile('<gpx version="1.1"></gpx>', 'nopoints.gpx', 'bad-6'),
+    /No trackpoints/,
   );
 
   // Truncated FIT file (cut official Activity.fit in half)
-  const fitBuf = fs.readFileSync(path.join(repoRoot, 'specs/fit/sdk/examples/Activity.fit'));
+  const fitBuf = fs.readFileSync(
+    path.join(repoRoot, 'specs/fit/sdk/examples/Activity.fit'),
+  );
   assert.throws(
     () => parseFit(fitBuf.subarray(0, 500), 'evening.fit', 'trunc'),
-    /ends early/i
+    /ends early/i,
   );
 
   // Corrupted byte inside FIT file (CRC mismatch)
   const corrupted = new Uint8Array(fitBuf);
   corrupted[100] ^= 0xff;
-  assert.throws(
-    () => parseFit(corrupted, 'damaged.fit', 'crc'),
-    /checksum/i
-  );
+  assert.throws(() => parseFit(corrupted, 'damaged.fit', 'crc'), /checksum/i);
 });
 
 test('handles indoor no-GPS TCX and FIT activities without crashing', () => {
@@ -209,7 +241,12 @@ test('handles indoor no-GPS TCX and FIT activities without crashing', () => {
   assert.equal(act.hasTimestamps, true);
   assert.equal(act.totalDistance, 1500);
   assert.equal(act.totalCalories, 45);
-  assert.deepEqual(act.availableStreams, ['heart', 'cadence', 'calories', 'laps']);
+  assert.deepEqual(act.availableStreams, [
+    'heart',
+    'cadence',
+    'calories',
+    'laps',
+  ]);
 
   // Export indoor activity to FIT and re-parse
   const fitOut = encodeActivityFile(act, 'FIT', {
@@ -256,7 +293,8 @@ test('detects nonstandard float32 in integer fields in FIT files', () => {
   const startTs = msToFitTimestamp(Date.UTC(2026, 4, 1, 9, 0, 0));
   const data = [];
   const pushU16 = (v) => data.push(v & 0xff, (v >> 8) & 0xff);
-  const pushU32 = (v) => data.push(v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >>> 24) & 0xff);
+  const pushU32 = (v) =>
+    data.push(v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >>> 24) & 0xff);
   const pushF32 = (v) => {
     const b = new ArrayBuffer(4);
     new DataView(b).setFloat32(0, v, true);
@@ -264,20 +302,44 @@ test('detects nonstandard float32 in integer fields in FIT files', () => {
   };
 
   // file_id def + data
-  data.push(0x40, 0, 0); pushU16(MESG_NUM.FILE_ID); data.push(2);
+  data.push(0x40, 0, 0);
+  pushU16(MESG_NUM.FILE_ID);
+  data.push(2);
   data.push(0, 1, BASE_TYPE.ENUM, 1, 2, BASE_TYPE.UINT16);
-  data.push(0x00, 4); pushU16(255);
+  data.push(0x00, 4);
+  pushU16(255);
 
   // record def + 2 records
-  data.push(0x41, 0, 0); pushU16(MESG_NUM.RECORD); data.push(2);
+  data.push(0x41, 0, 0);
+  pushU16(MESG_NUM.RECORD);
+  data.push(2);
   data.push(253, 4, BASE_TYPE.UINT32, 5, 4, BASE_TYPE.UINT32);
-  data.push(0x01); pushU32(startTs); pushU32(0);
-  data.push(0x01); pushU32(startTs + 60); pushU32(50000); // 500m
+  data.push(0x01);
+  pushU32(startTs);
+  pushU32(0);
+  data.push(0x01);
+  pushU32(startTs + 60);
+  pushU32(50000); // 500m
 
   // session def with num_laps (26) as FLOAT32!
-  data.push(0x42, 0, 0); pushU16(MESG_NUM.SESSION); data.push(3);
-  data.push(253, 4, BASE_TYPE.UINT32, 2, 4, BASE_TYPE.UINT32, 26, 4, BASE_TYPE.FLOAT32);
-  data.push(0x02); pushU32(startTs + 60); pushU32(startTs); pushF32(1.5);
+  data.push(0x42, 0, 0);
+  pushU16(MESG_NUM.SESSION);
+  data.push(3);
+  data.push(
+    253,
+    4,
+    BASE_TYPE.UINT32,
+    2,
+    4,
+    BASE_TYPE.UINT32,
+    26,
+    4,
+    BASE_TYPE.FLOAT32,
+  );
+  data.push(0x02);
+  pushU32(startTs + 60);
+  pushU32(startTs);
+  pushF32(1.5);
 
   const dataBytes = new Uint8Array(data);
   const out = new Uint8Array(14 + dataBytes.length + 2);
@@ -286,10 +348,17 @@ test('detects nonstandard float32 in integer fields in FIT files', () => {
   out[1] = 0x20;
   view.setUint16(2, 2195, true);
   view.setUint32(4, dataBytes.length, true);
-  out[8] = 0x2e; out[9] = 0x46; out[10] = 0x49; out[11] = 0x54;
+  out[8] = 0x2e;
+  out[9] = 0x46;
+  out[10] = 0x49;
+  out[11] = 0x54;
   view.setUint16(12, fitCrc16(out, 0, 12), true);
   out.set(dataBytes, 14);
-  view.setUint16(14 + dataBytes.length, fitCrc16(out, 0, 14 + dataBytes.length), true);
+  view.setUint16(
+    14 + dataBytes.length,
+    fitCrc16(out, 0, 14 + dataBytes.length),
+    true,
+  );
 
   const act = parseFit(out, 'float-lap.fit', 'f1');
   assert.equal(act.floatFindings.length, 1);
@@ -299,40 +368,61 @@ test('detects nonstandard float32 in integer fields in FIT files', () => {
 
 test('decodes FIT compressed timestamp headers with 32-second rollover and big-endian definitions', () => {
   // Base timestamp whose low 5 bits = 29 (0x1D); next compressed offset = 2 -> rollover (+0x20) -> +5s!
-  const baseFitTs = (msToFitTimestamp(Date.UTC(2026, 5, 1, 10, 0, 0)) & 0xffffffe0) | 29;
+  const baseFitTs =
+    (msToFitTimestamp(Date.UTC(2026, 5, 1, 10, 0, 0)) & 0xffffffe0) | 29;
   const data = [];
   const pushU16BE = (v) => data.push((v >> 8) & 0xff, v & 0xff);
   const pushU32BE = (v) =>
     data.push((v >>> 24) & 0xff, (v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff);
 
   // file_id (local 0, big-endian arch=1)
-  data.push(0x40, 0, 1); pushU16BE(MESG_NUM.FILE_ID); data.push(2);
+  data.push(0x40, 0, 1);
+  pushU16BE(MESG_NUM.FILE_ID);
+  data.push(2);
   data.push(0, 1, BASE_TYPE.ENUM, 1, 2, BASE_TYPE.UINT16);
-  data.push(0x00, 4); pushU16BE(1);
+  data.push(0x00, 4);
+  pushU16BE(1);
 
   // record def (local 1, big-endian) with timestamp + distance
-  data.push(0x41, 0, 1); pushU16BE(MESG_NUM.RECORD); data.push(2);
+  data.push(0x41, 0, 1);
+  pushU16BE(MESG_NUM.RECORD);
+  data.push(2);
   data.push(253, 4, BASE_TYPE.UINT32, 5, 4, BASE_TYPE.UINT32);
   // record 1 (normal header, full timestamp)
-  data.push(0x01); pushU32BE(baseFitTs); pushU32BE(0);
+  data.push(0x01);
+  pushU32BE(baseFitTs);
+  pushU32BE(0);
 
   // record def (local 2, big-endian) with distance only (for compressed timestamp header)
-  data.push(0x42, 0, 1); pushU16BE(MESG_NUM.RECORD); data.push(1);
+  data.push(0x42, 0, 1);
+  pushU16BE(MESG_NUM.RECORD);
+  data.push(1);
   data.push(5, 4, BASE_TYPE.UINT32);
   // record 2: compressed header: bit7=1, local=2 (0x40), offset=31 (0x1F) -> +2s
-  data.push(0x80 | (2 << 5) | 31); pushU32BE(1000); // 10 m
+  data.push(0x80 | (2 << 5) | 31);
+  pushU32BE(1000); // 10 m
   // record 3: compressed header: bit7=1, local=2, offset=2 (rollover!) -> +3s from 31 => +5s total
-  data.push(0x80 | (2 << 5) | 2); pushU32BE(2500); // 25 m
+  data.push(0x80 | (2 << 5) | 2);
+  pushU32BE(2500); // 25 m
 
   const dataBytes = new Uint8Array(data);
   const out = new Uint8Array(14 + dataBytes.length + 2);
   const view = new DataView(out.buffer);
-  out[0] = 14; out[1] = 0x20; view.setUint16(2, 2195, true);
+  out[0] = 14;
+  out[1] = 0x20;
+  view.setUint16(2, 2195, true);
   view.setUint32(4, dataBytes.length, true);
-  out[8] = 0x2e; out[9] = 0x46; out[10] = 0x49; out[11] = 0x54;
+  out[8] = 0x2e;
+  out[9] = 0x46;
+  out[10] = 0x49;
+  out[11] = 0x54;
   view.setUint16(12, fitCrc16(out, 0, 12), true);
   out.set(dataBytes, 14);
-  view.setUint16(14 + dataBytes.length, fitCrc16(out, 0, 14 + dataBytes.length), true);
+  view.setUint16(
+    14 + dataBytes.length,
+    fitCrc16(out, 0, 14 + dataBytes.length),
+    true,
+  );
 
   const act = parseFit(out, 'compressed-be.fit', 'cbe');
   assert.equal(act.points.length, 3);
@@ -345,10 +435,13 @@ test('decodes FIT SESSION and LAP messages with more than 32 fields', () => {
   const startTs = msToFitTimestamp(Date.UTC(2026, 5, 1, 9, 0, 0));
   const data = [];
   const pushU16 = (v) => data.push(v & 0xff, (v >> 8) & 0xff);
-  const pushU32 = (v) => data.push(v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >>> 24) & 0xff);
+  const pushU32 = (v) =>
+    data.push(v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >>> 24) & 0xff);
 
   // file_id (local 0)
-  data.push(0x40, 0, 0); pushU16(MESG_NUM.FILE_ID); data.push(1);
+  data.push(0x40, 0, 0);
+  pushU16(MESG_NUM.FILE_ID);
+  data.push(1);
   data.push(0, 1, BASE_TYPE.ENUM);
   data.push(0x00, 4);
 
@@ -361,18 +454,20 @@ test('decodes FIT SESSION and LAP messages with more than 32 fields', () => {
     [8, 4, BASE_TYPE.UINT32],
     [9, 4, BASE_TYPE.UINT32],
     [11, 2, BASE_TYPE.UINT16],
-    [15, 1, BASE_TYPE.UINT8]
+    [15, 1, BASE_TYPE.UINT8],
   );
-  data.push(0x41, 0, 0); pushU16(MESG_NUM.LAP); data.push(lapFieldDefs.length);
+  data.push(0x41, 0, 0);
+  pushU16(MESG_NUM.LAP);
+  data.push(lapFieldDefs.length);
   for (const [n, sz, bt] of lapFieldDefs) data.push(n, sz, bt);
   data.push(0x01);
   for (let i = 0; i < 35; i++) data.push(1);
   pushU32(startTs + 300); // timestamp
-  pushU32(startTs);       // start_time
-  pushU32(300_000);       // total_timer_time (300 s)
-  pushU32(100_000);       // total_distance (1000 m)
-  pushU16(120);           // calories
-  data.push(155);         // avg_heart_rate
+  pushU32(startTs); // start_time
+  pushU32(300_000); // total_timer_time (300 s)
+  pushU32(100_000); // total_distance (1000 m)
+  pushU16(120); // calories
+  data.push(155); // avg_heart_rate
 
   // SESSION with 35 padding fields BEFORE sport, total_timer_time, total_calories
   const sessFieldDefs = [];
@@ -381,26 +476,37 @@ test('decodes FIT SESSION and LAP messages with more than 32 fields', () => {
     [253, 4, BASE_TYPE.UINT32],
     [5, 1, BASE_TYPE.ENUM],
     [8, 4, BASE_TYPE.UINT32],
-    [11, 2, BASE_TYPE.UINT16]
+    [11, 2, BASE_TYPE.UINT16],
   );
-  data.push(0x42, 0, 0); pushU16(MESG_NUM.SESSION); data.push(sessFieldDefs.length);
+  data.push(0x42, 0, 0);
+  pushU16(MESG_NUM.SESSION);
+  data.push(sessFieldDefs.length);
   for (const [n, sz, bt] of sessFieldDefs) data.push(n, sz, bt);
   data.push(0x02);
   for (let i = 0; i < 35; i++) data.push(1);
   pushU32(startTs + 300);
-  data.push(2);           // Cycling
-  pushU32(280_000);       // total_timer_time (280 s)
-  pushU16(450);           // total_calories
+  data.push(2); // Cycling
+  pushU32(280_000); // total_timer_time (280 s)
+  pushU16(450); // total_calories
 
   const dataBytes = new Uint8Array(data);
   const out = new Uint8Array(14 + dataBytes.length + 2);
   const view = new DataView(out.buffer);
-  out[0] = 14; out[1] = 0x20; view.setUint16(2, 2195, true);
+  out[0] = 14;
+  out[1] = 0x20;
+  view.setUint16(2, 2195, true);
   view.setUint32(4, dataBytes.length, true);
-  out[8] = 0x2e; out[9] = 0x46; out[10] = 0x49; out[11] = 0x54;
+  out[8] = 0x2e;
+  out[9] = 0x46;
+  out[10] = 0x49;
+  out[11] = 0x54;
   view.setUint16(12, fitCrc16(out, 0, 12), true);
   out.set(dataBytes, 14);
-  view.setUint16(14 + dataBytes.length, fitCrc16(out, 0, 14 + dataBytes.length), true);
+  view.setUint16(
+    14 + dataBytes.length,
+    fitCrc16(out, 0, 14 + dataBytes.length),
+    true,
+  );
 
   const act = parseFit(out, 'wide-defs.fit', 'wide');
   assert.equal(act.sport, 'Cycling');
@@ -414,4 +520,3 @@ test('decodes FIT SESSION and LAP messages with more than 32 fields', () => {
   assert.ok(act.availableStreams.includes('heart'));
   assert.ok(act.availableStreams.includes('calories'));
 });
-

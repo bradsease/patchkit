@@ -17,7 +17,7 @@ function createDomHarness() {
   let lastDownload = null;
   let lastBlobContent = null;
 
-  class MockElement {
+  class MockElementBase {
     constructor(tag, id = '') {
       this.tagName = tag.toUpperCase();
       this.id = id;
@@ -33,6 +33,7 @@ function createDomHarness() {
       this._innerHTML = '';
       this.textContent = '';
       this.value = '';
+      this.name = '';
       this.files = [];
       this.disabled = false;
       this._listeners = new Map();
@@ -46,7 +47,9 @@ function createDomHarness() {
     setAttribute(k, v) {
       this.attrs[k] = String(v);
       if (k.startsWith('data-')) {
-        const camel = k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+        const camel = k
+          .slice(5)
+          .replace(/-([a-z])/g, (_, c) => c.toUpperCase());
         this.dataset[camel] = String(v);
       }
     }
@@ -68,6 +71,9 @@ function createDomHarness() {
     querySelector() {
       return null;
     }
+    closest() {
+      return null;
+    }
     focus() {}
     click() {
       if (this.tagName === 'A' && this.download) {
@@ -81,22 +87,43 @@ function createDomHarness() {
     }
   }
 
+  class MockHtmlElement extends MockElementBase {}
+  class MockInputElement extends MockHtmlElement {
+    constructor(id = '') {
+      super('input', id);
+    }
+  }
+  class MockButtonElement extends MockHtmlElement {
+    constructor(id = '') {
+      super('button', id);
+    }
+  }
+  class MockProgressElement extends MockHtmlElement {
+    constructor(id = '') {
+      super('progress', id);
+    }
+  }
+
   const els = {
-    app: new MockElement('div', 'app'),
-    screen: new MockElement('main', 'screen'),
-    toast: new MockElement('div', 'toast'),
-    live: new MockElement('div', 'live'),
-    fileInput: new MockElement('input', 'fileInput'),
+    app: new MockHtmlElement('div', 'app'),
+    screen: new MockHtmlElement('main', 'screen'),
+    toast: new MockHtmlElement('div', 'toast'),
+    live: new MockHtmlElement('div', 'live'),
+    fileInput: new MockInputElement('fileInput'),
   };
 
-  const docEl = new MockElement('html');
-  const body = new MockElement('body');
+  const docEl = new MockHtmlElement('html');
+  const body = new MockHtmlElement('body');
 
   class MockFileReader {
     readAsArrayBuffer(file) {
       setTimeout(() => {
         if (this.onprogress) {
-          this.onprogress({ lengthComputable: true, loaded: file.size, total: file.size });
+          this.onprogress({
+            lengthComputable: true,
+            loaded: file.size,
+            total: file.size,
+          });
         }
         this.result = file._buf;
         if (this.onload) this.onload();
@@ -131,6 +158,11 @@ function createDomHarness() {
     ArrayBuffer,
     DOMException,
     AbortController,
+    Element: MockElementBase,
+    HTMLElement: MockHtmlElement,
+    HTMLInputElement: MockInputElement,
+    HTMLButtonElement: MockButtonElement,
+    HTMLProgressElement: MockProgressElement,
     CSS: { escape: (s) => s },
     FileReader: MockFileReader,
     Blob: MockBlob,
@@ -151,7 +183,13 @@ function createDomHarness() {
       body,
       activeElement: null,
       getElementById: (id) => els[id] || null,
-      createElement: (tag) => new MockElement(tag),
+      createElement: (tag) => {
+        const lower = String(tag).toLowerCase();
+        if (lower === 'input') return new MockInputElement();
+        if (lower === 'button') return new MockButtonElement();
+        if (lower === 'progress') return new MockProgressElement();
+        return new MockHtmlElement(tag);
+      },
       addEventListener: (t, fn) => listeners.set(t, fn),
     },
   };
@@ -169,22 +207,29 @@ function createDomHarness() {
         typeof bytesOrStr === 'string'
           ? new TextEncoder().encode(bytesOrStr)
           : new Uint8Array(bytesOrStr);
-      return { name, size: u8.byteLength, _buf: u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) };
+      return {
+        name,
+        size: u8.byteLength,
+        _buf: u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength),
+      };
     },
     clickBtn: (attrs) => {
-      const btn = new MockElement('button');
+      const btn = new MockButtonElement();
       for (const [k, v] of Object.entries(attrs)) {
         if (k === 'id') btn.id = v;
         else btn.setAttribute(k, v);
       }
-      els.screen.dispatch('click', {
-        target: {
-          closest: (sel) => (sel === 'button' ? btn : null),
-        },
-      });
+      const clickTarget = new MockHtmlElement('span');
+      clickTarget.closest = (sel) => (sel === 'button' ? btn : null);
+      els.screen.dispatch('click', { target: clickTarget });
     },
-    changeInput: (target) => {
-      els.screen.dispatch('change', { target });
+    changeInput: (props) => {
+      const input = new MockInputElement();
+      if (props.name !== undefined) input.name = props.name;
+      if (props.value !== undefined) input.value = props.value;
+      if (props.dataset !== undefined)
+        Object.assign(input.dataset, props.dataset);
+      els.screen.dispatch('change', { target: input });
     },
   };
 }
@@ -195,24 +240,36 @@ test('compiled app.js bundle boots empty, handles valid + corrupt files, units, 
   // 1. Starts empty with no preloaded examples, Field guide branding, and local privacy message
   assert.ok(h.els.screen.innerHTML.includes('Drop activity files here'));
   assert.ok(h.els.screen.innerHTML.includes('No uploads'));
-  assert.ok(h.els.screen.innerHTML.includes('Files stay on this device. Nothing is uploaded.'));
+  assert.ok(
+    h.els.screen.innerHTML.includes(
+      'Files stay on this device. Nothing is uploaded.',
+    ),
+  );
   assert.ok(h.els.screen.innerHTML.includes('Choose files'));
 
   // 2. Toggle dark mode & imperial units
   h.clickBtn({ id: 'themeToggle' });
   assert.equal(h.docEl.getAttribute('data-theme'), 'dark');
   h.clickBtn({ 'data-unit': 'imperial' });
-  assert.ok(h.els.screen.innerHTML.includes('data-unit="imperial" aria-pressed="true"'));
+  assert.ok(
+    h.els.screen.innerHTML.includes('data-unit="imperial" aria-pressed="true"'),
+  );
   h.clickBtn({ 'data-unit': 'metric' });
 
   // 3. Load official Activity.fit AND a corrupt file in the same batch (Review check 1)
-  const fitBuf = fs.readFileSync(path.join(repoRoot, 'specs/fit/sdk/examples/Activity.fit'));
+  const fitBuf = fs.readFileSync(
+    path.join(repoRoot, 'specs/fit/sdk/examples/Activity.fit'),
+  );
   const validFile = h.makeMockFile('Activity.fit', fitBuf);
   const corruptFile = h.makeMockFile('broken.fit', fitBuf.subarray(0, 120));
 
   h.els.fileInput.files = [validFile, corruptFile];
   h.els.fileInput.dispatch('change', { target: h.els.fileInput });
-  for (let i = 0; i < 40 && !h.els.screen.innerHTML.includes('Activity.fit'); i++) {
+  for (
+    let i = 0;
+    i < 40 && !h.els.screen.innerHTML.includes('Activity.fit');
+    i++
+  ) {
     await new Promise((r) => setTimeout(r, 15));
   }
 
@@ -237,7 +294,9 @@ test('compiled app.js bundle boots empty, handles valid + corrupt files, units, 
   assert.ok(h.els.screen.innerHTML.includes('Activity_edited.fit'));
   assert.ok(h.els.screen.innerHTML.includes('2.50 km'));
   h.changeInput({ name: 'exportFormat', value: 'TCX' });
-  assert.ok(h.els.screen.innerHTML.includes('This TCX export will leave out power.'));
+  assert.ok(
+    h.els.screen.innerHTML.includes('This TCX export will leave out power.'),
+  );
 
   // Going to Trim & Join and turning off Power clears the warning
   h.clickBtn({ 'data-step': '2' });

@@ -18,26 +18,29 @@ const ICON_PATHS = {
   cadence: 'M3 13A9 9 0 1 1 7 20M12 13l5-6M10 13a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
   power: 'M14 2 4 14h7l-1 8 10-12h-7Z',
   elevation: 'm2 19 8-15 5 9 3-5 5 11ZM7 10l3 2 3-2',
-  calories: 'M12 22C4 22 1.5 14 7 8l2 3c2-3 3-6 2-9 4 2 9 8 9 13 0 4-3 7-8 7Zm0 0c-5-2-2-6 0-8 2 2 5 6 0 8Z',
+  calories:
+    'M12 22C4 22 1.5 14 7 8l2 3c2-3 3-6 2-9 4 2 9 8 9 13 0 4-3 7-8 7Zm0 0c-5-2-2-6 0-8 2 2 5 6 0 8Z',
   laps: 'M5 22V4q4-2 8 0t7 0v10q-3 2-7 0t-8 0',
   jump: 'M2 13h5l3-10 4 18 3-10 2 2h3',
   repeat: 'M9 9h11v12H9zM5 15H3V3h12v2',
   number: 'M4 8h16M4 16h16M10 3 7 21M17 3l-3 18',
   join: 'm4 3 8 8 8-8m-8 8v10m-4-4 4 4 4-4',
-};
+} satisfies Record<string, string>;
 
-export function icon(name, size = 18) {
-  const d = ICON_PATHS[name] || ICON_PATHS.check;
+export type IconName = keyof typeof ICON_PATHS;
+
+export function icon(name: IconName, size = 18): string {
+  const d = ICON_PATHS[name];
   return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
 }
 
-export function brandMark() {
+export function brandMark(): string {
   return `<div class="brand"><svg class="logo" viewBox="0 0 43 35" aria-hidden="true"><circle cx="31" cy="9" r="6" fill="var(--sun)"/><path d="M0 31 16 4l7 12 4-5 15 20H0Z" fill="currentColor"/><path d="m6 27 10-18 4 8-4-2-2 5-1-1ZM19 29l8-13 8 11-8-7Z" fill="var(--paper)"/></svg>Patch Kit</div>`;
 }
 
-let cachedMountains = null;
-export function mountainsIllustration() {
-  if (cachedMountains) return cachedMountains;
+let cachedMountains: string | null = null;
+export function mountainsIllustration(): string {
+  if (cachedMountains !== null) return cachedMountains;
   let forest = '';
   for (let i = 0; i < 82; i++) {
     const x = 4 * i + 38;

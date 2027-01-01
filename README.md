@@ -15,8 +15,11 @@ Open [index.html](index.html) directly in a browser, or serve the repository roo
 
 ## Development
 
-- Build the Rust/WASM parsers (`wasm-parsers/`) and standalone browser bundle (`app.js` and `styles.css` from `src/`): `npm run build` (requires Rust with `wasm32-unknown-unknown` target)
+- Install development dependencies (requires Node.js 24+): `npm ci`
+- Typecheck and rebuild the standalone browser bundle (`app.js` and `styles.css` from `src/`): `npm run build:js`
+- Rebuild both the Rust/WASM parsers (`wasm-parsers/`) and browser bundle: `npm run build` (requires Rust with `wasm32-unknown-unknown` target)
 - Rebuild only the Rust/WASM parsers: `npm run build:wasm`
-- Run the automated test suite (requires Node.js 18+): `npm test` (and `cargo test --manifest-path wasm-parsers/Cargo.toml` for Rust unit tests)
+- Run strict quality checks (typecheck, ESLint rejecting type/non-null/definite-assignment assertions, and Prettier): `npm run typecheck && npm run lint && npm run format:check`
+- Run the automated test suite: `npm test` (and `cargo test --manifest-path wasm-parsers/Cargo.toml` for Rust unit tests)
 - Design study archive: [design/mockups.html](design/mockups.html)
 - Product specification: [SPEC.md](SPEC.md) · Design specification: [DESIGN.md](DESIGN.md)

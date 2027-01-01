@@ -1,27 +1,24 @@
-// Zero-dependency XML parsing and escaping helpers.
-// Uses native browser DOMParser when available, with a pure-JS XML parser fallback
-// so all format parsers and unit tests run identically in Node.js and browsers.
-
-export function escapeXml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
-}
+// Lightweight zero-dependency XML DOM helpers used by format tests to validate
+// emitted GPX and TCX element structure and XSD child ordering.
 
 function unescapeXml(str) {
-  return str.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (_, entity) => {
-    if (entity === 'amp') return '&';
-    if (entity === 'lt') return '<';
-    if (entity === 'gt') return '>';
-    if (entity === 'quot') return '"';
-    if (entity === 'apos') return "'";
-    if (entity.startsWith('#x')) return String.fromCodePoint(parseInt(entity.slice(2), 16));
-    if (entity.startsWith('#')) return String.fromCodePoint(parseInt(entity.slice(1), 10));
-    return `&${entity};`;
-  });
+  return str.replace(
+    /&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g,
+    (_, entity) => {
+      if (entity === 'amp') return '&';
+      if (entity === 'lt') return '<';
+      if (entity === 'gt') return '>';
+      if (entity === 'quot') return '"';
+      if (entity === 'apos') return "'";
+      if (entity.startsWith('#x')) {
+        return String.fromCodePoint(parseInt(entity.slice(2), 16));
+      }
+      if (entity.startsWith('#')) {
+        return String.fromCodePoint(parseInt(entity.slice(1), 10));
+      }
+      return `&${entity};`;
+    },
+  );
 }
 
 function localNameOf(tagName) {
@@ -29,10 +26,6 @@ function localNameOf(tagName) {
   return idx >= 0 ? tagName.slice(idx + 1) : tagName;
 }
 
-/**
- * Lightweight node wrapper providing a uniform API over both browser DOM Elements
- * and our pure-JS fallback XML AST.
- */
 class JsXmlElement {
   constructor(tagName, attrs) {
     this.tagName = tagName;
@@ -43,7 +36,9 @@ class JsXmlElement {
   }
 
   getAttribute(name) {
-    return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null;
+    return Object.prototype.hasOwnProperty.call(this.attrs, name)
+      ? this.attrs[name]
+      : null;
   }
 
   get textContent() {
@@ -54,7 +49,10 @@ class JsXmlElement {
   }
 }
 
-function parseXmlPure(xmlText) {
+export function parseXmlRoot(xmlText) {
+  if (!xmlText || !xmlText.trim()) {
+    throw new Error('The file is empty.');
+  }
   const text = xmlText.replace(/^\uFEFF/, '');
   const len = text.length;
   let pos = 0;
@@ -88,7 +86,6 @@ function parseXmlPure(xmlText) {
 
     pos = lt;
 
-    // Comment
     if (text.startsWith('<!--', pos)) {
       const end = text.indexOf('-->', pos + 4);
       if (end === -1) throw new Error('Unterminated XML comment');
@@ -96,7 +93,6 @@ function parseXmlPure(xmlText) {
       continue;
     }
 
-    // CDATA
     if (text.startsWith('<![CDATA[', pos)) {
       const end = text.indexOf(']]>', pos + 9);
       if (end === -1) throw new Error('Unterminated CDATA section');
@@ -107,7 +103,6 @@ function parseXmlPure(xmlText) {
       continue;
     }
 
-    // Processing instruction <?xml ...?>
     if (text.startsWith('<?', pos)) {
       const end = text.indexOf('?>', pos + 2);
       if (end === -1) throw new Error('Unterminated XML declaration');
@@ -115,15 +110,16 @@ function parseXmlPure(xmlText) {
       continue;
     }
 
-    // DOCTYPE
-    if (text.startsWith('<!DOCTYPE', pos) || text.startsWith('<!doctype', pos)) {
+    if (
+      text.startsWith('<!DOCTYPE', pos) ||
+      text.startsWith('<!doctype', pos)
+    ) {
       const end = text.indexOf('>', pos + 9);
       if (end === -1) throw new Error('Unterminated DOCTYPE');
       pos = end + 1;
       continue;
     }
 
-    // Closing tag
     if (text.startsWith('</', pos)) {
       const end = text.indexOf('>', pos + 2);
       if (end === -1) throw new Error('Unterminated closing XML tag');
@@ -136,8 +132,7 @@ function parseXmlPure(xmlText) {
       continue;
     }
 
-    // Opening tag
-    pos++; // skip '<'
+    pos++;
     const nameStart = pos;
     while (pos < len && !/[\s/>]/.test(text[pos])) pos++;
     const tagName = text.slice(nameStart, pos);
@@ -165,7 +160,9 @@ function parseXmlPure(xmlText) {
       while (pos < len && !/[\s=/>]/.test(text[pos])) pos++;
       const attrName = text.slice(attrStart, pos);
       skipWs();
-      if (text[pos] !== '=') throw new Error(`Expected '=' after attribute ${attrName}`);
+      if (text[pos] !== '=') {
+        throw new Error(`Expected '=' after attribute ${attrName}`);
+      }
       pos++;
       skipWs();
       const quote = text[pos];
@@ -175,7 +172,9 @@ function parseXmlPure(xmlText) {
       pos++;
       const valStart = pos;
       const valEnd = text.indexOf(quote, valStart);
-      if (valEnd === -1) throw new Error(`Unterminated attribute value for ${attrName}`);
+      if (valEnd === -1) {
+        throw new Error(`Unterminated attribute value for ${attrName}`);
+      }
       attrs[attrName] = unescapeXml(text.slice(valStart, valEnd));
       pos = valEnd + 1;
     }
@@ -184,7 +183,8 @@ function parseXmlPure(xmlText) {
     if (stack.length > 0) {
       stack[stack.length - 1].children.push(el);
     } else {
-      if (root) throw new Error('Multiple root elements in XML document');
+      if (root !== null)
+        throw new Error('Multiple root elements in XML document');
       root = el;
     }
     if (!selfClosing) {
@@ -195,44 +195,18 @@ function parseXmlPure(xmlText) {
   if (stack.length > 0) {
     throw new Error(`Unclosed XML tag <${stack[stack.length - 1].tagName}>`);
   }
-  if (!root) {
+  if (root === null) {
     throw new Error('Empty XML document');
   }
   return root;
 }
 
-/**
- * Parse XML string and return root element.
- * Works in both browsers (via DOMParser) and Node (via pure-JS parser).
- */
-export function parseXmlRoot(xmlText) {
-  if (!xmlText || !xmlText.trim()) {
-    throw new Error('The file is empty.');
-  }
-  if (typeof DOMParser !== 'undefined') {
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(xmlText, 'application/xml');
-    const parseErr = doc.getElementsByTagName('parsererror');
-    if (parseErr && parseErr.length > 0) {
-      throw new Error('The XML structure is broken or incomplete.');
-    }
-    if (!doc.documentElement) {
-      throw new Error('The XML document has no root element.');
-    }
-    return doc.documentElement;
-  }
-  return parseXmlPure(xmlText);
-}
-
-/**
- * Get direct child elements matching a localName (case-insensitive optional).
- */
 export function childElements(el, localName = null) {
   const result = [];
   const list = el.children || [];
   for (let i = 0; i < list.length; i++) {
     const c = list[i];
-    if (!localName || c.localName === localName) {
+    if (localName === null || c.localName === localName) {
       result.push(c);
     }
   }
@@ -245,24 +219,4 @@ export function firstChild(el, localName) {
     if (list[i].localName === localName) return list[i];
   }
   return null;
-}
-
-/**
- * Depth-first search for descendant elements matching localName.
- */
-export function findDescendants(el, localName, out = []) {
-  const list = el.children || [];
-  for (let i = 0; i < list.length; i++) {
-    const c = list[i];
-    if (c.localName === localName) out.push(c);
-    if (c.children && c.children.length > 0) {
-      findDescendants(c, localName, out);
-    }
-  }
-  return out;
-}
-
-export function childText(el, localName) {
-  const c = firstChild(el, localName);
-  return c ? c.textContent.trim() : null;
 }

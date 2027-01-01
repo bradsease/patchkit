@@ -1,0 +1,11 @@
+node_modules/
+.codegraph/
+data/
+*.lock
+package-lock.json
+app.js
+styles.css
+src/formats/wasm-binary.ts
+specs/
+design/
+wasm-parsers/
