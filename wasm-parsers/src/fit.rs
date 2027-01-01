@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use crate::model::{
     finalize_and_serialize, map_fit_sport_to_canonical, opt_f64, FloatFinding, Lap, RawActivity,
-    RawFloatVal, SourceMeta, POINT_STRIDE,
+    RawFloatVal, SalvageInfo, SourceMeta, IDX_TIME, POINT_STRIDE,
 };
 
 const FIT_EPOCH_SEC: u64 = 631_065_600;
@@ -441,6 +441,33 @@ struct ActivityInfo {
     raw_floats: BTreeMap<&'static str, RawFloatVal>,
 }
 
+struct FitParseError {
+    message: String,
+    salvageable: bool,
+}
+
+impl FitParseError {
+    fn fatal(message: String) -> Self {
+        Self {
+            message,
+            salvageable: false,
+        }
+    }
+
+    fn salvageable(message: String) -> Self {
+        Self {
+            message,
+            salvageable: true,
+        }
+    }
+}
+
+fn push_salvage_reason(reasons: &mut Vec<&'static str>, reason: &'static str) {
+    if !reasons.contains(&reason) {
+        reasons.push(reason);
+    }
+}
+
 pub fn parse_fit(
     bytes: &[u8],
     filename: &str,
@@ -448,10 +475,40 @@ pub fn parse_fit(
     points_buf: &mut Vec<f64>,
     meta_out: &mut Vec<u8>,
 ) -> Result<(), String> {
+    match parse_fit_inner(bytes, filename, id, points_buf, meta_out, false) {
+        Ok(()) => Ok(()),
+        Err(strict_err) => {
+            if !strict_err.salvageable {
+                return Err(strict_err.message);
+            }
+            match parse_fit_inner(bytes, filename, id, points_buf, meta_out, true) {
+                Ok(()) => Ok(()),
+                Err(salvage_err) => {
+                    points_buf.clear();
+                    meta_out.clear();
+                    if !salvage_err.salvageable {
+                        Err(salvage_err.message)
+                    } else {
+                        Err(strict_err.message)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn parse_fit_inner(
+    bytes: &[u8],
+    filename: &str,
+    id: &str,
+    points_buf: &mut Vec<f64>,
+    meta_out: &mut Vec<u8>,
+    salvage: bool,
+) -> Result<(), FitParseError> {
     if bytes.len() < 14 {
-        return Err(format!(
+        return Err(FitParseError::fatal(format!(
             "Couldn't open {filename}. The file is too small to be a valid FIT file."
-        ));
+        )));
     }
 
     points_buf.clear();
@@ -499,28 +556,48 @@ pub fn parse_fit(
     let mut seg_index = 0usize;
     let mut timer_stopped = false;
     let mut chain_count = 0usize;
+    let mut salvage_reasons: Vec<&'static str> = Vec::new();
+    let mut bytes_read = 0usize;
 
     while offset < bytes.len() {
         if offset + 12 > bytes.len() {
             if chain_count > 0 {
                 break;
             }
-            return Err(format!(
+            return Err(FitParseError::fatal(format!(
                 "Couldn't open {filename}. The file header is truncated."
-            ));
+            )));
         }
 
         let header_size = bytes[offset] as usize;
         if header_size < 12 || offset + header_size > bytes.len() {
-            return Err(format!(
+            if chain_count > 0 {
+                if salvage {
+                    push_salvage_reason(&mut salvage_reasons, "corrupt-chained-header");
+                    break;
+                }
+                return Err(FitParseError::salvageable(format!(
+                    "Couldn't open {filename}. The FIT header size is invalid."
+                )));
+            }
+            return Err(FitParseError::fatal(format!(
                 "Couldn't open {filename}. The FIT header size is invalid."
-            ));
+            )));
         }
 
         if &bytes[offset + 8..offset + 12] != b".FIT" {
-            return Err(format!(
+            if chain_count > 0 {
+                if salvage {
+                    push_salvage_reason(&mut salvage_reasons, "corrupt-chained-header");
+                    break;
+                }
+                return Err(FitParseError::salvageable(format!(
+                    "Couldn't open {filename}. It does not appear to be a valid FIT file."
+                )));
+            }
+            return Err(FitParseError::fatal(format!(
                 "Couldn't open {filename}. It does not appear to be a valid FIT file."
-            ));
+            )));
         }
 
         if header_size >= 14 {
@@ -528,9 +605,13 @@ pub fn parse_fit(
             if header_crc != 0 {
                 let computed = fit_crc16(&bytes[offset..offset + 12]);
                 if header_crc != computed {
-                    return Err(format!(
-                        "Couldn't open {filename}. The file header checksum does not match."
-                    ));
+                    if salvage {
+                        push_salvage_reason(&mut salvage_reasons, "bad-header-crc");
+                    } else {
+                        return Err(FitParseError::salvageable(format!(
+                            "Couldn't open {filename}. The file header checksum does not match."
+                        )));
+                    }
                 }
             }
         }
@@ -542,34 +623,54 @@ pub fn parse_fit(
             bytes[offset + 7],
         ]) as usize;
         let data_start = offset + header_size;
-        let data_end = data_start
-            .checked_add(data_size)
-            .ok_or_else(|| {
-                format!(
+        let declared_end = data_start.checked_add(data_size);
+        let declared_full_ok = data_size > 0
+            && declared_end
+                .and_then(|end| end.checked_add(2))
+                .is_some_and(|full| full <= bytes.len());
+
+        let (data_end, segment_truncated, segment_crc_ok) = if !declared_full_ok {
+            if salvage {
+                push_salvage_reason(&mut salvage_reasons, "unexpected-eof");
+                let limit = if data_size == 0 {
+                    bytes.len()
+                } else {
+                    declared_end.map_or(bytes.len(), |end| end.min(bytes.len()))
+                };
+                (limit, true, false)
+            } else {
+                return Err(FitParseError::salvageable(format!(
                     "Couldn't open {filename}. The file ends early. Try exporting it again from your device."
-                )
-            })?;
-
-        if data_size == 0 || data_end + 2 > bytes.len() {
-            return Err(format!(
-                "Couldn't open {filename}. The file ends early. Try exporting it again from your device."
-            ));
-        }
-
-        let stored_crc = u16::from_le_bytes([bytes[data_end], bytes[data_end + 1]]);
-        let crc_full = fit_crc16(&bytes[offset..data_end]);
-        if stored_crc != crc_full {
-            let crc_data_only = fit_crc16(&bytes[data_start..data_end]);
-            if stored_crc != crc_data_only {
-                return Err(format!(
-                    "Couldn't open {filename}. The file appears damaged (checksum mismatch). Try exporting it again from your device."
-                ));
+                )));
             }
-        }
+        } else {
+            let end = declared_end.unwrap_or(bytes.len());
+            let stored_crc = u16::from_le_bytes([bytes[end], bytes[end + 1]]);
+            let crc_full = fit_crc16(&bytes[offset..end]);
+            let crc_ok = if stored_crc == crc_full {
+                true
+            } else {
+                let crc_data_only = fit_crc16(&bytes[data_start..end]);
+                stored_crc == crc_data_only
+            };
+            if !crc_ok {
+                if salvage {
+                    push_salvage_reason(&mut salvage_reasons, "bad-file-crc");
+                } else {
+                    return Err(FitParseError::salvageable(format!(
+                        "Couldn't open {filename}. The file appears damaged (checksum mismatch). Try exporting it again from your device."
+                    )));
+                }
+            }
+            (end, false, crc_ok)
+        };
 
         let mut local_defs: [Option<LocalDef>; 16] = Default::default();
         let mut pos = data_start;
         let mut last_timestamp: u32 = 0;
+        let mut prev_point_end = bytes_read;
+        let mut last_msg_pushed_point = false;
+        let mut stop_chain = false;
 
         while pos < data_end {
             let record_header = bytes[pos];
@@ -595,13 +696,23 @@ pub fn parse_fit(
 
                 if is_definition {
                     if pos + 5 > data_end {
-                        return Err(format!(
+                        if salvage {
+                            push_salvage_reason(&mut salvage_reasons, "unexpected-eof");
+                            stop_chain = true;
+                            break;
+                        }
+                        return Err(FitParseError::salvageable(format!(
                             "Couldn't open {filename}. The file ends early inside a definition record."
-                        ));
+                        )));
                     }
                     pos += 1; // reserved
                     let arch = bytes[pos];
                     pos += 1;
+                    if salvage && arch > 1 {
+                        push_salvage_reason(&mut salvage_reasons, "corrupt-record");
+                        stop_chain = true;
+                        break;
+                    }
                     let little_endian = arch == 0;
                     let global_msg_num = if little_endian {
                         u16::from_le_bytes([bytes[pos], bytes[pos + 1]])
@@ -613,9 +724,14 @@ pub fn parse_fit(
                     pos += 1;
 
                     if pos + num_fields * 3 > data_end {
-                        return Err(format!(
+                        if salvage {
+                            push_salvage_reason(&mut salvage_reasons, "unexpected-eof");
+                            stop_chain = true;
+                            break;
+                        }
+                        return Err(FitParseError::salvageable(format!(
                             "Couldn't open {filename}. The file ends early inside field definitions."
-                        ));
+                        )));
                     }
 
                     let mut fields = Vec::with_capacity(num_fields);
@@ -637,16 +753,26 @@ pub fn parse_fit(
                     let mut dev_fields = Vec::new();
                     if has_dev_data {
                         if pos + 1 > data_end {
-                            return Err(format!(
+                            if salvage {
+                                push_salvage_reason(&mut salvage_reasons, "unexpected-eof");
+                                stop_chain = true;
+                                break;
+                            }
+                            return Err(FitParseError::salvageable(format!(
                                 "Couldn't open {filename}. Truncated developer field definitions."
-                            ));
+                            )));
                         }
                         let num_dev = bytes[pos] as usize;
                         pos += 1;
                         if pos + num_dev * 3 > data_end {
-                            return Err(format!(
+                            if salvage {
+                                push_salvage_reason(&mut salvage_reasons, "unexpected-eof");
+                                stop_chain = true;
+                                break;
+                            }
+                            return Err(FitParseError::salvageable(format!(
                                 "Couldn't open {filename}. Truncated developer field definitions."
-                            ));
+                            )));
                         }
                         dev_fields.reserve(num_dev);
                         for _ in 0..num_dev {
@@ -671,6 +797,8 @@ pub fn parse_fit(
                         dev_fields,
                         total_size,
                     });
+                    bytes_read = pos;
+                    last_msg_pushed_point = false;
                     continue;
                 }
                 (lmt, None)
@@ -679,16 +807,37 @@ pub fn parse_fit(
             let def = match &local_defs[local_msg_type] {
                 Some(d) => d,
                 None => {
-                    return Err(format!(
+                    if salvage {
+                        push_salvage_reason(&mut salvage_reasons, "corrupt-record");
+                        if last_msg_pushed_point && points_buf.len() >= POINT_STRIDE {
+                            let dropped_idx = (points_buf.len() / POINT_STRIDE) - 1;
+                            points_buf.truncate(points_buf.len() - POINT_STRIDE);
+                            if point_raw_floats
+                                .last()
+                                .is_some_and(|(idx, _)| *idx == dropped_idx)
+                            {
+                                point_raw_floats.pop();
+                            }
+                            bytes_read = prev_point_end;
+                        }
+                        stop_chain = true;
+                        break;
+                    }
+                    return Err(FitParseError::salvageable(format!(
                         "Couldn't open {filename}. The file contains an undefined FIT data record."
-                    ));
+                    )));
                 }
             };
 
             if pos + def.total_size > data_end {
-                return Err(format!(
+                if salvage {
+                    push_salvage_reason(&mut salvage_reasons, "unexpected-eof");
+                    stop_chain = true;
+                    break;
+                }
+                return Err(FitParseError::salvageable(format!(
                     "Couldn't open {filename}. The file ends early inside a data record."
-                ));
+                )));
             }
 
             let msg_start = pos;
@@ -845,9 +994,12 @@ pub fn parse_fit(
                     && f_cad.is_none()
                     && f_pwr.is_none()
                 {
+                    bytes_read = pos;
+                    last_msg_pushed_point = false;
                     continue;
                 }
 
+                prev_point_end = bytes_read;
                 let pt_idx = points_buf.len() / POINT_STRIDE;
                 points_buf.extend_from_slice(&[
                     opt_f64(time),
@@ -865,6 +1017,8 @@ pub fn parse_fit(
                 if let Some(rf) = raw_floats {
                     point_raw_floats.push((pt_idx, rf));
                 }
+                bytes_read = pos;
+                last_msg_pushed_point = true;
                 continue;
             }
 
@@ -896,6 +1050,8 @@ pub fn parse_fit(
                         break;
                     }
                 }
+                bytes_read = pos;
+                last_msg_pushed_point = false;
                 continue;
             }
 
@@ -1083,8 +1239,17 @@ pub fn parse_fit(
                 }
                 _ => {}
             }
+            bytes_read = pos;
+            last_msg_pushed_point = false;
         }
 
+        if stop_chain || segment_truncated {
+            break;
+        }
+
+        if segment_crc_ok {
+            bytes_read = data_end + 2;
+        }
         offset = data_end + 2;
         chain_count += 1;
     }
@@ -1093,17 +1258,72 @@ pub fn parse_fit(
     if let Some(fid) = primary_file_id {
         if let Some(ft) = fid.file_type {
             if ft != 4 {
-                return Err(format!(
+                return Err(FitParseError::fatal(format!(
                     "Couldn't open {filename}. This FIT file is not an activity recording (file type {ft})."
-                ));
+                )));
             }
         }
     }
 
-    if points_buf.is_empty() && laps.is_empty() && sessions.is_empty() {
-        return Err(format!(
+    if salvage {
+        if points_buf.is_empty() {
+            return Err(FitParseError::salvageable(format!(
+                "Couldn't open {filename}. No activity trackpoints were found in this FIT file."
+            )));
+        }
+
+        // If the stream was truncated or hit damaged records mid-way, clamp any pre-written
+        // lap/session summary values that extend past the last recovered trackpoint.
+        let truncated_stream = salvage_reasons.contains(&"unexpected-eof")
+            || salvage_reasons.contains(&"corrupt-record");
+        if truncated_stream {
+            let mut first_pt_t: Option<f64> = None;
+            let mut last_pt_t: Option<f64> = None;
+            let pt_count = points_buf.len() / POINT_STRIDE;
+            for i in 0..pt_count {
+                let t = points_buf[i * POINT_STRIDE + IDX_TIME];
+                if t.is_finite() {
+                    first_pt_t = Some(match first_pt_t {
+                        Some(cur) if t >= cur => cur,
+                        _ => t,
+                    });
+                    last_pt_t = Some(match last_pt_t {
+                        Some(cur) if t <= cur => cur,
+                        _ => t,
+                    });
+                }
+            }
+            if let (Some(first_t), Some(last_t)) = (first_pt_t, last_pt_t) {
+                let span_sec = ((last_t - first_t) / 1000.0).max(0.0);
+                let mut any_lap_truncated = false;
+                for lap in &mut laps {
+                    let lap_dur = lap.total_timer_time.or(lap.total_elapsed_time);
+                    if lap_dur.is_some_and(|d| d > span_sec + 60.0) {
+                        lap.end_time = Some(last_t);
+                        lap.total_elapsed_time = None;
+                        lap.total_timer_time = None;
+                        lap.total_distance = None;
+                        any_lap_truncated = true;
+                    }
+                }
+                let sess_timer: f64 = sessions
+                    .iter()
+                    .map(|s| s.total_timer_time.unwrap_or(0.0))
+                    .sum();
+                if any_lap_truncated || sess_timer > span_sec + 60.0 {
+                    for s in &mut sessions {
+                        s.total_timer_time = None;
+                    }
+                    for a in &mut activities {
+                        a.total_timer_time = None;
+                    }
+                }
+            }
+        }
+    } else if points_buf.is_empty() && laps.is_empty() && sessions.is_empty() {
+        return Err(FitParseError::fatal(format!(
             "Couldn't open {filename}. No activity trackpoints were found in this FIT file."
-        ));
+        )));
     }
 
     let fit_sport = sessions.first().map(|s| s.sport).unwrap_or(0);
@@ -1183,6 +1403,17 @@ pub fn parse_fit(
             .unwrap_or_default(),
     };
 
+    let salvage_info = if salvage {
+        Some(SalvageInfo {
+            reasons: salvage_reasons,
+            recovered_points: points_buf.len() / POINT_STRIDE,
+            bytes_read,
+            total_bytes: bytes.len(),
+        })
+    } else {
+        None
+    };
+
     let raw = RawActivity {
         format: "FIT",
         file_size: bytes.len(),
@@ -1196,6 +1427,7 @@ pub fn parse_fit(
         float_findings,
         point_raw_floats,
         source_meta,
+        salvage: salvage_info,
     };
 
     finalize_and_serialize(&raw, filename, id, points_buf, meta_out);
@@ -1225,5 +1457,178 @@ mod tests {
         let sample: Vec<u8> = (0..1024).map(|i| ((i * 37 + 13) & 0xff) as u8).collect();
         assert_eq!(fit_crc16(&sample), nibble_crc16(&sample));
         assert_eq!(fit_crc16(b".FIT123456789"), nibble_crc16(b".FIT123456789"));
+    }
+
+    fn read_fixture(rel: &str) -> Vec<u8> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(rel);
+        std::fs::read(&path).unwrap_or_else(|e| panic!("failed to read {}: {}", path.display(), e))
+    }
+
+    #[test]
+    fn test_salvage_real_world_corrupt_fixtures() {
+        let cases: &[(&str, usize, &[&str])] = &[
+            (
+                "../tests/fixtures/fit/corrupt-file-crc.fit",
+                14,
+                &["bad-file-crc"],
+            ),
+            (
+                "../tests/fixtures/fit/corrupt-unexpected-eof.fit",
+                14,
+                &["unexpected-eof"],
+            ),
+            (
+                "../tests/fixtures/fit/corrupt-chained-crc.fit",
+                28,
+                &["bad-file-crc"],
+            ),
+            (
+                "../tests/fixtures/fit/corrupt-chained-header.fit",
+                14,
+                &["corrupt-chained-header"],
+            ),
+            (
+                "../tests/fixtures/fit/corrupt-chained-nodata.fit",
+                14,
+                &["unexpected-eof"],
+            ),
+            (
+                "../tests/fixtures/fit/strava-android-truncated.fit",
+                472,
+                &["unexpected-eof", "corrupt-record"],
+            ),
+        ];
+
+        let mut pts = Vec::new();
+        let mut meta = Vec::new();
+        for &(rel, expected_pts, expected_reasons) in cases {
+            let bytes = read_fixture(rel);
+            parse_fit(&bytes, rel, rel, &mut pts, &mut meta)
+                .unwrap_or_else(|e| panic!("expected {} to salvage cleanly, got: {}", rel, e));
+            assert_eq!(
+                pts.len() / POINT_STRIDE,
+                expected_pts,
+                "{}: recovered point count mismatch",
+                rel
+            );
+            let meta_str = std::str::from_utf8(&meta).unwrap();
+            assert!(
+                meta_str.contains(&format!("\"recoveredPoints\":{expected_pts}")),
+                "{}: missing recoveredPoints in meta: {}",
+                rel,
+                meta_str
+            );
+            for reason in expected_reasons {
+                assert!(
+                    meta_str.contains(&format!("\"{reason}\"")),
+                    "{}: expected salvage reason {:?} in meta: {}",
+                    rel,
+                    reason,
+                    meta_str
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_non_activity_and_unsalvageable_inputs_fail_cleanly() {
+        let mut pts = Vec::new();
+        let mut meta = Vec::new();
+
+        // Real-world SRAM settings file must continue rejecting as non-activity
+        let settings = read_fixture("../tests/fixtures/fit/non-activity-sram-settings.fit");
+        let err = parse_fit(&settings, "settings.fit", "s1", &mut pts, &mut meta).unwrap_err();
+        assert!(
+            err.contains("not an activity recording"),
+            "unexpected error: {err}"
+        );
+
+        // Even if the non-activity file ALSO has a bad file CRC, it must still reject cleanly
+        let mut bad_crc_settings = settings.clone();
+        let last = bad_crc_settings.len() - 1;
+        bad_crc_settings[last] ^= 0xff;
+        let err = parse_fit(
+            &bad_crc_settings,
+            "bad-settings.fit",
+            "s2",
+            &mut pts,
+            &mut meta,
+        )
+        .unwrap_err();
+        assert!(
+            err.contains("not an activity recording"),
+            "corrupt non-activity must still reject as non-activity, got: {err}"
+        );
+
+        // Too small (< 14 bytes)
+        let err = parse_fit(b"short", "tiny.fit", "u1", &mut pts, &mut meta).unwrap_err();
+        assert!(err.contains("too small"), "unexpected error: {err}");
+
+        // Random garbage (missing .FIT magic)
+        let err = parse_fit(&[0xab; 64], "garbage.fit", "u2", &mut pts, &mut meta).unwrap_err();
+        assert!(
+            err.contains("header size is invalid") || err.contains("not appear to be a valid FIT"),
+            "unexpected error: {err}"
+        );
+
+        // Valid FIT header truncated before any trackpoints (Activity.fit[..120])
+        let activity = read_fixture("../specs/fit/sdk/examples/Activity.fit");
+        let err =
+            parse_fit(&activity[..120], "early-cut.fit", "u3", &mut pts, &mut meta).unwrap_err();
+        assert!(err.contains("ends early"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn test_synthetic_salvage_edge_cases_and_valid_non_salvage() {
+        let activity = read_fixture("../specs/fit/sdk/examples/Activity.fit");
+        let mut pts = Vec::new();
+        let mut meta = Vec::new();
+
+        // 1. Valid normal FIT file MUST NOT trigger salvage
+        parse_fit(&activity, "Activity.fit", "ok", &mut pts, &mut meta).unwrap();
+        let ok_meta = std::str::from_utf8(&meta).unwrap();
+        assert!(
+            !ok_meta.contains("\"salvage\""),
+            "valid FIT file must not include salvage metadata"
+        );
+        assert_eq!(pts.len() / POINT_STRIDE, 3601);
+
+        // 2. Truncated mid-record: Activity.fit records start at byte 307 (26 bytes each).
+        //    Cutting at byte 500 leaves 7 complete records (307..489) + 11 partial bytes of #8.
+        parse_fit(&activity[..500], "mid-rec.fit", "mr", &mut pts, &mut meta).unwrap();
+        assert_eq!(pts.len() / POINT_STRIDE, 7);
+        let mr_meta = std::str::from_utf8(&meta).unwrap();
+        assert!(mr_meta.contains("\"unexpected-eof\""));
+        assert!(mr_meta.contains("\"recoveredPoints\":7"));
+        assert!(mr_meta.contains("\"bytesRead\":489"));
+
+        // 3. Bad 14-byte header CRC -> salvages all 3601 records with bad-header-crc
+        let mut bad_hcrc = activity.clone();
+        bad_hcrc[12] ^= 0xff;
+        parse_fit(&bad_hcrc, "bad-hcrc.fit", "bh", &mut pts, &mut meta).unwrap();
+        assert_eq!(pts.len() / POINT_STRIDE, 3601);
+        let bh_meta = std::str::from_utf8(&meta).unwrap();
+        assert!(bh_meta.contains("\"bad-header-crc\""));
+
+        // 4. Corrupt chained segment after valid segment -> keeps complete records from segment 0
+        let mut bad_chain = activity.clone();
+        bad_chain.extend_from_slice(&[
+            14, 0x20, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, b'.', b'B', b'A', b'D', 0x00, 0x00, 0xff,
+            0xff,
+        ]);
+        parse_fit(&bad_chain, "bad-chain.fit", "bc", &mut pts, &mut meta).unwrap();
+        assert_eq!(pts.len() / POINT_STRIDE, 3601);
+        let bc_meta = std::str::from_utf8(&meta).unwrap();
+        assert!(bc_meta.contains("\"corrupt-chained-header\""));
+
+        // 5. Dead-battery crash (header data_size == 0, no trailing CRC) -> salvages all records
+        let mut zero_size = activity[..activity.len() - 2].to_vec();
+        zero_size[4..8].copy_from_slice(&0u32.to_le_bytes());
+        // Zero header CRC so only data_size == 0 triggers salvage
+        zero_size[12..14].copy_from_slice(&0u16.to_le_bytes());
+        parse_fit(&zero_size, "dead-battery.fit", "db", &mut pts, &mut meta).unwrap();
+        assert_eq!(pts.len() / POINT_STRIDE, 3601);
+        let db_meta = std::str::from_utf8(&meta).unwrap();
+        assert!(db_meta.contains("\"unexpected-eof\""));
     }
 }

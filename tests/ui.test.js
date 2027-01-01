@@ -477,3 +477,120 @@ test('UI surfaces elevation spike repair toggle with metric/imperial description
   h.clickBtn({ 'data-step': '2' });
   assert.ok(h.els.screen.innerHTML.includes('142 m'));
 });
+
+test('UI renders salvaged FIT repair as checked, disabled, and un-toggleable while rebuilding clean FIT output', async () => {
+  const { parseFit } = await import('../src/formats/index.ts');
+
+  // 1. Salvageable CRC-mismatch FIT file alongside non-activity SRAM settings file
+  const h = createDomHarness();
+  const crcBuf = fs.readFileSync(
+    path.join(repoRoot, 'tests/fixtures/fit/corrupt-file-crc.fit'),
+  );
+  const settingsBuf = fs.readFileSync(
+    path.join(repoRoot, 'tests/fixtures/fit/non-activity-sram-settings.fit'),
+  );
+
+  h.els.fileInput.files = [
+    h.makeMockFile('corrupt-file-crc.fit', crcBuf),
+    h.makeMockFile('non-activity-sram-settings.fit', settingsBuf),
+  ];
+  h.els.fileInput.dispatch('change', { target: h.els.fileInput });
+  for (
+    let i = 0;
+    i < 40 && !h.els.screen.innerHTML.includes('corrupt-file-crc.fit');
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+
+  // Salvageable file loaded cleanly, non-activity file rejected with readable error
+  assert.ok(h.els.screen.innerHTML.includes('corrupt-file-crc.fit'));
+  assert.ok(h.els.screen.innerHTML.includes('non-activity-sram-settings.fit'));
+  assert.ok(h.els.screen.innerHTML.includes('not an activity recording'));
+
+  // Repair step shows "Rebuild damaged FIT file" checked & disabled
+  h.clickBtn({ 'data-step': '1' });
+  assert.ok(h.els.screen.innerHTML.includes('Rebuild damaged FIT file'));
+  assert.ok(
+    h.els.screen.innerHTML.includes(
+      'Recovered 14 points from a file that had a bad checksum.',
+    ),
+  );
+  assert.ok(h.els.screen.innerHTML.includes('1 of 1 fix selected'));
+  assert.match(
+    h.els.screen.innerHTML,
+    /aria-checked="true"\s+data-fix="file-1:salvage"\s+disabled/,
+  );
+  assert.match(h.els.screen.innerHTML, /id="applyAllFixes"\s+disabled/);
+
+  // Attempting to toggle the salvage switch off must have no effect
+  h.clickBtn({ 'data-fix': 'file-1:salvage' });
+  assert.ok(h.els.screen.innerHTML.includes('1 of 1 fix selected'));
+  assert.match(
+    h.els.screen.innerHTML,
+    /aria-checked="true"\s+data-fix="file-1:salvage"\s+disabled/,
+  );
+
+  // Export produces a clean, spec-compliant FIT that strictly re-parses with no salvage flag
+  h.clickBtn({ 'data-step': '3' });
+  assert.ok(h.els.screen.innerHTML.includes('1 fix applied'));
+  h.clickBtn({ id: 'downloadBtn' });
+  assert.equal(h.getLastDownload()?.filename, 'corrupt-file-crc_edited.fit');
+  const downloaded = h.getLastBlobContent();
+  assert.ok(downloaded instanceof Uint8Array);
+  const reparsed = parseFit(downloaded, 'rebuilt.fit', 'ui-rt');
+  assert.equal(reparsed.points.length, 14);
+  assert.equal(reparsed.salvage, undefined);
+
+  // 2. Salvaged FIT file WITH an additional optional repair (strava-android-truncated.fit)
+  const h2 = createDomHarness();
+  const stravaBuf = fs.readFileSync(
+    path.join(repoRoot, 'tests/fixtures/fit/strava-android-truncated.fit'),
+  );
+  h2.els.fileInput.files = [
+    h2.makeMockFile('strava-android-truncated.fit', stravaBuf),
+  ];
+  h2.els.fileInput.dispatch('change', { target: h2.els.fileInput });
+  for (
+    let i = 0;
+    i < 40 && !h2.els.screen.innerHTML.includes('strava-android-truncated.fit');
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+
+  // 1 optional issue remaining (repeat); salvage is already checked
+  assert.ok(h2.els.screen.innerHTML.includes('1 issue'));
+  h2.clickBtn({ 'data-step': '1' });
+  assert.ok(h2.els.screen.innerHTML.includes('1 of 2 fixes selected'));
+  assert.ok(h2.els.screen.innerHTML.includes('Rebuild damaged FIT file'));
+  assert.ok(h2.els.screen.innerHTML.includes('Remove repeated points'));
+  assert.match(
+    h2.els.screen.innerHTML,
+    /aria-checked="true"\s+data-fix="file-1:salvage"\s+disabled/,
+  );
+  assert.match(
+    h2.els.screen.innerHTML,
+    /aria-checked="false"\s+data-fix="file-1:repeat"/,
+  );
+
+  // Apply all fixes enables repeat while keeping salvage locked on
+  h2.clickBtn({ id: 'applyAllFixes' });
+  assert.ok(h2.els.screen.innerHTML.includes('2 of 2 fixes selected'));
+  assert.match(
+    h2.els.screen.innerHTML,
+    /aria-checked="true"\s+data-fix="file-1:salvage"\s+disabled/,
+  );
+  assert.match(
+    h2.els.screen.innerHTML,
+    /aria-checked="true"\s+data-fix="file-1:repeat"/,
+  );
+
+  // Toggling repeat back off leaves salvage checked and disabled
+  h2.clickBtn({ 'data-fix': 'file-1:repeat' });
+  assert.ok(h2.els.screen.innerHTML.includes('1 of 2 fixes selected'));
+  assert.match(
+    h2.els.screen.innerHTML,
+    /aria-checked="true"\s+data-fix="file-1:salvage"\s+disabled/,
+  );
+});

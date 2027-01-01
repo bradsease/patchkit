@@ -5,6 +5,7 @@
 //  3. Duplicate trackpoints ('repeat')
 //  4. Invalid heart rate readings: 0 bpm, < 30 bpm, or > 250 bpm ('heart')
 //  5. Elevation spikes and cold-start altitude glitches ('elevation')
+//  6. Salvaged corrupt or truncated FIT files ('salvage')
 
 import {
   computeActiveDurationMs,
@@ -14,6 +15,7 @@ import {
   type FloatFinding,
   type Lap,
   type ParsedActivity,
+  type SalvageReason,
   type TrackPoint,
 } from '../model/activity.ts';
 
@@ -111,12 +113,31 @@ export interface ElevationSpikeIssue {
   describe: (imperial: boolean) => string;
 }
 
+export interface FitSalvageIssue {
+  id: string;
+  fileId: string;
+  filename: string;
+  type: 'salvage';
+  title: string;
+  required: true;
+  reasons: SalvageReason[];
+  recoveredPoints: number;
+  bytesRead: number;
+  totalBytes: number;
+  describe: (imperial: boolean) => string;
+}
+
 export type RepairIssue =
+  | FitSalvageIssue
   | GpsJumpIssue
   | DuplicatePointsIssue
   | FloatFieldIssue
   | InvalidHeartRateIssue
   | ElevationSpikeIssue;
+
+export function isRequiredIssue(issue: RepairIssue): boolean {
+  return issue.type === 'salvage';
+}
 
 interface CoordTrackPoint extends TrackPoint {
   lat: number;
@@ -1268,11 +1289,60 @@ function formatListEn(items: readonly string[]): string {
   return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }
 
+function describeSalvageReasons(reasons: readonly SalvageReason[]): string {
+  const phrases: string[] = [];
+  const hasCrc =
+    reasons.includes('bad-file-crc') || reasons.includes('bad-header-crc');
+  const hasEof = reasons.includes('unexpected-eof');
+  const hasChain = reasons.includes('corrupt-chained-header');
+  const hasRecord = reasons.includes('corrupt-record');
+
+  if (hasCrc) phrases.push('had a bad checksum');
+  if (hasEof) phrases.push('ended early');
+  if (hasChain) phrases.push('had a damaged chained section');
+  if (hasRecord) phrases.push('hit damaged data');
+
+  if (phrases.length === 0) return 'was damaged';
+  return formatListEn(phrases);
+}
+
 /**
  * Inspect a parsed activity and return plain-English repair items.
  */
 export function detectIssues(activity: ParsedActivity): RepairIssue[] {
   const issues: RepairIssue[] = [];
+
+  // 0. Salvaged corrupt or truncated FIT file (always applied on export)
+  if (activity.salvage !== undefined) {
+    const salvage = activity.salvage;
+    issues.push({
+      id: `${activity.id}:salvage`,
+      fileId: activity.id,
+      filename: activity.filename,
+      type: 'salvage',
+      title: 'Rebuild damaged FIT file',
+      required: true,
+      reasons: [...salvage.reasons],
+      recoveredPoints: salvage.recoveredPoints,
+      bytesRead: salvage.bytesRead,
+      totalBytes: salvage.totalBytes,
+      describe(): string {
+        const pts =
+          salvage.recoveredPoints === 1
+            ? '1 point'
+            : `${salvage.recoveredPoints} points`;
+        const reasonClause = describeSalvageReasons(salvage.reasons);
+        if (
+          salvage.reasons.includes('unexpected-eof') ||
+          salvage.reasons.includes('corrupt-chained-header') ||
+          salvage.reasons.includes('corrupt-record')
+        ) {
+          return `Recovered ${pts} before this file ${reasonClause}. Exporting saves a clean, spec-compliant file.`;
+        }
+        return `Recovered ${pts} from a file that ${reasonClause}. Exporting saves a clean, spec-compliant file.`;
+      },
+    });
+  }
 
   // 1. GPS jump spikes
   const spikes = detectGpsSpikes(activity);

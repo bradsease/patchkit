@@ -1847,3 +1847,106 @@ test('does not false-positive on smooth high-speed vertical activities while sti
   );
   assert.equal(detectIssues(esRt).length, 0);
 });
+
+test('always applies FIT salvage repair alongside optional repairs and multi-file merges', () => {
+  // Build a clean FIT with an invalid HR spike (255 bpm -> clamped 254) + duplicate timestamp,
+  // then corrupt its file CRC so it triggers BOTH salvage and optional repairs.
+  const baseGpx = makeGpx({
+    startIso: '2026-06-10T08:00:00Z',
+    count: 20,
+    stepMeters: 25,
+    stepSec: 5,
+    spikeAt: 8,
+    duplicateAt: [4],
+  });
+  const baseAct = parseGpx(baseGpx, 'base.gpx', 'b1');
+  baseAct.points[2].hr = 0; // invalid HR dropout
+  const cleanFitBytes = encodeActivityFile(baseAct, 'FIT', {
+    enabledStreams: new Set(['heart', 'cadence', 'elevation', 'laps']),
+  }).content;
+
+  // Flip last byte to trigger bad-file-crc salvage
+  const corruptBytes = new Uint8Array(cleanFitBytes);
+  corruptBytes[corruptBytes.length - 1] ^= 0xff;
+
+  const salvaged = parseFit(corruptBytes, 'corrupt-ride.fit', 'sf1');
+  assert.ok(salvaged.salvage);
+  assert.deepEqual(salvaged.salvage.reasons, ['bad-file-crc']);
+
+  const issues = detectIssues(salvaged);
+  assert.equal(issues[0].type, 'salvage');
+  assert.equal(issues[0].title, 'Rebuild damaged FIT file');
+  assert.equal(issues[0].required, true);
+  assert.ok(issues.some((i) => i.type === 'jump'));
+  assert.ok(issues.some((i) => i.type === 'repeat'));
+  assert.ok(issues.some((i) => i.type === 'heart'));
+
+  // Even when selectedRepairIds is empty, salvage is always counted as selected and never remaining
+  const pipeOnlySalvage = computePipeline({
+    loadedFiles: [{ raw: salvaged, issues }],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'FIT',
+  });
+  assert.equal(pipeOnlySalvage.selectedFixCount, 1);
+  assert.equal(
+    pipeOnlySalvage.files[0].remainingIssues.length,
+    issues.length - 1,
+  );
+  assert.ok(
+    !pipeOnlySalvage.files[0].remainingIssues.some((i) => i.type === 'salvage'),
+  );
+
+  // Applying all fixes repairs salvage + jump + repeat + heart together cleanly
+  const pipeAll = computePipeline({
+    loadedFiles: [{ raw: salvaged, issues }],
+    selectedRepairIds: new Set(issues.map((i) => i.id)),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'FIT',
+  });
+  assert.equal(pipeAll.selectedFixCount, issues.length);
+  assert.equal(pipeAll.files[0].remainingIssues.length, 0);
+
+  const rebuilt = encodeActivityFile(pipeAll.exportActivity, 'FIT', {
+    enabledStreams: new Set(pipeAll.activeStreams),
+  });
+  const reparsed = parseFit(rebuilt.content, 'rebuilt.fit', 'sf-rt');
+  assert.equal(reparsed.salvage, undefined);
+  assert.equal(detectIssues(reparsed).length, 0);
+
+  // Multi-file workflow: merging a salvaged FIT file with a healthy GPX file works cleanly
+  const secondAct = parseGpx(
+    makeGpx({
+      startIso: '2026-06-10T08:10:00Z',
+      count: 10,
+      stepMeters: 25,
+      stepSec: 5,
+    }),
+    'part2.gpx',
+    'p2',
+  );
+  const merged = computePipeline({
+    loadedFiles: [
+      { raw: salvaged, issues },
+      { raw: secondAct, issues: detectIssues(secondAct) },
+    ],
+    selectedRepairIds: new Set(issues.map((i) => i.id)),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'FIT',
+  });
+  assert.equal(merged.files.length, 2);
+  assert.equal(merged.pairs.length, 1);
+  assert.equal(merged.pairs[0].type, 'pause');
+  const mergedFit = encodeActivityFile(merged.exportActivity, 'FIT', {
+    enabledStreams: new Set(merged.activeStreams),
+  });
+  const mergedRt = parseFit(mergedFit.content, 'merged.fit', 'm-rt');
+  assert.equal(mergedRt.salvage, undefined);
+  assert.ok(mergedRt.points.length > 20);
+});

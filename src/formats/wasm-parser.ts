@@ -3,11 +3,14 @@
 
 import {
   isActivityFormat,
+  isSalvageReason,
   isStreamKey,
   type FloatFinding,
   type Lap,
   type ParsedActivity,
   type RawFloatMap,
+  type SalvageInfo,
+  type SalvageReason,
   type SourceMeta,
   type StreamKey,
   type TrackPoint,
@@ -283,6 +286,24 @@ function decodeSourceMeta(raw: unknown): SourceMeta {
   return meta;
 }
 
+function decodeSalvageInfo(raw: unknown): SalvageInfo | undefined {
+  if (!isRecord(raw)) return undefined;
+  const reasons: SalvageReason[] = [];
+  if (Array.isArray(raw.reasons)) {
+    for (const entry of raw.reasons) {
+      if (typeof entry === 'string' && isSalvageReason(entry)) {
+        reasons.push(entry);
+      }
+    }
+  }
+  return {
+    reasons,
+    recoveredPoints: readNumber(raw, 'recoveredPoints'),
+    bytesRead: readNumber(raw, 'bytesRead'),
+    totalBytes: readNumber(raw, 'totalBytes'),
+  };
+}
+
 function decodeParsedActivity(
   raw: unknown,
   points: TrackPoint[],
@@ -329,7 +350,7 @@ function decodeParsedActivity(
     }
   }
 
-  return {
+  const activity: ParsedActivity = {
     id: readString(raw, 'id'),
     filename: readString(raw, 'filename'),
     format: formatStr,
@@ -353,6 +374,15 @@ function decodeParsedActivity(
     floatFindings,
     sourceMeta: decodeSourceMeta(raw.sourceMeta),
   };
+
+  if (raw.salvage !== undefined) {
+    const salvage = decodeSalvageInfo(raw.salvage);
+    if (salvage !== undefined) {
+      activity.salvage = salvage;
+    }
+  }
+
+  return activity;
 }
 
 function writeBinaryInput(wasm: WasmExports, data: BinaryInput): number {
