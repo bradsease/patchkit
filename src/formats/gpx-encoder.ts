@@ -11,7 +11,7 @@ import { escapeXml } from './xml-util.ts';
 
 function formatIsoUtc(ms: number): string {
   const d = new Date(ms);
-  return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+  return d.toISOString().replace(/\.000Z$/, 'Z');
 }
 
 function clampLat(lat: number): number {

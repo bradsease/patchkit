@@ -9,3 +9,7 @@ src/formats/wasm-binary.ts
 specs/
 design/
 wasm-parsers/
+tests/fixtures/LICENSES/
+tests/fixtures/fit/
+tests/fixtures/gpx/
+tests/fixtures/tcx/
