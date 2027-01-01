@@ -1,0 +1,924 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Patch Kit · Flexible Trim &amp; Join (Activity Cards)</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0; color:var(--foreground,#24282d); font:14px/1.45 var(--font-sans,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif)}
+button,select,input {font:inherit;color:inherit}
+button,select {cursor:pointer}
+button {border:none;background:none;padding:0;font-weight:600}
+button:disabled {cursor:default;opacity:.46}
+:focus-visible {outline:3px solid var(--focus,#467df7);outline-offset:2px}
+svg {display:block;flex:none}
+h1,h2,h3,p {margin:0}
+
+/* Host review bar (inherits T3 / host theme) */
+.study {max-width:860px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 0 10px;flex-wrap:wrap}
+.study-label {font-size:12.5px;color:var(--muted-foreground,#555a63);font-weight:600}
+.study select {font-size:13px;border-radius:7px;padding:7px 11px;font-weight:600;max-width:100%;border:1px solid var(--border,#c6c8ce);background:var(--card,white);color:var(--foreground,#24282d)}
+
+/* Patch Kit Field guide design system */
+#app {
+  --paper:#f6f4ec;--surface:#fffef9;--soft:#f1f3ea;--ink:#192f29;--muted:#54665f;
+  --line:#dbe0d5;--rule:#afbbaf;--a:#12634e;--on:#ffffff;--tint:#e1efe6;
+  --warn:#925017;--warnbg:#fff0d9;--warnline:#e3b77c;--sun:#e79050;--focus:#b05a0d;
+  --c1:#12634e;--c2:#245982;--c3:#8b4a6e;
+  --r:14px;--btn:9px;--gap:22px;--title:Georgia,'Times New Roman',serif;
+  font:14px/1.46 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;
+  font-variant-numeric:tabular-nums;color:var(--ink);background:var(--paper);
+  padding:0 clamp(14px,3.2%,28px) 24px;border-radius:var(--radius,12px);
+  isolation:isolate;position:relative;max-width:860px;margin:0 auto;
+  border:1px solid var(--line);
+}
+#app.dark {
+  color-scheme:dark;
+  --paper:#11221e;--surface:#1a2e28;--soft:#233b33;--ink:#f7f7ed;--muted:#b2c6bc;
+  --line:#344c43;--rule:#607b6e;--a:#92e1b8;--on:#0d3024;--tint:#25493c;
+  --warn:#ffcb88;--warnbg:#473322;--warnline:#8c6334;--focus:#ffc081;
+  --c1:#92e1b8;--c2:#8bc7f5;--c3:#e7a7ca;
+}
+
+.flex,.btn,.badge,.brand,.steps,.tools,.step,.stat,.stream,.small-link,.chip {display:flex;align-items:center;gap:7px}
+.between {justify-content:space-between}
+.wrap {flex-wrap:wrap}
+.grow {flex:1;min-width:0}
+
+/* Masthead & Stepper */
+.mast {padding:16px 0 12px;gap:10px}
+.brand {font:bold 22px/1 var(--title);letter-spacing:-.8px;gap:8px}
+.logo {color:var(--a);width:34px;height:30px}
+.tools {gap:8px}
+.muted,.stat {color:var(--muted)}
+.stat,.small,.small-link {font-size:12.5px}
+.tools .stat {font-size:12px;padding-right:4px}
+.btn,.icon {display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:var(--btn);height:36px;background:var(--surface);padding:0 12px;gap:6px;font-size:12.5px;white-space:nowrap}
+.btn.sm {height:30px;padding:0 10px;font-size:12px;border-radius:7px}
+.icon {width:32px;height:32px;padding:0;flex:none}
+.units {display:flex;padding:2px;border-radius:var(--btn);background:var(--surface);border:1px solid var(--line)}
+.units button {font-size:12px;border-radius:6px;height:26px;width:32px;color:var(--muted)}
+.units [aria-pressed=true] {color:var(--a);background:var(--tint)}
+.primary {color:var(--on);background:var(--a);border-color:transparent;height:40px;font-size:13.5px;padding:0 16px}
+.small-link {color:var(--a);min-height:28px;gap:5px;font-size:12.5px}
+#app button:not(:disabled):hover {filter:brightness(.94);border-color:var(--a)}
+#app .small-link:hover {text-decoration:underline;filter:none;border-color:transparent}
+
+.steps {gap:0;justify-content:space-between;padding:4px 0 16px}
+.step {font-size:13px;min-height:34px;color:var(--muted);text-align:left}
+.step i {font:600 12px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;display:grid;place-items:center;background:var(--surface);width:26px;height:26px;border-radius:50%;border:1px solid var(--rule);flex:none}
+.step[aria-current=step],.step.done {color:var(--a)}
+.step[aria-current=step] i {background:var(--a);color:var(--on);border-color:transparent}
+.step.done:not([aria-current=step]) i {background:var(--tint);color:var(--a);border-color:transparent}
+.wire {height:1px;flex:1;margin:0 clamp(6px,2%,22px);background:var(--line)}
+.step.done + .wire {background:var(--a);opacity:.45}
+
+/* Panel & Hero */
+.panel {background:var(--surface);border-radius:var(--r);border:1px solid var(--line);min-width:0;box-shadow:0 4px 12px rgba(21,46,24,.06)}
+#app.dark .panel {box-shadow:0 6px 18px rgba(0,0,0,.28)}
+.hero {padding:20px var(--gap) 18px;padding-right:34%;position:relative;isolation:isolate;overflow:hidden;border-radius:var(--r) var(--r) 0 0;border-bottom:1px solid var(--line);background:linear-gradient(to right,var(--surface) 50%,var(--soft))}
+h1 {font:bold 28px/1.15 var(--title);letter-spacing:-.9px}
+h2 {font-size:14.5px;line-height:1.3;letter-spacing:-.2px}
+.hero p {font-size:13px;color:var(--muted);margin-top:5px}
+.scenery {position:absolute;right:0;bottom:0;width:46%;height:auto;z-index:-1;pointer-events:none}
+.content {padding:var(--gap)}
+.content>section+section {margin-top:18px;border-top:1px solid var(--line);padding-top:16px}
+.foot {padding:14px var(--gap);border-top:1px solid var(--line);gap:12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.foot .small-link {color:var(--muted)}
+.bottom {display:flex;justify-content:center;gap:6px;align-items:center;margin-top:14px;color:var(--muted);font-size:12px}
+
+.big {font-size:24px;letter-spacing:-.8px;font-weight:700;line-height:1.15}
+.big small {font-size:13px;letter-spacing:0;font-weight:500;color:var(--muted)}
+.accent {color:var(--a)}
+
+/* Badges, Chips, Tags */
+.badge {display:inline-flex;color:var(--a);background:var(--tint);font-size:11.5px;gap:4px;font-weight:600;padding:3px 8px;border-radius:6px;white-space:nowrap}
+.badge.warn {color:var(--warn);background:var(--warnbg)}
+.badge.neutral {color:var(--muted);background:var(--soft);border:1px solid var(--line)}
+.chip {display:inline-flex;height:29px;padding:0 10px;border-radius:7px;font-size:12px;font-weight:600;border:1px solid var(--line);background:var(--surface);color:var(--ink);white-space:nowrap}
+.chip.dashed {border-style:dashed;color:var(--a);background:transparent}
+.type-tag {font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:3px 5px;border-radius:5px;background:var(--soft);color:var(--a);border:1px solid var(--line)}
+
+/* Input files pool */
+.pool {margin-top:12px;padding:11px 13px;border:1px solid var(--line);border-radius:10px;background:var(--soft)}
+.pool-head {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.pool-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
+.pool-item {background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.cov-bar {position:relative;height:7px;border-radius:99px;background:var(--soft);border:1px solid var(--line);overflow:hidden}
+.cov-seg {position:absolute;top:0;bottom:0;border-radius:99px;opacity:.85}
+
+/* Activity Cards */
+.act-card {border:1px solid var(--line);border-radius:12px;background:var(--soft);padding:14px;margin-top:12px}
+.act-head {display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:10px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.act-title {display:flex;align-items:center;gap:9px;min-width:0}
+.act-num {width:25px;height:25px;border-radius:50%;color:var(--on);font-size:12px;font-weight:700;display:grid;place-items:center;flex:none}
+.act-empty {text-align:center;padding:18px 12px;margin-top:10px;border:1.5px dashed var(--rule);border-radius:9px;background:var(--surface);color:var(--muted);font-size:13px}
+
+/* Pull-in footer inside an Activity Card */
+.pull-bar {margin-top:12px;padding-top:11px;border-top:1px dashed var(--rule);display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.pull-label {font-size:12px;color:var(--muted);font-weight:600;margin-right:2px}
+
+/* Individual trimmed file box inside an Activity Card */
+.slice-box {background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:10px}
+.slice-head {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:nowrap}
+.slice-meta {display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;flex:1}
+.slice-graph {margin:10px 6px 0;height:86px;position:relative;touch-action:pan-y;cursor:ew-resize;background:repeating-linear-gradient(0deg,var(--line) 0 1px,transparent 1px 33%);user-select:none}
+.slice-graph .trace {position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.slice-graph .cut {position:absolute;top:0;bottom:0;background:var(--surface);opacity:.78;pointer-events:none}
+.slice-graph .cut.start {left:0}
+.slice-graph .cut.end {right:0}
+.slice-graph .ov-zone {position:absolute;top:0;bottom:0;pointer-events:none;background:repeating-linear-gradient(-45deg,rgba(231,144,80,.28) 0 5px,rgba(231,144,80,.08) 5px 10px);border-left:1.5px dashed var(--warn);border-right:1.5px dashed var(--warn)}
+.slice-graph .other-use {position:absolute;bottom:0;height:4px;pointer-events:none;opacity:.55;border-radius:2px}
+.slice-graph .handle {position:absolute;top:0;bottom:-1px;background:var(--clip-color,var(--a));width:2px;transform:translateX(-1px)}
+.slice-graph .handle b {position:absolute;background:var(--clip-color,var(--a));color:var(--on);width:16px;height:30px;top:50%;left:50%;transform:translate(-50%,-50%);display:grid;place-items:center;border-radius:4px;box-shadow:0 0 0 2px var(--surface)}
+.slice-graph .handle b::before {content:"";display:block;width:3px;height:10px;border:solid currentColor;border-width:0 1px}
+.slice-axis {display:flex;justify-content:space-between;color:var(--muted);font-size:11px;margin:5px 6px 0}
+
+/* Numeric inputs */
+.fields {display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:9px;flex-wrap:wrap}
+.field {display:flex;align-items:center;font-size:12.5px;font-weight:550;gap:6px}
+.amount {display:flex;border:1px solid var(--line);border-radius:7px;align-items:center;padding:0 8px;background:var(--surface);gap:4px;color:var(--muted);font-size:11.5px}
+.amount input {max-width:58px;min-width:0;width:5.2em;appearance:textfield;padding:5px 0;background:none;border:0;font-weight:600;color:var(--ink);font-size:13px;font-variant-numeric:tabular-nums}
+.amount input::-webkit-inner-spin-button,.amount input::-webkit-outer-spin-button {appearance:none;margin:0}
+.amount input:focus-visible {outline:none}
+.amount:focus-within {outline:2px solid var(--focus)}
+
+/* Transition divider between slices inside an Activity */
+.connector {display:flex;align-items:center;gap:8px;margin:9px 0 1px;font-size:12px;color:var(--muted)}
+.connector::before,.connector::after {content:"";border-top:1px dashed var(--rule);flex:1}
+.overlap-bar {margin:9px 0 1px;padding:10px 12px;border-radius:9px;background:var(--warnbg);border:1px solid var(--warnline);color:var(--warn);font-size:12.5px}
+.overlap-actions {display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+.overlap-bar .chip {border-color:var(--warnline);background:var(--surface);color:var(--ink)}
+
+/* Add new activity button */
+.add-act-btn {width:100%;margin-top:12px;padding:12px;border:1.5px dashed var(--rule);border-radius:11px;background:var(--soft);color:var(--a);font-size:13px;display:flex;align-items:center;justify-content:center;gap:7px}
+.add-act-btn:hover {border-color:var(--a);background:var(--tint)}
+
+/* Streams section */
+.streams {display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.stream {background:var(--surface);border:1px solid var(--line);border-radius:var(--btn);padding:9px 10px;font-size:12.5px;gap:7px;min-height:38px;text-align:left;color:var(--muted)}
+.stream[aria-pressed=true] {color:var(--ink)}
+.stream[aria-pressed=true] svg {color:var(--a)}
+.stream i {width:16px;height:16px;border-radius:4px;border:1px solid var(--rule);display:grid;place-items:center;margin-left:auto;flex:none}
+.stream[aria-pressed=true] i {background:var(--a);border-color:transparent}
+.stream[aria-pressed=true] i svg {color:var(--on)}
+
+/* Export preview */
+.format-row {display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.format-opt {display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--surface);cursor:pointer;font-size:13px}
+.format-opt:has(:checked) {background:var(--tint);border-color:var(--a)}
+.format-opt input {accent-color:var(--a);margin:0}
+.export-list {display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.export-card {background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:13px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.export-card strong {font-size:14px;overflow-wrap:anywhere}
+.export-card p {font-size:12.5px;color:var(--muted);margin-top:3px}
+.alert.warn {display:flex;align-items:flex-start;gap:9px;font-size:12.5px;padding:11px 12px;border-radius:var(--btn);margin-top:12px;color:var(--warn);background:var(--warnbg);border:1px solid var(--warnline)}
+
+.toast {position:fixed;left:50%;transform:translateX(-50%);bottom:14px;width:max-content;max-width:92%;background:var(--ink);color:var(--surface);font-size:12.5px;padding:9px 15px;border-radius:9px;box-shadow:0 4px 14px rgba(0,0,0,.22);z-index:20;pointer-events:none}
+.toast:empty {display:none}
+
+@media(max-width:600px) {
+  #app {--gap:14px;padding:0 10px 18px;font-size:13px}
+  .tools .stat {display:none}
+  .brand {font-size:19px}
+  .logo {width:28px;height:25px}
+  .step {font-size:11.5px;flex-direction:column;gap:3px;text-align:center}
+  .step i {width:22px;height:22px;font-size:11px}
+  .wire {margin:-17px 0 0}
+  .hero {padding:16px var(--gap);padding-right:var(--gap)}
+  .hero p {max-width:68%;font-size:12px}
+  h1 {font-size:23px}
+  .big {font-size:21px}
+  .streams {grid-template-columns:1fr 1fr}
+  .format-row {grid-template-columns:1fr}
+  .act-card {padding:11px}
+  .slice-box {padding:10px}
+  .slice-graph {height:76px}
+}
+</style>
+</head>
+<body>
+
+<div class="study">
+  <span class="study-label">Trim &amp; Join · Pull-in Activity Cards</span>
+  <select id="scenarioSelect" aria-label="Choose a prototype scenario">
+    <option value="overlap" selected>Scenario: 2 overlapping files → 1 activity</option>
+    <option value="split">Scenario: 1 long file → 2 activities</option>
+    <option value="mix">Scenario: 3 files → 2 activities (mix &amp; match)</option>
+    <option value="single">Scenario: 1 file ready to split from scratch</option>
+  </select>
+</div>
+
+<div id="app">
+  <main id="screen"></main>
+</div>
+<div class="toast" role="status" id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+
+const ICONS = {
+  check:'M5 12l4 4L19 6',
+  close:'M6 6l12 12M18 6L6 18',
+  next:'M4 12h16m-7-7 7 7-7 7',
+  back:'M20 12H4m7-7-7 7 7 7',
+  lock:'M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2zm1 0V7a5 5 0 1 1 10 0v3m-5 4v3',
+  moon:'M20.7 14A9 9 0 0 1 10 3.3 9 9 0 1 0 20.7 14Z',
+  sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+  alert:'M12 8v5m0 3v.2M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
+  reset:'M3 4v6h6M4 9a9 9 0 1 1 1 9',
+  plus:'M5 12h14M12 5v14',
+  download:'M12 3v13m-6-6 6 6 6-6M4 16v5h16v-5',
+  join:'m4 3 8 8 8-8m-8 8v10m-4-4 4 4 4-4',
+  heart:'M12 21 3.8 13C-2 6.7 6 0 12 6.4 18 0 26 6.7 20.2 13Z',
+  cadence:'M3 13A9 9 0 1 1 7 20M12 13l5-6M10 13a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+  power:'M14 2 4 14h7l-1 8 10-12h-7Z',
+  elevation:'m2 19 8-15 5 9 3-5 5 11ZM7 10l3 2 3-2',
+  calories:'M12 22C4 22 1.5 14 7 8l2 3c2-3 3-6 2-9 4 2 9 8 9 13 0 4-3 7-8 7Z',
+  laps:'M5 22V4q4-2 8 0t7 0v10q-3 2-7 0t-8 0'
+};
+
+function icon(name, size=15) {
+  return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS[name]}"/></svg>`;
+}
+
+function brandMark() {
+  return `<div class="brand"><svg class="logo" viewBox="0 0 43 35" aria-hidden="true"><circle cx="31" cy="9" r="6" fill="var(--sun)"/><path d="M0 31 16 4l7 12 4-5 15 20H0Z" fill="currentColor"/><path d="m6 27 10-18 4 8-4-2-2 5-1-1ZM19 29l8-13 8 11-8-7Z" fill="var(--paper)"/></svg>Patch Kit</div>`;
+}
+
+let cachedMountains = null;
+function mountainsIllustration() {
+  if (cachedMountains) return cachedMountains;
+  let forest = '';
+  for (let i=0;i<70;i++) {
+    const x = 4.6*i+38, y = 125-0.00061*x*x+5*Math.sin(i*.18);
+    const h = 8+((i*37)%23)*(x/310);
+    forest += `<path transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${(h/40).toFixed(3)})" d="M0-40 6-25 3-26 9-14 6-15 12-2 2-4 2 1h-4v-5l-10 2 6-13-3 1 6-12-3 1Z"/>`;
+  }
+  cachedMountains = `<svg class="scenery" aria-hidden="true" viewBox="0 0 350 124" preserveAspectRatio="xMaxYMax meet">
+    <defs><linearGradient id="pk-mist"><stop stop-color="var(--surface)"/><stop offset=".55" stop-color="var(--surface)" stop-opacity="0"/></linearGradient></defs>
+    <circle fill="var(--sun)" cx="225" cy="44" r="24"/>
+    <path fill="var(--a)" opacity=".13" d="M0 99 42 83 81 73 100 60 129 71 160 49 201 66 233 49 252 56 310 15 350 42V124H0Z"/>
+    <path fill="var(--a)" opacity=".31" d="M0 117 71 91 94 88 151 51 163 54 185 35 214 66 228 71 240 78 290 56 350 38V124H0Z"/>
+    <path fill="var(--surface)" opacity=".88" d="m128 69 23-18 12 3 22-19 23 25-17-11 1 7-9-10-19 16 8-11-8 6-9-2-7 7 1-6Z"/>
+    <g fill="var(--a)"><path opacity=".50" d="M0 124 61 97 113 86 141 75 173 81 205 92 243 74 263 72 299 49 315 52 350 28V124Z"/>
+    <path opacity=".76" d="M28 124 120 104 170 93 206 99 258 87 305 64 350 57V124Z"/>
+    <g opacity=".94">${forest}<path d="M66 124 164 110 222 93 254 86 306 71 350 46V124Z"/></g></g>
+    <path fill="url(#pk-mist)" d="M0 0h350v124H0Z"/></svg>`;
+  return cachedMountains;
+}
+
+const STREAMS = {
+  heart:'Heart rate', cadence:'Cadence', power:'Power',
+  elevation:'Elevation', calories:'Calories', laps:'Laps'
+};
+
+const ACT_COLORS = ['var(--c1)', 'var(--c2)', 'var(--c3)'];
+const actColor = idx => ACT_COLORS[idx % ACT_COLORS.length];
+
+function makeProfile(seed) {
+  const pts = [];
+  for (let i = 0; i <= 60; i++) {
+    const t = i / 60;
+    let y;
+    if (seed === 1) y = 74 - 46 * Math.sin(t * Math.PI * 1.15) - 10 * Math.sin(t * Math.PI * 4.2) + 4 * Math.cos(t * 22);
+    else if (seed === 2) y = 66 - 30 * Math.sin((t + 0.15) * Math.PI * 1.3) - 12 * Math.cos(t * Math.PI * 3.1) + 4 * Math.sin(t * 19);
+    else if (seed === 3) y = 78 - 52 * Math.sin(t * Math.PI * 2.1) * (0.65 + 0.35 * Math.cos(t * 5)) + 5 * Math.sin(t * 28);
+    else y = 70 - 34 * Math.sin(t * Math.PI * 1.6) - 8 * Math.sin(t * Math.PI * 6) + 3 * Math.cos(t * 15);
+    pts.push(Math.max(12, Math.min(88, y)));
+  }
+  return pts;
+}
+
+function profilePath(pts) {
+  const n = pts.length - 1;
+  return 'M' + pts.map((y, i) => `${((i / n) * 600).toFixed(1)} ${y.toFixed(1)}`).join('L');
+}
+
+const SCENARIOS = {
+  overlap: () => ({
+    inputs: [
+      { id:'f1', name:'edge-ride.fit', format:'FIT', startMin:480, endMin:582, totalKm:34.2, profile:makeProfile(1) },
+      { id:'f2', name:'watch-backup.fit', format:'FIT', startMin:560, endMin:615, totalKm:19.6, profile:makeProfile(2) }
+    ],
+    activities: [
+      { id:'a1', slices: [
+        { id:'s1', inputId:'f1', trimStart:0, trimEnd:1 },
+        { id:'s2', inputId:'f2', trimStart:0, trimEnd:1 }
+      ]}
+    ],
+    streams: ['heart','cadence','power','elevation','calories','laps']
+  }),
+  split: () => ({
+    inputs: [
+      { id:'f1', name:'saturday-epic.fit', format:'FIT', startMin:480, endMin:790, totalKm:52.4, profile:makeProfile(3) }
+    ],
+    activities: [
+      { id:'a1', slices: [{ id:'s1', inputId:'f1', trimStart:0, trimEnd:0.46 }] },
+      { id:'a2', slices: [{ id:'s2', inputId:'f1', trimStart:0.52, trimEnd:1 }] }
+    ],
+    streams: ['heart','cadence','power','elevation','calories','laps']
+  }),
+  mix: () => ({
+    inputs: [
+      { id:'f1', name:'morning-commute.gpx', format:'GPX', startMin:450, endMin:495, totalKm:14.8, profile:makeProfile(4) },
+      { id:'f2', name:'lunch-edge.fit', format:'FIT', startMin:720, endMin:768, totalKm:9.6, profile:makeProfile(1) },
+      { id:'f3', name:'lunch-watch.fit', format:'FIT', startMin:750, endMin:785, totalKm:7.2, profile:makeProfile(2) }
+    ],
+    activities: [
+      { id:'a1', slices: [{ id:'s1', inputId:'f1', trimStart:0, trimEnd:1 }] },
+      { id:'a2', slices: [
+        { id:'s2', inputId:'f2', trimStart:0, trimEnd:1 },
+        { id:'s3', inputId:'f3', trimStart:0, trimEnd:1 }
+      ]}
+    ],
+    streams: ['heart','cadence','elevation','calories','laps']
+  }),
+  single: () => ({
+    inputs: [
+      { id:'f1', name:'saturday-epic.fit', format:'FIT', startMin:480, endMin:790, totalKm:52.4, profile:makeProfile(3) }
+    ],
+    activities: [
+      { id:'a1', slices: [{ id:'s1', inputId:'f1', trimStart:0, trimEnd:1 }] }
+    ],
+    streams: ['heart','cadence','power','elevation','calories','laps']
+  })
+};
+
+let scenarioId = 'overlap';
+let dark = false;
+let imperial = false;
+let stepView = 2;
+let exportFormat = 'FIT';
+let inputs = [];
+let activities = [];
+let availableStreams = [];
+let disabledStreams = new Set();
+let uid = 20;
+
+function loadScenario(id) {
+  scenarioId = id;
+  if ($('#scenarioSelect')) $('#scenarioSelect').value = id;
+  const data = SCENARIOS[id]();
+  inputs = data.inputs;
+  activities = data.activities;
+  availableStreams = data.streams;
+  disabledStreams = new Set();
+  exportFormat = inputs[0]?.format || 'FIT';
+  stepView = 2;
+  render();
+}
+
+const scale = () => imperial ? 0.621371 : 1;
+const uLabel = () => imperial ? 'mi' : 'km';
+const fmtNum = km => (km * scale()).toFixed(2);
+const fmtDist = km => `${fmtNum(km)} ${uLabel()}`;
+const fmtClock = min => {
+  const m = Math.round(min);
+  return `${String(Math.floor(m / 60) % 24).padStart(2,'0')}:${String(m % 60).padStart(2,'0')}`;
+};
+const fmtDur = mins => {
+  const m = Math.max(0, Math.round(mins));
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60), r = m % 60;
+  return r ? `${h} h ${String(r).padStart(2,'0')} min` : `${h} h`;
+};
+
+const getInput = id => inputs.find(f => f.id === id);
+const sliceDist = sl => getInput(sl.inputId).totalKm * Math.max(0, sl.trimEnd - sl.trimStart);
+const sliceStartKm = sl => getInput(sl.inputId).totalKm * sl.trimStart;
+const sliceEndKm = sl => getInput(sl.inputId).totalKm * sl.trimEnd;
+const sliceStartMin = sl => { const f = getInput(sl.inputId); return f.startMin + sl.trimStart * (f.endMin - f.startMin); };
+const sliceEndMin = sl => { const f = getInput(sl.inputId); return f.startMin + sl.trimEnd * (f.endMin - f.startMin); };
+
+function orderedSlices(act) {
+  return [...act.slices].sort((a, b) => sliceStartMin(a) - sliceStartMin(b));
+}
+
+function activityStats(act) {
+  const list = orderedSlices(act);
+  const km = list.reduce((s, sl) => s + sliceDist(sl), 0);
+  const dur = list.reduce((s, sl) => s + (sliceEndMin(sl) - sliceStartMin(sl)), 0);
+  const startMin = list.length ? sliceStartMin(list[0]) : null;
+  const endMin = list.length ? Math.max(...list.map(sliceEndMin)) : null;
+  const overlaps = [];
+  for (let i = 0; i < list.length - 1; i++) {
+    const a = list[i], b = list[i + 1];
+    const oStart = Math.max(sliceStartMin(a), sliceStartMin(b));
+    const oEnd = Math.min(sliceEndMin(a), sliceEndMin(b));
+    if (oEnd - oStart > 0.4) overlaps.push({ a, b, startMin: oStart, endMin: oEnd, overlapMin: oEnd - oStart });
+  }
+  return { list, km, dur, startMin, endMin, overlaps };
+}
+
+function exportFilename(act, idx) {
+  const list = orderedSlices(act);
+  const first = list[0] ? getInput(list[0].inputId) : inputs[0];
+  const base = first.name.replace(/\.[^.]+$/, '');
+  const ext = exportFormat.toLowerCase();
+  if (activities.length > 1) return `${base}_activity${idx + 1}.${ext}`;
+  return list.length > 1 ? `${base}_joined.${ext}` : `${base}_edited.${ext}`;
+}
+
+/* Mutations */
+let toastTimer;
+function showToast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.textContent = '', 2400);
+}
+
+function setSliceTrim(actId, sliceId, side, frac) {
+  const act = activities.find(a => a.id === actId);
+  const sl = act?.slices.find(s => s.id === sliceId);
+  if (!sl) return;
+  const minGap = 0.04;
+  if (side === 'start') sl.trimStart = Math.max(0, Math.min(frac, sl.trimEnd - minGap));
+  else sl.trimEnd = Math.min(1, Math.max(frac, sl.trimStart + minGap));
+}
+
+function addSliceToActivity(actId, inputId) {
+  const act = activities.find(a => a.id === actId);
+  if (!act) return;
+  const used = [];
+  for (const a of activities) {
+    for (const sl of a.slices) {
+      if (sl.inputId === inputId) used.push([sl.trimStart, sl.trimEnd]);
+    }
+  }
+  let trimStart = 0, trimEnd = 1;
+  if (used.length > 0) {
+    used.sort((x, y) => x[0] - y[0]);
+    const gaps = [];
+    let cursor = 0;
+    for (const [s, e] of used) {
+      if (s - cursor > 0.08) gaps.push([cursor, s]);
+      cursor = Math.max(cursor, e);
+    }
+    if (1 - cursor > 0.08) gaps.push([cursor, 1]);
+    if (gaps.length > 0) {
+      gaps.sort((x, y) => (y[1] - y[0]) - (x[1] - x[0]));
+      [trimStart, trimEnd] = gaps[0];
+    }
+  }
+  act.slices.push({ id: 's' + (++uid), inputId, trimStart, trimEnd });
+  showToast(`Added ${getInput(inputId).name} to Activity ${activities.indexOf(act) + 1}`);
+  render();
+}
+
+function removeSlice(actId, sliceId) {
+  const act = activities.find(a => a.id === actId);
+  if (!act) return;
+  act.slices = act.slices.filter(s => s.id !== sliceId);
+  render();
+}
+
+function addNewActivity() {
+  const newAct = { id: 'a' + (++uid), slices: [] };
+  activities.push(newAct);
+  if (inputs.length === 1) {
+    const fId = inputs[0].id;
+    const onlyFull = activities.length === 2 && activities[0].slices.length === 1 && activities[0].slices[0].trimStart === 0 && activities[0].slices[0].trimEnd === 1;
+    if (onlyFull) {
+      activities[0].slices[0].trimEnd = 0.5;
+      newAct.slices.push({ id: 's' + (++uid), inputId: fId, trimStart: 0.5, trimEnd: 1 });
+      showToast(`Split ${inputs[0].name} across Activity 1 & Activity 2`);
+      render();
+      return;
+    }
+    addSliceToActivity(newAct.id, fId);
+    return;
+  }
+  showToast(`Created Activity ${activities.length} — pick input files to pull in`);
+  render();
+}
+
+function removeActivity(actId) {
+  if (activities.length <= 1) return;
+  activities = activities.filter(a => a.id !== actId);
+  showToast('Removed output activity');
+  render();
+}
+
+function resolveOverlap(actId, aId, bId, mode) {
+  const act = activities.find(x => x.id === actId);
+  if (!act) return;
+  const a = act.slices.find(s => s.id === aId);
+  const b = act.slices.find(s => s.id === bId);
+  if (!a || !b) return;
+  const fa = getInput(a.inputId), fb = getInput(b.inputId);
+  const oStart = Math.max(sliceStartMin(a), sliceStartMin(b));
+  const oEnd = Math.min(sliceEndMin(a), sliceEndMin(b));
+  if (mode === 'trimA') {
+    setSliceTrim(actId, a.id, 'end', (oStart - fa.startMin) / (fa.endMin - fa.startMin));
+    showToast(`Trimmed ${fa.name} to ${fmtClock(oStart)}`);
+  } else if (mode === 'trimB') {
+    setSliceTrim(actId, b.id, 'start', (oEnd - fb.startMin) / (fb.endMin - fb.startMin));
+    showToast(`Trimmed ${fb.name} from ${fmtClock(oEnd)}`);
+  } else if (mode === 'mid') {
+    const mid = (oStart + oEnd) / 2;
+    setSliceTrim(actId, a.id, 'end', (mid - fa.startMin) / (fa.endMin - fa.startMin));
+    setSliceTrim(actId, b.id, 'start', (mid - fb.startMin) / (fb.endMin - fb.startMin));
+    showToast(`Clean handoff set at ${fmtClock(mid)}`);
+  }
+  render();
+}
+
+/* Rendering */
+function renderMast() {
+  return `<header class="mast flex between">
+    ${brandMark()}
+    <div class="tools">
+      <span class="stat">${icon('lock', 13)} No uploads</span>
+      <div class="units" role="group" aria-label="Distance units">
+        <button type="button" data-unit="metric" aria-pressed="${!imperial}">km</button>
+        <button type="button" data-unit="imperial" aria-pressed="${imperial}">mi</button>
+      </div>
+      <button type="button" class="icon" id="themeBtn" aria-label="Switch to ${dark ? 'light' : 'dark'} mode">
+        ${icon(dark ? 'sun' : 'moon', 16)}
+      </button>
+    </div>
+  </header>`;
+}
+
+function renderSteps() {
+  const names = ['Files', 'Repair', 'Trim & Join', 'Export'];
+  return `<nav class="steps" aria-label="Activity editor">${names.map((name, i) => {
+    const isCurrent = i === stepView, isDone = i < stepView, disabled = i < 2;
+    return `<button type="button" data-step="${i}" class="step ${isDone ? 'done' : ''}" ${isCurrent ? 'aria-current="step"' : ''} ${disabled ? 'disabled' : ''}>
+      <i>${isDone ? icon('check', 13) : i + 1}</i><span>${name}</span>
+    </button>`;
+  }).join('<span class="wire" aria-hidden="true"></span>')}</nav>`;
+}
+
+function renderHero() {
+  const nonEmpty = activities.filter(a => a.slices.length > 0);
+  const totalKm = nonEmpty.reduce((s, a) => s + activityStats(a).km, 0);
+  const title = stepView === 2 ? 'Trim & join' : 'Export activity';
+  const desc = `${inputs.length} input ${inputs.length === 1 ? 'file' : 'files'} → ${nonEmpty.length} output ${nonEmpty.length === 1 ? 'activity' : 'activities'} · ${fmtDist(totalKm)} kept`;
+  return `<header class="hero">${mountainsIllustration()}<h1>${title}</h1><p>${desc}</p></header>`;
+}
+
+function renderInputPool() {
+  return `<div class="pool">
+    <div class="pool-head">
+      <strong style="font-size:12.5px">Input files (${inputs.length})</strong>
+    </div>
+    <div class="pool-grid">
+      ${inputs.map(f => {
+        const segs = [];
+        activities.forEach((a, aIdx) => {
+          a.slices.filter(sl => sl.inputId === f.id).forEach(sl => {
+            segs.push(`<div class="cov-seg" style="left:${(sl.trimStart*100).toFixed(2)}%;width:${Math.max(2,(sl.trimEnd-sl.trimStart)*100).toFixed(2)}%;background:${actColor(aIdx)}" title="Activity ${aIdx+1}: ${fmtDist(sliceStartKm(sl))}–${fmtDist(sliceEndKm(sl))}"></div>`);
+          });
+        });
+        return `<div class="pool-item">
+          <div class="flex between" style="gap:6px">
+            <div class="flex" style="gap:5px;min-width:0">
+              <span class="type-tag">${f.format}</span>
+              <strong style="font-size:12.5px;overflow-wrap:anywhere">${f.name}</strong>
+            </div>
+            <span class="small muted" style="white-space:nowrap">${fmtDist(f.totalKm)}</span>
+          </div>
+          <div class="cov-bar" aria-label="Portions of ${f.name} used in output activities">${segs.join('')}</div>
+          <div class="flex between" style="font-size:11px;color:var(--muted)">
+            <span>${fmtClock(f.startMin)}–${fmtClock(f.endMin)}</span>
+            <span>${segs.length === 0 ? 'Unused' : segs.length === 1 ? 'Used in 1 slice' : `Used in ${segs.length} slices`}</span>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>
+  </div>`;
+}
+
+function renderSliceBox(act, actIdx, sl, stats) {
+  const f = getInput(sl.inputId);
+  const ovNext = stats.overlaps.find(o => o.a.id === sl.id);
+  const ovPrev = stats.overlaps.find(o => o.b.id === sl.id);
+
+  let ovBands = '';
+  if (ovNext) {
+    const l = ((ovNext.startMin - f.startMin) / (f.endMin - f.startMin)) * 100;
+    const r = ((ovNext.endMin - f.startMin) / (f.endMin - f.startMin)) * 100;
+    ovBands += `<div class="ov-zone" style="left:${l.toFixed(2)}%;width:${Math.max(0, r - l).toFixed(2)}%"></div>`;
+  }
+  if (ovPrev) {
+    const l = ((ovPrev.startMin - f.startMin) / (f.endMin - f.startMin)) * 100;
+    const r = ((ovPrev.endMin - f.startMin) / (f.endMin - f.startMin)) * 100;
+    ovBands += `<div class="ov-zone" style="left:${l.toFixed(2)}%;width:${Math.max(0, r - l).toFixed(2)}%"></div>`;
+  }
+
+  let otherUses = '';
+  activities.forEach((otherAct, oIdx) => {
+    if (otherAct.id === act.id) return;
+    otherAct.slices.filter(os => os.inputId === f.id).forEach(os => {
+      otherUses += `<div class="other-use" style="left:${(os.trimStart*100).toFixed(2)}%;width:${Math.max(1,(os.trimEnd-os.trimStart)*100).toFixed(2)}%;background:${actColor(oIdx)}" title="Used in Activity ${oIdx+1}"></div>`;
+    });
+  });
+
+  const color = actColor(actIdx);
+  return `<div class="slice-box">
+    <div class="slice-head">
+      <div class="slice-meta">
+        <span class="type-tag">${f.format}</span>
+        <strong>${f.name}</strong>
+        <span class="small muted">${fmtDist(sliceDist(sl))} · ${fmtClock(sliceStartMin(sl))}–${fmtClock(sliceEndMin(sl))}</span>
+      </div>
+      <button type="button" class="icon" data-remove-slice="${act.id}|${sl.id}" aria-label="Remove ${f.name} from Activity ${actIdx + 1}" title="Remove from this activity">${icon('close', 14)}</button>
+    </div>
+    <div class="slice-graph" data-trim-graph="${act.id}|${sl.id}" style="--clip-color:${color}">
+      <svg class="trace" viewBox="0 0 600 100" preserveAspectRatio="none">
+        <path d="${profilePath(f.profile)} V100H0Z" fill="${color}" opacity=".23"/>
+        <path d="${profilePath(f.profile)}" fill="none" stroke="${color}" stroke-width="1.9" vector-effect="non-scaling-stroke"/>
+      </svg>
+      ${ovBands}
+      <div class="cut start" style="width:${(sl.trimStart*100).toFixed(2)}%"></div>
+      <div class="cut end" style="width:${((1-sl.trimEnd)*100).toFixed(2)}%"></div>
+      ${otherUses}
+      <div class="handle" style="left:${(sl.trimStart*100).toFixed(2)}%"><b></b></div>
+      <div class="handle" style="left:${(sl.trimEnd*100).toFixed(2)}%"><b></b></div>
+    </div>
+    <div class="slice-axis">
+      <span>0 ${uLabel()} (${fmtClock(f.startMin)})</span>
+      <span>${fmtDist(f.totalKm / 2)}</span>
+      <span>${fmtDist(f.totalKm)} (${fmtClock(f.endMin)})</span>
+    </div>
+    <div class="fields">
+      <div class="field">
+        <label for="st_${sl.id}">Start</label>
+        <div class="amount"><input id="st_${sl.id}" data-num="${act.id}|${sl.id}|start" type="number" step="0.1" min="0" max="${fmtNum(f.totalKm)}" value="${fmtNum(sliceStartKm(sl))}"><span>${uLabel()}</span></div>
+      </div>
+      <div class="field">
+        <label for="en_${sl.id}">End</label>
+        <div class="amount"><input id="en_${sl.id}" data-num="${act.id}|${sl.id}|end" type="number" step="0.1" min="0" max="${fmtNum(f.totalKm)}" value="${fmtNum(sliceEndKm(sl))}"><span>${uLabel()}</span></div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderSlicesWithConnectors(act, actIdx, stats) {
+  if (stats.list.length === 0) {
+    return `<div class="act-empty">No files added yet. Pick an input file below to start building Activity ${actIdx + 1}.</div>`;
+  }
+  return stats.list.map((sl, i) => {
+    let conn = '';
+    if (i < stats.list.length - 1) {
+      const next = stats.list[i + 1];
+      const ov = stats.overlaps.find(o => o.a.id === sl.id && o.b.id === next.id);
+      if (ov) {
+        conn = `<div class="overlap-bar">
+          <div class="flex between wrap" style="gap:6px">
+            <span class="flex" style="gap:6px">${icon('alert', 15)}<strong>${Math.round(ov.overlapMin)} min overlap (${fmtClock(ov.startMin)}–${fmtClock(ov.endMin)})</strong></span>
+            <span class="small">Trim either file or snap handoff:</span>
+          </div>
+          <div class="overlap-actions">
+            <button type="button" class="chip" data-resolve="${act.id}|${ov.a.id}|${ov.b.id}|trimA">Trim 1st to ${fmtClock(ov.startMin)}</button>
+            <button type="button" class="chip" data-resolve="${act.id}|${ov.a.id}|${ov.b.id}|trimB">Trim 2nd from ${fmtClock(ov.endMin)}</button>
+            <button type="button" class="chip" data-resolve="${act.id}|${ov.a.id}|${ov.b.id}|mid">Meet at ${fmtClock((ov.startMin+ov.endMin)/2)}</button>
+          </div>
+        </div>`;
+      } else {
+        const gap = Math.max(0, Math.round(sliceStartMin(next) - sliceEndMin(sl)));
+        conn = `<div class="connector"><span>${gap === 0 ? 'Clean handoff · 0 min gap' : `${fmtDur(gap)} pause preserved`}</span></div>`;
+      }
+    }
+    return renderSliceBox(act, actIdx, sl, stats) + conn;
+  }).join('');
+}
+
+function renderActivityCard(act, idx) {
+  const stats = activityStats(act);
+  const color = actColor(idx);
+
+  const badge = stats.overlaps.length
+    ? `<span class="badge warn">${icon('alert', 12)}Overlap</span>`
+    : stats.list.length > 1
+      ? `<span class="badge">${icon('join', 12)}${stats.list.length} sections joined</span>`
+      : stats.list.length === 1
+        ? `<span class="badge">1 section</span>`
+        : `<span class="badge neutral">Empty</span>`;
+
+  const subtitle = stats.list.length > 0
+    ? `${fmtDur(stats.dur)} · ${fmtClock(stats.startMin)}–${fmtClock(stats.endMin)}`
+    : 'No sections added yet';
+
+  return `<div class="act-card">
+    <div class="act-head">
+      <div class="act-title">
+        <span class="act-num" style="background:${color}">${idx + 1}</span>
+        <div style="min-width:0">
+          <strong>Activity ${idx + 1} · ${fmtDist(stats.km)}</strong>
+          <span class="small muted" style="display:block">${subtitle}</span>
+        </div>
+      </div>
+      <div class="flex" style="gap:6px">
+        ${badge}
+        ${activities.length > 1 ? `<button type="button" class="icon" data-remove-act="${act.id}" aria-label="Remove Activity ${idx + 1}" title="Delete Activity ${idx + 1}">${icon('close', 14)}</button>` : ''}
+      </div>
+    </div>
+    ${renderSlicesWithConnectors(act, idx, stats)}
+    <div class="pull-bar">
+      <span class="pull-label">Pull in data from:</span>
+      ${inputs.map(f => `<button type="button" class="chip dashed" data-add-slice="${act.id}|${f.id}">${icon('plus', 12)} ${f.name}</button>`).join('')}
+    </div>
+  </div>`;
+}
+
+function renderTrimStep() {
+  const nonEmpty = activities.filter(a => a.slices.length > 0);
+  const totalKm = nonEmpty.reduce((s, a) => s + activityStats(a).km, 0);
+
+  return `<section>
+    <div class="flex between wrap">
+      <div class="flex wrap" style="gap:9px">
+        <div class="big accent">${fmtDist(totalKm)} <small>total kept</small></div>
+        <span class="badge">${nonEmpty.length === 1 ? '1 output activity' : `${nonEmpty.length} output activities`}</span>
+      </div>
+      <button type="button" class="small-link" id="resetAll">${icon('reset', 14)} Reset</button>
+    </div>
+    ${renderInputPool()}
+    ${activities.map((a, i) => renderActivityCard(a, i)).join('')}
+    <button type="button" class="add-act-btn" id="addActivityBtn">
+      ${icon('plus', 16)} Add another output activity
+    </button>
+  </section>`;
+}
+
+function renderStreamsSection() {
+  const activeCount = availableStreams.filter(k => !disabledStreams.has(k)).length;
+  return `<section>
+    <div class="flex between wrap">
+      <h2>Data to include</h2>
+      <span class="small muted">${activeCount} of ${availableStreams.length} selected</span>
+    </div>
+    <div class="streams">
+      ${availableStreams.map(k => {
+        const on = !disabledStreams.has(k);
+        return `<button type="button" class="stream" data-stream="${k}" aria-pressed="${on}">
+          ${icon(k, 16)}<span>${STREAMS[k]}</span><i>${on ? icon('check', 12) : ''}</i>
+        </button>`;
+      }).join('')}
+    </div>
+  </section>`;
+}
+
+function renderExportStep() {
+  const nonEmpty = activities.filter(a => a.slices.length > 0);
+  const anyOverlap = nonEmpty.some(a => activityStats(a).overlaps.length > 0);
+  return `<section>
+    <h2>Output format</h2>
+    <div class="format-row">
+      ${['FIT','TCX','GPX'].map(fmt => `<label class="format-opt">
+        <input type="radio" name="exportFmt" value="${fmt}" ${exportFormat === fmt ? 'checked' : ''}>
+        <strong>.${fmt}</strong>
+      </label>`).join('')}
+    </div>
+    ${anyOverlap ? `<div class="alert warn">${icon('alert', 16)}<span>One or more activities still have overlapping sections. Go back to Trim &amp; Join to choose a clean handoff.</span></div>` : ''}
+    <div class="export-list">
+      ${nonEmpty.map((act, idx) => {
+        const st = activityStats(act);
+        const fname = exportFilename(act, idx);
+        const parts = st.list.map(sl => `${getInput(sl.inputId).name} (${fmtDist(sliceStartKm(sl))}–${fmtDist(sliceEndKm(sl))})`).join(' + ');
+        return `<div class="export-card">
+          <div class="grow">
+            <div class="flex wrap" style="gap:6px">
+              <span class="act-num" style="width:20px;height:20px;font-size:11px;background:${actColor(idx)}">${idx+1}</span>
+              <span class="type-tag">${exportFormat}</span>
+              <strong>${fname}</strong>
+            </div>
+            <p>${fmtDist(st.km)} · ${fmtDur(st.dur)} · From ${parts}</p>
+          </div>
+          <button type="button" class="btn sm" data-dl="${fname}">${icon('download', 14)} Download</button>
+        </div>`;
+      }).join('')}
+    </div>
+  </section>`;
+}
+
+function render() {
+  $('#app').className = dark ? 'dark' : '';
+  const nonEmpty = activities.filter(a => a.slices.length > 0);
+  const bodyHtml = stepView === 3 ? renderExportStep() : renderTrimStep() + renderStreamsSection();
+  const footHtml = stepView === 2
+    ? `<footer class="foot">
+        <span class="small muted">${nonEmpty.length === 1 ? '1 activity on export' : `${nonEmpty.length} activities on export`}</span>
+        <button type="button" class="btn primary" data-step="3" ${nonEmpty.length === 0 ? 'disabled' : ''}>Review export ${icon('next', 16)}</button>
+      </footer>`
+    : `<footer class="foot">
+        <button type="button" class="small-link" data-step="2">${icon('back', 15)} Back to Trim &amp; Join</button>
+        <button type="button" class="btn primary" id="downloadAllBtn">${icon('download', 16)}${nonEmpty.length > 1 ? `Download all (${nonEmpty.length} .${exportFormat.toLowerCase()} files)` : `Download .${exportFormat}`}</button>
+      </footer>`;
+
+  $('#screen').innerHTML = `
+    ${renderMast()}
+    ${renderSteps()}
+    <div class="panel">
+      ${renderHero()}
+      <div class="content">${bodyHtml}</div>
+      ${footHtml}
+    </div>
+    <div class="bottom">${icon('lock', 13)}<span>Files stay on this device. Nothing is uploaded.</span></div>
+  `;
+  bindGraphs();
+}
+
+function bindGraphs() {
+  document.querySelectorAll('[data-trim-graph]').forEach(graph => {
+    graph.onpointerdown = e => {
+      e.preventDefault();
+      const [actId, sliceId] = graph.dataset.trimGraph.split('|');
+      const act = activities.find(a => a.id === actId);
+      const sl = act?.slices.find(s => s.id === sliceId);
+      if (!sl) return;
+      const rect = graph.getBoundingClientRect();
+      const getF = ev => Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+      const f0 = getF(e);
+      const side = Math.abs(f0 - sl.trimStart) < Math.abs(f0 - sl.trimEnd) ? 'start' : 'end';
+      const apply = ev => {
+        setSliceTrim(actId, sliceId, side, getF(ev));
+        render();
+      };
+      apply(e);
+      const up = () => {
+        window.removeEventListener('pointermove', apply);
+        window.removeEventListener('pointerup', up);
+      };
+      window.addEventListener('pointermove', apply);
+      window.addEventListener('pointerup', up);
+    };
+  });
+}
+
+document.addEventListener('click', e => {
+  const unitBtn = e.target.closest('[data-unit]');
+  if (unitBtn) { imperial = unitBtn.dataset.unit === 'imperial'; render(); return; }
+
+  if (e.target.closest('#themeBtn')) { dark = !dark; render(); return; }
+
+  const stepBtn = e.target.closest('[data-step]');
+  if (stepBtn && !stepBtn.disabled) { stepView = Number(stepBtn.dataset.step); render(); return; }
+
+  if (e.target.closest('#resetAll')) { loadScenario(scenarioId); showToast('Reset to starting state'); return; }
+
+  if (e.target.closest('#addActivityBtn')) { addNewActivity(); return; }
+
+  const addSl = e.target.closest('[data-add-slice]');
+  if (addSl) {
+    const [actId, inputId] = addSl.dataset.addSlice.split('|');
+    addSliceToActivity(actId, inputId);
+    return;
+  }
+
+  const remSl = e.target.closest('[data-remove-slice]');
+  if (remSl) {
+    const [actId, sliceId] = remSl.dataset.removeSlice.split('|');
+    removeSlice(actId, sliceId);
+    return;
+  }
+
+  const remAct = e.target.closest('[data-remove-act]');
+  if (remAct) { removeActivity(remAct.dataset.removeAct); return; }
+
+  const resBtn = e.target.closest('[data-resolve]');
+  if (resBtn) {
+    const [actId, aId, bId, mode] = resBtn.dataset.resolve.split('|');
+    resolveOverlap(actId, aId, bId, mode);
+    return;
+  }
+
+  const streamBtn = e.target.closest('[data-stream]');
+  if (streamBtn) {
+    const k = streamBtn.dataset.stream;
+    disabledStreams.has(k) ? disabledStreams.delete(k) : disabledStreams.add(k);
+    render();
+    return;
+  }
+
+  const dl = e.target.closest('[data-dl]');
+  if (dl) { showToast(`Simulated download: ${dl.dataset.dl}`); return; }
+  if (e.target.closest('#downloadAllBtn')) { showToast('Simulated export complete. No files were saved.'); return; }
+});
+
+document.addEventListener('change', e => {
+  if (e.target.id === 'scenarioSelect') { loadScenario(e.target.value); return; }
+  if (e.target.name === 'exportFmt') { exportFormat = e.target.value; render(); return; }
+  if (e.target.dataset.num) {
+    const [actId, sliceId, side] = e.target.dataset.num.split('|');
+    const act = activities.find(a => a.id === actId);
+    const sl = act?.slices.find(s => s.id === sliceId);
+    if (!sl) return;
+    const f = getInput(sl.inputId);
+    const km = parseFloat(e.target.value) / scale();
+    if (Number.isFinite(km)) {
+      setSliceTrim(actId, sliceId, side, km / f.totalKm);
+      render();
+    }
+  }
+});
+
+loadScenario('overlap');
+</script>
+</body>
+</html>

@@ -24,6 +24,7 @@ const MODULE_ORDER = [
   'src/formats/gpx-encoder.ts',
   'src/formats/tcx-encoder.ts',
   'src/formats/fit-encoder.ts',
+  'src/formats/zip-encoder.ts',
   'src/formats/index.ts',
   'src/engine/repairs.ts',
   'src/engine/pipeline.ts',

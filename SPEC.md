@@ -52,10 +52,11 @@ The app guides users through four steps: **Files → Repair → Trim & Join → 
 ### 3. Trim & Join
 
 - Patch Kit does **not** visualize the route on a map.
-- Users can adjust **start** and **end** trim controls with live distance readouts for the trim positions and total kept distance.
-- Users cannot collapse the track past a usable minimum length.
-- Users can toggle individual portions/streams of data on or off (for example, heart rate, cadence, power, or elevation) to control what is included in the exported file.
-- When **2 or more files** are loaded, the trim range and kept distance readout reflect the combined sequence that will be merged on export, while preserving any paused time gap between them.
+- Users build one or more **output activities**, where each activity can pull in one or more sections from any loaded input file and independently adjust **start** and **end** trim controls with live distance readouts.
+- Users cannot collapse any trimmed section past a usable minimum length.
+- Overlapping files pulled into the same activity highlight the overlap span and offer quick handoff snaps (trim first, trim second, or meet at midpoint) in addition to independent manual trimming.
+- A single input file can be pulled into multiple output activities (to split one recording into multiple exported files) or pulled multiple times into the same activity (to cut out an unwanted middle section while preserving the pause).
+- Users can toggle individual portions/streams of data on or off (for example, heart rate, cadence, power, or elevation) to control what is included in the exported file(s).
 
 ### 4. Export
 
@@ -64,10 +65,11 @@ The app guides users through four steps: **Files → Repair → Trim & Join → 
   - **`.tcx`** — preserves heart rate, cadence, calories, and lap splits.
   - **`.fit`** — compact Garmin-native format preserving full supported sensor data (including power, heart rate, cadence, and laps).
 - The default output format matches the **first loaded input file's format**.
-- The output filename is generated automatically (not user-customizable).
-- Before downloading, the user sees the output filename, approximate file size, and count of applied fixes.
-- If exporting to the chosen format would drop data present in the input (and still enabled for export), Patch Kit shows a **confirmation step** explaining what will be lost before proceeding with the download.
-- The downloaded file reflects every currently selected repair, trim, data-stream toggle, and merge.
+- Output filenames are generated automatically (not user-customizable).
+- Before downloading, the user sees the output filename(s), approximate file size, and count of applied fixes.
+- When **1 output activity** is configured, downloading saves that single file directly; when **2 or more output activities** are configured, **Download all (.zip)** bundles all exported files into a client-side `.zip` archive (with individual per-activity download buttons also available).
+- If exporting to the chosen format would drop data present in the input (and still enabled for export), Patch Kit displays a clear warning explaining what will be lost before download.
+- Downloaded files reflect every currently selected repair, per-section trim, data-stream toggle, join, and split.
 - Supported sensor streams (heart rate, cadence, power, calories, laps) are preserved whenever enabled and supported by the target format.
 
 ## 3. UI & Experience Expectations

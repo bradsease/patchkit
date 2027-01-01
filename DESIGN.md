@@ -51,15 +51,17 @@ Update file health, selected fix count, distances, trim bounds and export summar
 
 ### 3. Trim & Join
 
-Lead with the distance kept. Give the user two draggable handles on a single distance scale and matching numeric Start and End fields. Show removed sections faded, label pauses at file boundaries and include **Reset trim**. A pause adds time without adding distance. Switching units changes the displayed values while preserving the cut positions.
+Lead with the total kept distance and output activity count. Show a compact **Input files** reference card with per-file coverage bars (without a legend) indicating which stretches of each recording are used across output activities.
 
-The study uses an elevation profile as a visual aid when elevation is available. Use a plain distance bar otherwise. Neither view requires location data or a map. Only expose streams present in the activity. Start with available streams selected and show the count included. Deselecting a stream affects export only.
+Organize exports as **Activity cards** (`Activity 1`, `Activity 2`, …). Omit output filenames on Activity cards since the export format is chosen in Step 4. Each Activity card pulls in one or more sections from any loaded input file via **Pull in data from:** buttons, and trims each section independently using draggable Start/End handles on an elevation profile (or plain distance bar) and matching numeric Start/End fields. Switching units changes the displayed values while preserving cut positions.
+
+When two sections inside the same Activity overlap in time, shade the overlapping span on both graphs and provide an inline overlap connector with one-click handoff snaps (trim first, trim second, or meet at midpoint). Offer **Add another output activity** so a single recording can be split across multiple exports or multiple files can be combined selectively. Only expose data streams present in the active sections; deselecting a stream affects export only.
 
 ### 4. Export
 
-Use a single-choice list for FIT, TCX and GPX. Start with the first input format. Explain each choice in plain English and show the generated filename, approximate size, kept distance, applied fixes and included data before download.
+Use a single-choice list for FIT, TCX and GPX. Start with the first input format. Explain each choice in plain English and show the generated filename(s), approximate size, kept distance, applied fixes and included data before download. When exporting a single activity, download the file directly; when exporting multiple activities, list each output activity (with individual download buttons) and bundle all of them into a single client-side `.zip` archive via **Download all (.zip)**.
 
-Compare the enabled data with what the selected exporter can actually preserve. If anything would be lost, name it beside the summary. On Download, ask for confirmation with **Go back** and **Download anyway**. For example, “Download without power?” Changing the format or data selection invalidates the confirmation. Never warn about a stream the user intentionally removed.
+Compare the enabled data with what the selected exporter can actually preserve. If anything would be lost, name it beside the summary. Never warn about a stream the user intentionally removed.
 
 ## Recovery and accessibility
 
