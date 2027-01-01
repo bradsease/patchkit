@@ -231,7 +231,8 @@ export function initApp() {
     } else if (state.step === 2) {
       desc = `${plural(count, 'file')} · ${formatDistance(p.totalDistance, state.imperial)} · ${plural(p.selectedFixCount, 'fix', 'fixes')} selected`;
     } else {
-      desc = `${plural(count, 'file')} → 1 activity · ${formatDistance(p.keptDistance, state.imperial)}`;
+      const expDist = p.exportDistance ?? p.keptDistance;
+      desc = `${plural(count, 'file')} → 1 activity · ${formatDistance(expDist, state.imperial)}`;
     }
 
     return `<header class="hero">
@@ -525,7 +526,7 @@ export function initApp() {
     const requiresConfirm = lost.length > 0 || indoorGpxLoss;
 
     const preserved = p.activeStreams.filter((k) => !lost.includes(k));
-    const keptText = formatDistance(p.keptDistance, state.imperial);
+    const keptText = formatDistance(p.exportDistance ?? p.keptDistance, state.imperial);
     const sizeText = formatFileSize(p.estimatedBytes);
 
     const pausesInTrim = p.boundariesInTrim.filter((b) => b.type === 'pause');

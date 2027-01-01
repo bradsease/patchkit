@@ -139,6 +139,7 @@ export function computePipeline({
       trimStart: 0,
       trimEnd: 0,
       keptDistance: 0,
+      exportDistance: 0,
       availableStreams: [],
       activeStreams: [],
       lostStreams: [],
@@ -312,6 +313,17 @@ export function computePipeline({
     }
   }
 
+  // Sort laps chronologically when conflicts were resolved so TCX/FIT lap order stays strictly monotonic
+  if (conflicts.length > 0 && keptLaps.length > 1) {
+    keptLaps.sort((a, b) => (a.startTime ?? Infinity) - (b.startTime ?? Infinity));
+  }
+
+  // Actual post-conflict-resolution export distance
+  const exportDistance =
+    conflicts.length > 0 && exportPoints.length >= 2
+      ? Math.max(0, (exportPoints[exportPoints.length - 1].dist ?? 0) - (exportPoints[0].dist ?? 0))
+      : keptDistance;
+
   // Compute total calories scaled by kept fraction if trimmed
   let totalCalories = null;
   const rawCalSum = repairedFiles.reduce((acc, f) => acc + (f.totalCalories || 0), 0);
@@ -382,7 +394,15 @@ export function computePipeline({
   };
 
   // Accurate size estimation
-  const estimatedBytes = estimateExportSize(exportPoints.length, keptLaps.length, activeStreams, format, hasGps);
+  const hasSpeed = exportPoints.some((p) => p.speed != null && Number.isFinite(p.speed));
+  const estimatedBytes = estimateExportSize(
+    exportPoints.length,
+    keptLaps.length,
+    activeStreams,
+    format,
+    hasGps,
+    hasSpeed
+  );
 
   return {
     files: repairedEntries,
@@ -395,6 +415,7 @@ export function computePipeline({
     trimStart: safeStart,
     trimEnd: safeEnd,
     keptDistance,
+    exportDistance,
     availableStreams,
     activeStreams,
     lostStreams,
@@ -477,7 +498,7 @@ function resolveTimestampConflicts(points) {
   return resolved;
 }
 
-function estimateExportSize(pointCount, lapCount, activeStreams, format, hasGps) {
+function estimateExportSize(pointCount, lapCount, activeStreams, format, hasGps, hasSpeed = false) {
   const active = new Set(activeStreams);
   if (format === 'FIT') {
     let bytesPerRec = 9; // header + ts + dist
@@ -486,15 +507,17 @@ function estimateExportSize(pointCount, lapCount, activeStreams, format, hasGps)
     if (active.has('heart')) bytesPerRec += 1;
     if (active.has('cadence')) bytesPerRec += 1;
     if (active.has('power')) bytesPerRec += 2;
+    if (hasSpeed) bytesPerRec += 4;
     return Math.round(350 + pointCount * bytesPerRec + lapCount * 45);
   }
   if (format === 'TCX') {
-    let bytesPerPt = 115; // Trackpoint + Time + DistanceMeters
-    if (hasGps) bytesPerPt += 120;
-    if (active.has('elevation')) bytesPerPt += 46;
-    if (active.has('heart')) bytesPerPt += 72;
-    if (active.has('cadence')) bytesPerPt += 36;
-    return Math.round(450 + pointCount * bytesPerPt + lapCount * 420);
+    let bytesPerPt = 135; // Trackpoint + Time + DistanceMeters + indentation
+    if (hasGps) bytesPerPt += 155;
+    if (active.has('elevation')) bytesPerPt += 54;
+    if (active.has('heart')) bytesPerPt += 105;
+    if (active.has('cadence')) bytesPerPt += 42;
+    if (hasSpeed) bytesPerPt += 140;
+    return Math.round(500 + pointCount * bytesPerPt + lapCount * 450);
   }
   // GPX
   let bytesPerPt = 95; // trkpt + time

@@ -331,7 +331,9 @@ export function detectIssues(activity) {
         if (labels.length === 1) {
           return `A ${labels[0]} value was saved with a decimal (${floats[0].sampleValue}). Some apps can’t read it.`;
         }
-        return `${formatListEn(labels)} values were saved with decimals. Some apps can’t read them.`;
+        const phrase = formatListEn(labels);
+        const cap = phrase.charAt(0).toUpperCase() + phrase.slice(1);
+        return `${cap} values were saved with decimals. Some apps can’t read them.`;
       },
     });
   }

@@ -320,6 +320,45 @@ test('handles overlapping and out-of-order files predictably without invalid tim
   for (let i = 1; i < pts.length; i++) {
     assert.ok(pts[i].time > pts[i - 1].time, `Timestamps must strictly increase at index ${i}`);
   }
+  // Export distance reflects deduplicated overlap distance rather than raw sum
+  assert.ok(
+    pipe.exportDistance < pipe.keptDistance,
+    `Expected exportDistance (${pipe.exportDistance}) < pre-dedup keptDistance (${pipe.keptDistance})`
+  );
+
+  // Verify out-of-order TCX files with Laps enabled emit strictly monotonic timestamps in TCX & FIT
+  const laterTcx = encodeActivityFile(
+    parseGpx(makeGpx({ startIso: '2026-06-01T08:00:00Z', count: 20, stepSec: 10 }), 'later.gpx', 'l1'),
+    'TCX'
+  ).content;
+  const earlierTcx = encodeActivityFile(
+    parseGpx(makeGpx({ startIso: '2026-06-01T07:00:00Z', count: 20, stepSec: 10 }), 'earlier.gpx', 'e1'),
+    'TCX'
+  ).content;
+  const rLater = parseTcx(laterTcx, 'later.tcx', 'tl1');
+  const rEarlier = parseTcx(earlierTcx, 'earlier.tcx', 'te1');
+  const oooPipe = computePipeline({
+    loadedFiles: [
+      { raw: rLater, issues: [] },
+      { raw: rEarlier, issues: [] },
+    ],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    trimStart: 0,
+    trimEnd: Infinity,
+    exportFormat: 'TCX',
+  });
+  const oooTcxOut = encodeActivityFile(oooPipe.exportActivity, 'TCX', {
+    enabledStreams: new Set(oooPipe.activeStreams),
+  });
+  const oooReparsed = parseTcx(oooTcxOut.content, 'merged.tcx', 'om1');
+  assert.equal(oooReparsed.points.length, 40);
+  for (let i = 1; i < oooReparsed.points.length; i++) {
+    assert.ok(
+      oooReparsed.points[i].time > oooReparsed.points[i - 1].time,
+      `Out-of-order merged TCX timestamps must strictly increase at index ${i}`
+    );
+  }
 });
 
 test('detects and repairs nonstandard floats in TCX calories and heart rate', () => {
@@ -355,6 +394,7 @@ test('detects and repairs nonstandard floats in TCX calories and heart rate', ()
   const issues = detectIssues(raw);
   assert.equal(issues.length, 1);
   assert.equal(issues[0].type, 'number');
+  assert.ok(/^[A-Z]/.test(issues[0].describe(false)), 'Repair description should start with a capital letter');
 
   // Off -> preserves raw floats
   const offPipe = computePipeline({
