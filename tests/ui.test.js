@@ -1651,3 +1651,161 @@ test('Deleting activities across Files and Trim & Join hides toast cleanly witho
   h.flushToastTimers();
   assertToastHidden('after Start over toast expires');
 });
+
+test('Files step omits top overlap warning banners while keeping inline overlap, join banner, out-of-order, and error alerts', async () => {
+  const makeSimpleGpx = (startIso, count, startLat) => {
+    const startMs = Date.parse(startIso);
+    const pts = [];
+    for (let i = 0; i < count; i++) {
+      const lat = (startLat + i * 0.0003).toFixed(6);
+      const t = new Date(startMs + i * 10000)
+        .toISOString()
+        .replace(/\.\d{3}Z$/, 'Z');
+      pts.push(
+        `<trkpt lat="${lat}" lon="-122.4194"><ele>120</ele><time>${t}</time></trkpt>`,
+      );
+    }
+    return `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Ride</name><trkseg>${pts.join('')}</trkseg></trk></gpx>`;
+  };
+
+  // 1. Overlapping files only: no top .alert.warn banner, inline .pause.conflict and bottom joinBanner intact
+  const hOverlap = createDomHarness();
+  const f1 = hOverlap.makeMockFile(
+    'edge.gpx',
+    makeSimpleGpx('2026-06-01T08:00:00Z', 30, 37.77), // 08:00:00..08:04:50
+  );
+  const f2 = hOverlap.makeMockFile(
+    'watch.gpx',
+    makeSimpleGpx('2026-06-01T08:02:00Z', 30, 37.78), // 08:02:00..08:06:50 (2m 50s overlap)
+  );
+  const f3 = hOverlap.makeMockFile(
+    'backup.gpx',
+    makeSimpleGpx('2026-06-01T08:04:00Z', 30, 37.79), // 08:04:00..08:08:50 (2m 50s overlap)
+  );
+
+  hOverlap.els.fileInput.files = [f1, f2, f3];
+  hOverlap.els.fileInput.dispatch('change', {
+    target: hOverlap.els.fileInput,
+  });
+  for (
+    let i = 0;
+    i < 40 &&
+    (hOverlap.els.screen.innerHTML.includes('aria-busy="true"') ||
+      !hOverlap.els.screen.innerHTML.includes('backup.gpx'));
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+
+  const overlapHtml = hOverlap.els.screen.innerHTML;
+  assert.ok(
+    !overlapHtml.includes('class="alert warn"'),
+    'Overlapping files must not render top .alert.warn banners',
+  );
+  assert.ok(
+    !overlapHtml.includes('before edge.gpx ends'),
+    'Overlap banner message must not appear in Files step',
+  );
+  assert.ok(
+    !overlapHtml.includes('before watch.gpx ends'),
+    'Second overlap banner message must not appear in Files step',
+  );
+  const overlapPauseMatches =
+    overlapHtml.match(/<div class="pause conflict">2 min overlap<\/div>/g) ||
+    [];
+  assert.equal(
+    overlapPauseMatches.length,
+    2,
+    'Inline .pause.conflict indicators must remain intact for each overlapping pair',
+  );
+  assert.ok(
+    overlapHtml.includes('<p class="join">'),
+    'Bottom joinBanner must remain rendered',
+  );
+  assert.ok(
+    overlapHtml.includes(
+      '3 files can be independently trimmed, joined, or split into separate activities in Trim &amp; Join.',
+    ),
+    'Bottom joinBanner copy must remain unchanged',
+  );
+
+  // 2. Combined overlap + out-of-order + parse error: error & out-of-order top banners still render, overlap banner does not
+  const hMixed = createDomHarness();
+  const fitBuf = fs.readFileSync(
+    path.join(repoRoot, 'specs/fit/sdk/examples/Activity.fit'),
+  );
+  const m1 = hMixed.makeMockFile(
+    'part1.gpx',
+    makeSimpleGpx('2026-06-01T08:00:00Z', 30, 37.77), // 08:00:00..08:04:50
+  );
+  const m2 = hMixed.makeMockFile(
+    'part2.gpx',
+    makeSimpleGpx('2026-06-01T08:02:00Z', 30, 37.78), // overlaps part1 by 2m 50s
+  );
+  const m3 = hMixed.makeMockFile(
+    'earlier.gpx',
+    makeSimpleGpx('2026-06-01T07:30:00Z', 15, 37.76), // out-of-order after part2
+  );
+  const corrupt = hMixed.makeMockFile('broken.fit', fitBuf.subarray(0, 120));
+
+  hMixed.els.fileInput.files = [m1, m2, m3, corrupt];
+  hMixed.els.fileInput.dispatch('change', { target: hMixed.els.fileInput });
+  for (
+    let i = 0;
+    i < 40 &&
+    (hMixed.els.screen.innerHTML.includes('aria-busy="true"') ||
+      !hMixed.els.screen.innerHTML.includes('earlier.gpx'));
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+
+  const mixedHtml = hMixed.els.screen.innerHTML;
+  const alertMatches = mixedHtml.match(/<div class="alert warn"/g) || [];
+  assert.equal(
+    alertMatches.length,
+    2,
+    'Exactly two top alerts should render: one error alert and one out-of-order alert (no overlap alert)',
+  );
+  assert.ok(
+    mixedHtml.includes('broken.fit'),
+    'Parse error alert must render at top of Files card',
+  );
+  assert.ok(
+    mixedHtml.includes('data-dismiss-error="0"'),
+    'Parse error alert must remain dismissible',
+  );
+  assert.ok(
+    mixedHtml.includes('earlier.gpx starts earlier than part2.gpx.'),
+    'Out-of-order warning alert must still render at top of Files card',
+  );
+  assert.ok(
+    !mixedHtml.includes('part2.gpx starts 2 min before part1.gpx ends'),
+    'Overlap warning alert must be suppressed even when combined with other top alerts',
+  );
+  assert.ok(
+    mixedHtml.includes('<div class="pause conflict">2 min overlap</div>'),
+    'Inline overlap indicator must remain intact in mixed state',
+  );
+  assert.ok(
+    mixedHtml.includes('<div class="pause conflict">Out of order</div>'),
+    'Inline out-of-order indicator must remain intact in mixed state',
+  );
+  assert.ok(
+    mixedHtml.includes(
+      '3 files can be independently trimmed, joined, or split into separate activities in Trim &amp; Join.',
+    ),
+    'Bottom joinBanner must remain intact in mixed state',
+  );
+
+  // Dismissing the error leaves only the out-of-order alert
+  hMixed.clickBtn({ 'data-dismiss-error': '0' });
+  const afterDismissHtml = hMixed.els.screen.innerHTML;
+  const afterDismissAlerts =
+    afterDismissHtml.match(/<div class="alert warn"/g) || [];
+  assert.equal(afterDismissAlerts.length, 1);
+  assert.ok(
+    afterDismissHtml.includes('earlier.gpx starts earlier than part2.gpx.'),
+  );
+  assert.ok(!afterDismissHtml.includes('broken.fit'));
+});
