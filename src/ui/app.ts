@@ -2064,6 +2064,7 @@ export function initApp(): void {
 
   // Inline filename editor keyboard controls (Enter commits, Escape cancels)
   screen.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.isComposing || e.keyCode === 229) return;
     if (state.editingActivityId === null) return;
     const t = e.target;
     if (!(t instanceof Element)) return;
@@ -2088,6 +2089,7 @@ export function initApp(): void {
   // Coordinate pointer interactions outside the active filename editor so blur
   // does not detach clicked buttons/radios before their click/change fires.
   screen.addEventListener('mousedown', (e: MouseEvent) => {
+    if (e.button !== 0) return;
     if (state.editingActivityId === null) return;
     const rawTarget = e.target;
     if (!(rawTarget instanceof Element)) return;

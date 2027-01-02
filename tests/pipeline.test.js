@@ -2468,7 +2468,10 @@ test('sanitizeExportBaseName sanitizes invalid characters, strips activity exten
     'cleancontrol chars',
   );
   assert.equal(sanitizeExportBaseName('CON'), 'CON_');
-  assert.equal(sanitizeExportBaseName('nul.backup'), 'nul.backup_');
+  assert.equal(sanitizeExportBaseName('nul.backup'), 'nul_.backup');
+  assert.equal(sanitizeExportBaseName('CON.foo'), 'CON_.foo');
+  assert.equal(sanitizeExportBaseName('CON .foo'), 'CON_.foo');
+  assert.equal(sanitizeExportBaseName('com1   .tar.gz'), 'com1_.tar.gz');
 
   // Empty, whitespace-only, dots-only, extension-only, and all-invalid inputs return empty string
   assert.equal(sanitizeExportBaseName(''), '');
@@ -2480,10 +2483,44 @@ test('sanitizeExportBaseName sanitizes invalid characters, strips activity exten
   assert.equal(sanitizeExportBaseName('<>:"/\\|?*'), '');
   assert.equal(sanitizeExportBaseName('/../'), '');
 
-  // Excessively long names are truncated safely
+  // Excessively long ASCII, multi-byte CJK, and emoji names truncate safely by UTF-8 bytes
+  // without splitting surrogate pairs or exceeding cross-OS filename limits
+  const hasLoneSurrogate = (s) => {
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      if (c >= 0xd800 && c <= 0xdbff) {
+        const next = i + 1 < s.length ? s.charCodeAt(i + 1) : 0;
+        if (next < 0xdc00 || next > 0xdfff) return true;
+        i++;
+      } else if (c >= 0xdc00 && c <= 0xdfff) {
+        return true;
+      }
+    }
+    return false;
+  };
+
   const veryLong = 'a'.repeat(250);
   const sanitizedLong = sanitizeExportBaseName(veryLong);
-  assert.ok(sanitizedLong.length > 0 && sanitizedLong.length <= 180);
+  assert.ok(sanitizedLong.length > 0);
+  assert.ok(Buffer.byteLength(sanitizedLong, 'utf8') <= 180);
+
+  const longCjk = '山'.repeat(180);
+  const sanitizedCjk = sanitizeExportBaseName(longCjk);
+  assert.equal(sanitizedCjk, '山'.repeat(60));
+  assert.equal(Buffer.byteLength(sanitizedCjk, 'utf8'), 180);
+  assert.equal(hasLoneSurrogate(sanitizedCjk), false);
+
+  const longEmoji = 'a' + '🏃'.repeat(100);
+  const sanitizedEmoji = sanitizeExportBaseName(longEmoji);
+  assert.equal(sanitizedEmoji, 'a' + '🏃'.repeat(44));
+  assert.equal(Buffer.byteLength(sanitizedEmoji, 'utf8'), 177);
+  assert.equal(hasLoneSurrogate(sanitizedEmoji), false);
+
+  const longReserved = 'CON.' + '山'.repeat(80);
+  const sanitizedReserved = sanitizeExportBaseName(longReserved);
+  assert.ok(sanitizedReserved.startsWith('CON_.'));
+  assert.ok(Buffer.byteLength(sanitizedReserved, 'utf8') <= 180);
+  assert.equal(hasLoneSurrogate(sanitizedReserved), false);
 });
 
 test('deduplicateFilename handles exact, chained, and case-insensitive collisions deterministically', () => {

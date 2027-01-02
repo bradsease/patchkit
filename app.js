@@ -107,9 +107,30 @@ function stripExtension(filename) {
   return String(filename || 'activity').replace(/\.[^.]+$/, '') || 'activity';
 }
 
-const MAX_EXPORT_BASENAME_LENGTH = 180;
+const MAX_EXPORT_BASENAME_BYTES = 180;
 const WINDOWS_RESERVED_BASENAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 const ACTIVITY_EXT_SUFFIX_RE = /\.(?:fit|gpx|tcx)$/i;
+
+function utf8CodePointBytes(codePoint) {
+  if (codePoint <= 0x7f) return 1;
+  if (codePoint <= 0x7ff) return 2;
+  if (codePoint <= 0xffff) return 3;
+  return 4;
+}
+
+function truncateUtf8Bytes(str, maxBytes) {
+  let bytes = 0;
+  let out = '';
+  for (const ch of str) {
+    const cp = ch.codePointAt(0);
+    if (cp === undefined || (cp >= 0xd800 && cp <= 0xdfff)) continue;
+    const chBytes = utf8CodePointBytes(cp);
+    if (bytes + chBytes > maxBytes) break;
+    out += ch;
+    bytes += chBytes;
+  }
+  return out;
+}
 
 /**
  * Sanitize a user-entered export base name so downloaded files and ZIP entries
@@ -139,17 +160,22 @@ function sanitizeExportBaseName(raw) {
   name = name.replace(/\s+/g, ' ').replace(/^[.\s]+|[.\s]+$/g, '');
   if (name.length === 0) return '';
 
-  // Keep filenames well within cross-OS path component byte/character limits.
-  if (name.length > MAX_EXPORT_BASENAME_LENGTH) {
-    name = name.slice(0, MAX_EXPORT_BASENAME_LENGTH).replace(/[.\s]+$/g, '');
-    if (name.length === 0) return '';
+  // Avoid Windows reserved device names (including dotted forms like CON.foo or CON .foo).
+  const dotIdx = name.indexOf('.');
+  const firstSegment = (dotIdx === -1 ? name : name.slice(0, dotIdx)).trimEnd();
+  if (WINDOWS_RESERVED_BASENAME_RE.test(firstSegment)) {
+    name =
+      dotIdx === -1
+        ? `${firstSegment}_`
+        : `${firstSegment}_${name.slice(dotIdx)}`;
   }
 
-  // Avoid Windows reserved device names (including dotted forms like CON.foo).
-  const firstSegment = name.split('.')[0];
-  if (WINDOWS_RESERVED_BASENAME_RE.test(firstSegment)) {
-    name = `${name}_`;
-  }
+  // Keep filenames well within cross-OS 255-byte UTF-8 filename limits without splitting surrogates.
+  name = truncateUtf8Bytes(name, MAX_EXPORT_BASENAME_BYTES).replace(
+    /[.\s]+$/g,
+    '',
+  );
+  if (name.length === 0) return '';
 
   return name;
 }
@@ -7760,6 +7786,7 @@ function initApp() {
 
   // Inline filename editor keyboard controls (Enter commits, Escape cancels)
   screen.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
     if (state.editingActivityId === null) return;
     const t = e.target;
     if (!(t instanceof Element)) return;
@@ -7784,6 +7811,7 @@ function initApp() {
   // Coordinate pointer interactions outside the active filename editor so blur
   // does not detach clicked buttons/radios before their click/change fires.
   screen.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
     if (state.editingActivityId === null) return;
     const rawTarget = e.target;
     if (!(rawTarget instanceof Element)) return;
