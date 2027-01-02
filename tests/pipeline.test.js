@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  deduplicateFilename,
+  sanitizeExportBaseName,
+} from '../src/model/activity.ts';
+import {
   createZipArchive,
   encodeActivityFile,
   parseGpx,
@@ -2441,4 +2445,143 @@ test('always applies FIT salvage repair alongside optional repairs and multi-fil
   const mergedRt = parseFit(mergedFit.content, 'merged.fit', 'm-rt');
   assert.equal(mergedRt.salvage, undefined);
   assert.ok(mergedRt.points.length > 20);
+});
+
+test('sanitizeExportBaseName sanitizes invalid characters, strips activity extensions, and returns empty for invalid inputs', () => {
+  assert.equal(sanitizeExportBaseName('Morning Run'), 'Morning Run');
+  assert.equal(sanitizeExportBaseName('  Morning   Run  '), 'Morning Run');
+  assert.equal(sanitizeExportBaseName('morning_run.fit'), 'morning_run');
+  assert.equal(sanitizeExportBaseName('morning_run.GPX'), 'morning_run');
+  assert.equal(sanitizeExportBaseName('morning_run.tcx'), 'morning_run');
+  assert.equal(sanitizeExportBaseName('5k.pb'), '5k.pb');
+  assert.equal(
+    sanitizeExportBaseName('2026/06/01: Alpe <d>Huez*?"|'),
+    '2026_06_01_Alpe_d_Huez',
+  );
+  assert.equal(sanitizeExportBaseName('path\\to\\ride'), 'path_to_ride');
+  assert.equal(
+    sanitizeExportBaseName('..leading.and.trailing..'),
+    'leading.and.trailing',
+  );
+  assert.equal(
+    sanitizeExportBaseName('clean\x00control\x1f\tchars\n'),
+    'cleancontrol chars',
+  );
+  assert.equal(sanitizeExportBaseName('CON'), 'CON_');
+  assert.equal(sanitizeExportBaseName('nul.backup'), 'nul.backup_');
+
+  // Empty, whitespace-only, dots-only, extension-only, and all-invalid inputs return empty string
+  assert.equal(sanitizeExportBaseName(''), '');
+  assert.equal(sanitizeExportBaseName('   \t\n  '), '');
+  assert.equal(sanitizeExportBaseName('...'), '');
+  assert.equal(sanitizeExportBaseName('.fit'), '');
+  assert.equal(sanitizeExportBaseName('  .GPX  '), '');
+  assert.equal(sanitizeExportBaseName('///'), '');
+  assert.equal(sanitizeExportBaseName('<>:"/\\|?*'), '');
+  assert.equal(sanitizeExportBaseName('/../'), '');
+
+  // Excessively long names are truncated safely
+  const veryLong = 'a'.repeat(250);
+  const sanitizedLong = sanitizeExportBaseName(veryLong);
+  assert.ok(sanitizedLong.length > 0 && sanitizedLong.length <= 180);
+});
+
+test('deduplicateFilename handles exact, chained, and case-insensitive collisions deterministically', () => {
+  const seen = new Set();
+  assert.equal(deduplicateFilename('run.fit', seen), 'run.fit');
+  assert.equal(deduplicateFilename('run.fit', seen), 'run_2.fit');
+  assert.equal(deduplicateFilename('RUN.FIT', seen), 'RUN_3.FIT');
+  assert.equal(deduplicateFilename('run_2.fit', seen), 'run_2_2.fit');
+  assert.equal(deduplicateFilename('other.gpx', seen), 'other.gpx');
+});
+
+test('computePipeline applies sanitized customBaseName, updates extensions across formats, and deduplicates multi-activity collisions', () => {
+  const raw = parseGpx(
+    makeGpx({ count: 40, stepMeters: 50, stepSec: 5 }),
+    'long-ride.gpx',
+    'f1',
+  );
+
+  // Single activity with custom base name and format switching
+  const singleFit = computePipeline({
+    loadedFiles: [{ raw, issues: [] }],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    activities: [
+      {
+        id: 'act-1',
+        slices: [{ id: 's1', fileId: 'f1', trimStart: 0, trimEnd: 1500 }],
+        customBaseName: 'Tempo/Run: AM.gpx',
+      },
+    ],
+    exportFormat: 'FIT',
+  });
+  assert.equal(singleFit.outputFilename, 'Tempo_Run_AM.fit');
+  assert.equal(singleFit.nonEmptyActivities[0].outputBaseName, 'Tempo_Run_AM');
+
+  const singleTcx = computePipeline({
+    loadedFiles: [{ raw, issues: [] }],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    activities: [
+      {
+        id: 'act-1',
+        slices: [{ id: 's1', fileId: 'f1', trimStart: 0, trimEnd: 1500 }],
+        customBaseName: 'Tempo/Run: AM.gpx',
+      },
+    ],
+    exportFormat: 'TCX',
+  });
+  assert.equal(singleTcx.outputFilename, 'Tempo_Run_AM.tcx');
+
+  // Empty/all-invalid customBaseName falls back cleanly to default generated name
+  const fallback = computePipeline({
+    loadedFiles: [{ raw, issues: [] }],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    activities: [
+      {
+        id: 'act-1',
+        slices: [{ id: 's1', fileId: 'f1', trimStart: 0, trimEnd: 1500 }],
+        customBaseName: '///???',
+      },
+    ],
+    exportFormat: 'GPX',
+  });
+  assert.equal(fallback.outputFilename, 'long-ride_edited.gpx');
+
+  // Multi-activity colliding custom names (including case-insensitive) deduplicate deterministically
+  const multi = computePipeline({
+    loadedFiles: [{ raw, issues: [] }],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    activities: [
+      {
+        id: 'act-1',
+        slices: [{ id: 's1', fileId: 'f1', trimStart: 0, trimEnd: 600 }],
+        customBaseName: 'Track',
+      },
+      {
+        id: 'act-2',
+        slices: [{ id: 's2', fileId: 'f1', trimStart: 600, trimEnd: 1200 }],
+        customBaseName: 'track',
+      },
+      {
+        id: 'act-3',
+        slices: [{ id: 's3', fileId: 'f1', trimStart: 1200, trimEnd: 1800 }],
+        customBaseName: 'track',
+      },
+    ],
+    exportFormat: 'FIT',
+  });
+  assert.deepEqual(
+    multi.nonEmptyActivities.map((a) => a.outputFilename),
+    ['Track.fit', 'track_2.fit', 'track_3.fit'],
+  );
+  assert.deepEqual(
+    multi.nonEmptyActivities.map((a) => a.outputBaseName),
+    ['Track', 'track_2', 'track_3'],
+  );
+  // ZIP filename remains automatic
+  assert.equal(multi.zipFilename, 'long-ride_activities.zip');
 });

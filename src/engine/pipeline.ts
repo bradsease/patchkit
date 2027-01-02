@@ -8,7 +8,9 @@ import {
   FORMAT_SUPPORTED_STREAMS,
   STREAM_KEYS,
   computeActiveDurationMs,
+  deduplicateFilename,
   formatGapDuration,
+  sanitizeExportBaseName,
   stripExtension,
   type ActivityFormat,
   type ExportActivity,
@@ -71,6 +73,7 @@ export interface ActivitySliceInput {
 export interface OutputActivityInput {
   id: string;
   slices: readonly ActivitySliceInput[];
+  customBaseName?: string;
 }
 
 export interface SliceOverlapSpan {
@@ -149,6 +152,7 @@ export interface OutputActivityResult {
   hasGps: boolean;
   hasTimestamps: boolean;
   hasUnrepairedFloats: boolean;
+  outputBaseName: string;
   outputFilename: string;
   estimatedBytes: number;
   exportActivity: ExportActivity | null;
@@ -721,6 +725,7 @@ function computeOutputActivity(
       hasGps: false,
       hasTimestamps: false,
       hasUnrepairedFloats: false,
+      outputBaseName: '',
       outputFilename: '',
       estimatedBytes: 0,
       exportActivity: null,
@@ -985,10 +990,18 @@ function computeOutputActivity(
   const primary = firstRef !== undefined ? firstRef.file : null;
   const baseName = stripExtension(slices[0].filename);
   const ext = exportFormat.toLowerCase();
-  const outputFilename =
-    totalNonEmptyCount > 1
-      ? `${baseName}_activity${actIndex + 1}.${ext}`
-      : `${baseName}${slices.length > 1 ? '_joined' : '_edited'}.${ext}`;
+  const defaultBaseName =
+    sanitizeExportBaseName(
+      totalNonEmptyCount > 1
+        ? `${baseName}_activity${actIndex + 1}`
+        : `${baseName}${slices.length > 1 ? '_joined' : '_edited'}`,
+    ) || 'activity';
+  const customBaseName =
+    actInput.customBaseName !== undefined
+      ? sanitizeExportBaseName(actInput.customBaseName)
+      : '';
+  const outputBaseName = customBaseName || defaultBaseName;
+  const outputFilename = `${outputBaseName}.${ext}`;
 
   const exportActivity: ExportActivity | null =
     primary !== null
@@ -1046,6 +1059,7 @@ function computeOutputActivity(
     hasGps,
     hasTimestamps,
     hasUnrepairedFloats,
+    outputBaseName,
     outputFilename,
     estimatedBytes,
     exportActivity,
@@ -1191,6 +1205,18 @@ export function computePipeline({
     const nonEmptyActivities = computedActivities.filter(
       (a) => a.slices.length > 0,
     );
+
+    // Deterministically deduplicate colliding output filenames across exported activities
+    // so preview rows, individual downloads, and ZIP entries match exactly.
+    const seenFilenames = new Set<string>();
+    for (const act of nonEmptyActivities) {
+      const uniqueFilename = deduplicateFilename(
+        act.outputFilename,
+        seenFilenames,
+      );
+      act.outputFilename = uniqueFilename;
+      act.outputBaseName = stripExtension(uniqueFilename);
+    }
 
     // Populate magnetic snap targets from overlaid same-file slices and same-activity handoffs
     for (const act of computedActivities) {
@@ -1597,7 +1623,9 @@ export function computePipeline({
     : null;
 
   const suffix = repairedFiles.length > 1 ? '_joined' : '_edited';
-  const outputFilename = `${baseFirst}${suffix}.${format.toLowerCase()}`;
+  const outputBaseName =
+    sanitizeExportBaseName(`${baseFirst}${suffix}`) || 'activity';
+  const outputFilename = `${outputBaseName}.${format.toLowerCase()}`;
 
   const primary = repairedFiles[0];
   const hasUnrepairedFloats = repairedFiles.some((f) =>
@@ -1659,6 +1687,7 @@ export function computePipeline({
     hasGps,
     hasTimestamps,
     hasUnrepairedFloats,
+    outputBaseName,
     outputFilename,
     estimatedBytes,
     exportActivity,

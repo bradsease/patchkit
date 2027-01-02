@@ -106,6 +106,78 @@ function computeActiveDurationMs(points, fallbackElapsedMs = null) {
 function stripExtension(filename) {
   return String(filename || 'activity').replace(/\.[^.]+$/, '') || 'activity';
 }
+
+const MAX_EXPORT_BASENAME_LENGTH = 180;
+const WINDOWS_RESERVED_BASENAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+const ACTIVITY_EXT_SUFFIX_RE = /\.(?:fit|gpx|tcx)$/i;
+
+/**
+ * Sanitize a user-entered export base name so downloaded files and ZIP entries
+ * remain valid across macOS, Windows, and Linux.
+ * Returns an empty string when the input is empty or contains no valid filename
+ * characters so callers can revert to the previous/default name.
+ */
+function sanitizeExportBaseName(raw) {
+  let name = String(raw ?? '');
+
+  // Replace whitespace control characters with spaces and strip other ASCII control chars.
+  // eslint-disable-next-line no-control-regex
+  name = name.replace(/[\t\r\n]+/g, ' ').replace(/[\u0000-\u001f\u007f]+/g, '');
+  name = name.trim();
+
+  // Strip an accidentally typed activity extension (.fit, .gpx, .tcx).
+  name = name.replace(ACTIVITY_EXT_SUFFIX_RE, '');
+
+  // Remove leading/trailing whitespace, dots, and OS-disallowed filename characters.
+  name = name.replace(/^[\s.<>:"/\\|?*]+|[\s.<>:"/\\|?*]+$/g, '');
+  if (name.length === 0) return '';
+
+  // Replace remaining internal invalid filename characters with underscores.
+  name = name.replace(/\s*[<>:"/\\|?*]+\s*/g, '_');
+
+  // Collapse consecutive spaces and strip any trailing/leading dots or whitespace.
+  name = name.replace(/\s+/g, ' ').replace(/^[.\s]+|[.\s]+$/g, '');
+  if (name.length === 0) return '';
+
+  // Keep filenames well within cross-OS path component byte/character limits.
+  if (name.length > MAX_EXPORT_BASENAME_LENGTH) {
+    name = name.slice(0, MAX_EXPORT_BASENAME_LENGTH).replace(/[.\s]+$/g, '');
+    if (name.length === 0) return '';
+  }
+
+  // Avoid Windows reserved device names (including dotted forms like CON.foo).
+  const firstSegment = name.split('.')[0];
+  if (WINDOWS_RESERVED_BASENAME_RE.test(firstSegment)) {
+    name = `${name}_`;
+  }
+
+  return name;
+}
+
+/**
+ * Ensure a filename is unique within a set of already-claimed filenames
+ * (checked case-insensitively for Windows/macOS archive compatibility),
+ * appending `_2`, `_3`, ... before the extension on collision.
+ */
+function deduplicateFilename(rawName, seenLower) {
+  const clean = rawName.replace(/[\\/]+/g, '_').trim() || 'activity.fit';
+  const lower = clean.toLowerCase();
+  if (!seenLower.has(lower)) {
+    seenLower.add(lower);
+    return clean;
+  }
+  const dotIdx = clean.lastIndexOf('.');
+  const stem = dotIdx > 0 ? clean.slice(0, dotIdx) : clean;
+  const ext = dotIdx > 0 ? clean.slice(dotIdx) : '';
+  let counter = 2;
+  let candidate = `${stem}_${counter}${ext}`;
+  while (seenLower.has(candidate.toLowerCase())) {
+    counter++;
+    candidate = `${stem}_${counter}${ext}`;
+  }
+  seenLower.add(candidate.toLowerCase());
+  return candidate;
+}
 function formatDistance(meters, imperial = false, decimals = 2) {
   const safe = Number.isFinite(meters) ? Math.max(0, meters) : 0;
   const val = imperial ? safe / METERS_PER_MILE : safe / 1000;
@@ -188,7 +260,7 @@ function mapCanonicalSportToFit(sport) {
   if (s === 'hiking' || s === 'hike') return 17;
   return 0;
 }
-return { STREAM_KEYS, STREAM_LABELS, FORMAT_INFO, FORMAT_SUPPORTED_STREAMS, METERS_PER_MILE, FEET_PER_METER, isStreamKey, isActivityFormat, isSalvageReason, haversineMeters, computeActiveDurationMs, stripExtension, formatDistance, distanceNumber, formatElevation, formatDuration, formatGapDuration, formatClockTime, formatFileSize, mapSportToTcx, mapCanonicalSportToFit };
+return { STREAM_KEYS, STREAM_LABELS, FORMAT_INFO, FORMAT_SUPPORTED_STREAMS, METERS_PER_MILE, FEET_PER_METER, isStreamKey, isActivityFormat, isSalvageReason, haversineMeters, computeActiveDurationMs, stripExtension, sanitizeExportBaseName, deduplicateFilename, formatDistance, distanceNumber, formatElevation, formatDuration, formatGapDuration, formatClockTime, formatFileSize, mapSportToTcx, mapCanonicalSportToFit };
 })();
 
 __modules["src/formats/xml-util.ts"] = (() => {
@@ -2129,7 +2201,7 @@ return { encodeFit };
 __modules["src/formats/zip-encoder.ts"] = (() => {
 // Zero-dependency PKZIP 2.0 (STORE) archive builder for multi-activity exports.
 // Produces standard UTF-8 ZIP archives compatible with macOS, Windows, Linux, and mobile OSes.
-
+const { deduplicateFilename } = __req("src/model/activity.ts");
 const textEncoder = new TextEncoder();
 
 // Precompute IEEE 802.3 CRC-32 lookup table
@@ -2160,25 +2232,6 @@ function encodeDosDateTime(date) {
   const dosTime = (hours << 11) | (minutes << 5) | seconds;
   const dosDate = ((year - 1980) << 9) | (month << 5) | day;
   return { dosTime, dosDate };
-}
-
-function deduplicateFilename(rawName, seen) {
-  const clean = rawName.replace(/[\\/]+/g, '_').trim() || 'activity.fit';
-  if (!seen.has(clean)) {
-    seen.add(clean);
-    return clean;
-  }
-  const dotIdx = clean.lastIndexOf('.');
-  const stem = dotIdx > 0 ? clean.slice(0, dotIdx) : clean;
-  const ext = dotIdx > 0 ? clean.slice(dotIdx) : '';
-  let counter = 2;
-  let candidate = `${stem}_${counter}${ext}`;
-  while (seen.has(candidate)) {
-    counter++;
-    candidate = `${stem}_${counter}${ext}`;
-  }
-  seen.add(candidate);
-  return candidate;
 }
 
 /**
@@ -4094,7 +4147,7 @@ __modules["src/engine/pipeline.ts"] = (() => {
 // more output activities built from independently trimmed input-file slices,
 // computes elevation profiles and overlap handoff targets, evaluates lossy
 // conversion warnings, and constructs export activities.
-const { FORMAT_SUPPORTED_STREAMS, STREAM_KEYS, computeActiveDurationMs, formatGapDuration, stripExtension } = __req("src/model/activity.ts");
+const { FORMAT_SUPPORTED_STREAMS, STREAM_KEYS, computeActiveDurationMs, deduplicateFilename, formatGapDuration, sanitizeExportBaseName, stripExtension } = __req("src/model/activity.ts");
 const { applyRepairsToActivity, isRequiredIssue } = __req("src/engine/repairs.ts");
 /**
  * Determine minimum retained distance in meters.
@@ -4596,6 +4649,7 @@ function computeOutputActivity(
       hasGps: false,
       hasTimestamps: false,
       hasUnrepairedFloats: false,
+      outputBaseName: '',
       outputFilename: '',
       estimatedBytes: 0,
       exportActivity: null,
@@ -4860,10 +4914,18 @@ function computeOutputActivity(
   const primary = firstRef !== undefined ? firstRef.file : null;
   const baseName = stripExtension(slices[0].filename);
   const ext = exportFormat.toLowerCase();
-  const outputFilename =
-    totalNonEmptyCount > 1
-      ? `${baseName}_activity${actIndex + 1}.${ext}`
-      : `${baseName}${slices.length > 1 ? '_joined' : '_edited'}.${ext}`;
+  const defaultBaseName =
+    sanitizeExportBaseName(
+      totalNonEmptyCount > 1
+        ? `${baseName}_activity${actIndex + 1}`
+        : `${baseName}${slices.length > 1 ? '_joined' : '_edited'}`,
+    ) || 'activity';
+  const customBaseName =
+    actInput.customBaseName !== undefined
+      ? sanitizeExportBaseName(actInput.customBaseName)
+      : '';
+  const outputBaseName = customBaseName || defaultBaseName;
+  const outputFilename = `${outputBaseName}.${ext}`;
 
   const exportActivity =
     primary !== null
@@ -4921,6 +4983,7 @@ function computeOutputActivity(
     hasGps,
     hasTimestamps,
     hasUnrepairedFloats,
+    outputBaseName,
     outputFilename,
     estimatedBytes,
     exportActivity,
@@ -5060,6 +5123,18 @@ function computePipeline({
     const nonEmptyActivities = computedActivities.filter(
       (a) => a.slices.length > 0,
     );
+
+    // Deterministically deduplicate colliding output filenames across exported activities
+    // so preview rows, individual downloads, and ZIP entries match exactly.
+    const seenFilenames = new Set();
+    for (const act of nonEmptyActivities) {
+      const uniqueFilename = deduplicateFilename(
+        act.outputFilename,
+        seenFilenames,
+      );
+      act.outputFilename = uniqueFilename;
+      act.outputBaseName = stripExtension(uniqueFilename);
+    }
 
     // Populate magnetic snap targets from overlaid same-file slices and same-activity handoffs
     for (const act of computedActivities) {
@@ -5466,7 +5541,9 @@ function computePipeline({
     : null;
 
   const suffix = repairedFiles.length > 1 ? '_joined' : '_edited';
-  const outputFilename = `${baseFirst}${suffix}.${format.toLowerCase()}`;
+  const outputBaseName =
+    sanitizeExportBaseName(`${baseFirst}${suffix}`) || 'activity';
+  const outputFilename = `${outputBaseName}.${format.toLowerCase()}`;
 
   const primary = repairedFiles[0];
   const hasUnrepairedFloats = repairedFiles.some((f) =>
@@ -5528,6 +5605,7 @@ function computePipeline({
     hasGps,
     hasTimestamps,
     hasUnrepairedFloats,
+    outputBaseName,
     outputFilename,
     estimatedBytes,
     exportActivity,
@@ -5706,6 +5784,7 @@ const ICON_PATHS = {
   salvage:
     'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9l-3.8 3.8Z',
   join: 'm4 3 8 8 8-8m-8 8v10m-4-4 4 4 4-4',
+  edit: 'M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z',
 };
 function icon(name, size = 18) {
   const d = ICON_PATHS[name];
@@ -5744,7 +5823,7 @@ return { icon, brandMark, mountainsIllustration };
 __modules["src/ui/app.ts"] = (() => {
 // Patch Kit UI Controller — Field guide workflow (Files -> Repair -> Trim & Join -> Export)
 // Zero network requests; all file reading, inspection, repair, trimming, merging, and export run locally.
-const { FORMAT_INFO, METERS_PER_MILE, STREAM_LABELS, distanceNumber, formatClockTime, formatDistance, formatDuration, formatFileSize, isActivityFormat, isStreamKey } = __req("src/model/activity.ts");
+const { FORMAT_INFO, METERS_PER_MILE, STREAM_LABELS, distanceNumber, formatClockTime, formatDistance, formatDuration, formatFileSize, isActivityFormat, isStreamKey, sanitizeExportBaseName } = __req("src/model/activity.ts");
 const { createZipArchive, encodeActivityFile, parseActivityFile, warmupWasm } = __req("src/formats/index.ts");
 const { detectIssues, isRequiredIssue } = __req("src/engine/repairs.ts");
 const { computePipeline, findLargestUnusedRange, snapTrimDistance } = __req("src/engine/pipeline.ts");
@@ -5874,6 +5953,8 @@ function initApp() {
   let nextActivityUid = 1;
   let nextSliceUid = 1;
   let toastTimer = null;
+  let deferBlurRender = false;
+  let needsDeferredRender = false;
 
   // Read saved theme preference (purely localStorage, zero network)
   let savedDark = false;
@@ -5903,6 +5984,9 @@ function initApp() {
     disabledStreams: initialDisabledStreams,
     activities: [],
     exportFormat: initialFormat,
+    editingActivityId: null,
+    editingInitialBaseName: '',
+    editingDraft: '',
     errors: [],
     loading: null,
     pipeline: computePipeline({
@@ -6622,6 +6706,33 @@ function initApp() {
     return trimSectionHtml + streamsSectionHtml;
   }
 
+  function renderExportFilename(act) {
+    const ext = state.exportFormat.toLowerCase();
+    if (state.editingActivityId === act.id) {
+      return `<span class="filename-editor" data-filename-editor="${escapeHtml(act.id)}">
+        <span class="filename-field">
+          <input
+            type="text"
+            class="filename-input"
+            data-filename-input="${escapeHtml(act.id)}"
+            value="${escapeHtml(state.editingDraft)}"
+            aria-label="Edit filename base name (extension .${escapeHtml(ext)} preserved)"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <span class="filename-ext" aria-hidden="true">.${escapeHtml(ext)}</span>
+        </span>
+        <button type="button" class="icon-inline confirm" data-save-filename="${escapeHtml(act.id)}" aria-label="Save filename" title="Save filename">${icon('check', 14)}</button>
+        <button type="button" class="icon-inline cancel" data-cancel-filename="${escapeHtml(act.id)}" aria-label="Cancel filename edit" title="Cancel edit">${icon('close', 14)}</button>
+      </span>`;
+    }
+
+    return `<span class="filename-display">
+      <strong class="export-filename" data-export-filename="${escapeHtml(act.id)}">${escapeHtml(act.outputFilename)}</strong>
+      <button type="button" class="icon-inline" data-edit-filename="${escapeHtml(act.id)}" aria-label="Edit filename for ${escapeHtml(act.outputFilename)}" title="Edit filename">${icon('edit', 14)}</button>
+    </span>`;
+  }
+
   function renderExportStep() {
     const p = state.pipeline;
     const firstFormat = p.files[0]?.raw.format ?? 'FIT';
@@ -6663,8 +6774,8 @@ function initApp() {
             : '';
 
       outputSummaryHtml = `<div class="output">
-        <div class="flex between wrap">
-          <strong>${escapeHtml(act.outputFilename)}</strong>
+        <div class="flex between wrap output-head">
+          ${renderExportFilename(act)}
           <span class="small muted">${escapeHtml(sizeText)}</span>
         </div>
         <p class="small">${escapeHtml(keptText)} · ${plural(p.selectedFixCount, 'fix', 'fixes')} applied${escapeHtml(pauseSummary)}</p>
@@ -6687,10 +6798,10 @@ function initApp() {
 
           return `<div class="export-card">
             <div class="grow">
-              <div class="flex wrap" style="gap:7px">
+              <div class="flex wrap export-card-head" style="gap:7px">
                 <span class="act-num sm" style="background:${color}">${idx + 1}</span>
                 <span class="type-tag">${escapeHtml(state.exportFormat)}</span>
-                <strong>${escapeHtml(act.outputFilename)}</strong>
+                ${renderExportFilename(act)}
                 <span class="small muted">${escapeHtml(sizeText)}</span>
               </div>
               <p>${escapeHtml(distText)} · ${escapeHtml(durText)} · From ${escapeHtml(sourceDesc)}</p>
@@ -6745,35 +6856,36 @@ function initApp() {
     return `<footer class="foot">${left}${right}</footer>`;
   }
 
+  function focusSelectorForElement(el) {
+    if (!(el instanceof HTMLElement) || !screen.contains(el)) return null;
+    if (el.id) return `#${el.id}`;
+    if (el.dataset.unit) return `[data-unit="${el.dataset.unit}"]`;
+    if (el.dataset.stream) return `[data-stream="${el.dataset.stream}"]`;
+    if (el.dataset.fix) return `[data-fix="${cssEscape(el.dataset.fix)}"]`;
+    if (el.dataset.editFilename) {
+      return `[data-edit-filename="${cssEscape(el.dataset.editFilename)}"]`;
+    }
+    if (el.dataset.downloadActivity) {
+      return `[data-download-activity="${cssEscape(el.dataset.downloadActivity)}"]`;
+    }
+    if (el.dataset.step) return `[data-step="${cssEscape(el.dataset.step)}"]`;
+    if (
+      el instanceof HTMLInputElement &&
+      el.dataset.range &&
+      el.dataset.sliceId
+    ) {
+      return `input[data-range="${el.dataset.range}"][data-slice-id="${cssEscape(el.dataset.sliceId)}"]`;
+    }
+    if (el instanceof HTMLInputElement && el.name === 'exportFormat') {
+      return `input[name="exportFormat"][value="${state.exportFormat}"]`;
+    }
+    return null;
+  }
+
   function render(focusSelector = null) {
     applyTheme();
-    const activeEl = document.activeElement;
-    let restoreRef = focusSelector;
-    if (
-      restoreRef === null &&
-      activeEl instanceof HTMLElement &&
-      screen.contains(activeEl)
-    ) {
-      if (activeEl.id) restoreRef = `#${activeEl.id}`;
-      else if (activeEl.dataset.unit) {
-        restoreRef = `[data-unit="${activeEl.dataset.unit}"]`;
-      } else if (activeEl.dataset.stream) {
-        restoreRef = `[data-stream="${activeEl.dataset.stream}"]`;
-      } else if (activeEl.dataset.fix) {
-        restoreRef = `[data-fix="${cssEscape(activeEl.dataset.fix)}"]`;
-      } else if (
-        activeEl instanceof HTMLInputElement &&
-        activeEl.dataset.range &&
-        activeEl.dataset.sliceId
-      ) {
-        restoreRef = `input[data-range="${activeEl.dataset.range}"][data-slice-id="${cssEscape(activeEl.dataset.sliceId)}"]`;
-      } else if (
-        activeEl instanceof HTMLInputElement &&
-        activeEl.name === 'exportFormat'
-      ) {
-        restoreRef = `input[name="exportFormat"][value="${state.exportFormat}"]`;
-      }
-    }
+    const restoreRef =
+      focusSelector ?? focusSelectorForElement(document.activeElement);
 
     const stepViews = [
       renderFilesStep,
@@ -7433,6 +7545,11 @@ function initApp() {
     state.disabledStreams = new Set();
     state.activities = [];
     state.exportFormat = 'FIT';
+    state.editingActivityId = null;
+    state.editingInitialBaseName = '';
+    state.editingDraft = '';
+    deferBlurRender = false;
+    needsDeferredRender = false;
     state.errors = [];
     fileInput.value = '';
     if (toastTimer !== null) {
@@ -7448,11 +7565,118 @@ function initApp() {
     toast('Started over');
   }
 
+  function clearFilenameEditState() {
+    state.editingActivityId = null;
+    state.editingInitialBaseName = '';
+    state.editingDraft = '';
+    deferBlurRender = false;
+    needsDeferredRender = false;
+  }
+
+  function getActiveFilenameInputValue(actId) {
+    const input = screen.querySelector(
+      `input[data-filename-input="${cssEscape(actId)}"]`,
+    );
+    if (input instanceof HTMLInputElement) {
+      return input.value;
+    }
+    return state.editingDraft;
+  }
+
+  function startFilenameEdit(actId) {
+    const act = state.pipeline.nonEmptyActivities.find((a) => a.id === actId);
+    if (act === undefined) return;
+    state.editingActivityId = actId;
+    state.editingInitialBaseName = act.outputBaseName;
+    state.editingDraft = act.outputBaseName;
+    needsDeferredRender = false;
+    const inputSel = `input[data-filename-input="${cssEscape(actId)}"]`;
+    render(inputSel);
+    const input = screen.querySelector(inputSel);
+    if (input instanceof HTMLInputElement) {
+      input.focus({ preventScroll: true });
+      if (typeof input.select === 'function') {
+        input.select();
+      }
+    }
+  }
+
+  function commitFilenameValue(actId, rawValue) {
+    const prevAct = state.pipeline.nonEmptyActivities.find(
+      (a) => a.id === actId,
+    );
+    const prevFilename = prevAct?.outputFilename ?? '';
+    const initialBase = state.editingInitialBaseName;
+    state.editingActivityId = null;
+    state.editingInitialBaseName = '';
+    state.editingDraft = '';
+
+    const mutAct = state.activities.find((a) => a.id === actId);
+    if (mutAct === undefined) {
+      return { filename: prevFilename, changed: false, reverted: false };
+    }
+
+    if (rawValue === initialBase) {
+      return { filename: prevFilename, changed: false, reverted: false };
+    }
+
+    const sanitized = sanitizeExportBaseName(rawValue);
+    if (sanitized.length === 0) {
+      return { filename: prevFilename, changed: false, reverted: true };
+    }
+
+    mutAct.customBaseName = sanitized;
+    recompute(false);
+    const updatedAct = state.pipeline.nonEmptyActivities.find(
+      (a) => a.id === actId,
+    );
+    const nextFilename = updatedAct?.outputFilename ?? prevFilename;
+    return {
+      filename: nextFilename,
+      changed: nextFilename !== prevFilename,
+      reverted: false,
+    };
+  }
+
+  function commitFilenameEdit(
+    actId,
+    rawValue,
+    focusSelector = `[data-edit-filename="${cssEscape(actId)}"]`,
+  ) {
+    const result = commitFilenameValue(actId, rawValue);
+    needsDeferredRender = false;
+    render(focusSelector);
+    if (result.reverted && result.filename) {
+      announce(`Kept filename ${result.filename}`);
+    } else if (result.changed && result.filename) {
+      announce(`Filename updated to ${result.filename}`);
+    }
+  }
+
+  function cancelFilenameEdit(actId) {
+    const currentAct = state.pipeline.nonEmptyActivities.find(
+      (a) => a.id === actId,
+    );
+    clearFilenameEditState();
+    render(`[data-edit-filename="${cssEscape(actId)}"]`);
+    if (currentAct !== undefined) {
+      announce(`Kept filename ${currentAct.outputFilename}`);
+    }
+  }
+
+  function commitPendingFilenameEditIfActive() {
+    if (state.editingActivityId === null) return;
+    const actId = state.editingActivityId;
+    commitFilenameValue(actId, getActiveFilenameInputValue(actId));
+  }
+
   function goToStep(nextStep) {
     if (nextStep < 0 || nextStep >= STEPS.length) return;
     if (nextStep > 0 && state.loadedFiles.length === 0) return;
     if (nextStep === 3 && state.pipeline.nonEmptyActivities.length === 0)
       return;
+    commitPendingFilenameEditIfActive();
+    needsDeferredRender = false;
     state.visitedSteps.add(state.step);
     state.step = nextStep;
     state.visitedSteps.add(nextStep);
@@ -7505,15 +7729,24 @@ function initApp() {
     if (state.loading !== null) return;
     const dropped = e.dataTransfer?.files ?? null;
     if (dropped !== null && dropped.length > 0) {
+      commitPendingFilenameEditIfActive();
+      clearFilenameEditState();
       state.step = 0;
       void handleIncomingFiles(dropped);
     }
   });
 
-  // Live keyboard range slider input
+  // Live keyboard range slider input and inline filename draft tracking
   screen.addEventListener('input', (e) => {
     const t = e.target;
-    if (t instanceof HTMLInputElement && isTrimSide(t.dataset.range)) {
+    if (!(t instanceof HTMLInputElement)) return;
+    if (t.dataset.filenameInput !== undefined) {
+      if (state.editingActivityId === t.dataset.filenameInput) {
+        state.editingDraft = t.value;
+      }
+      return;
+    }
+    if (isTrimSide(t.dataset.range)) {
       const found = findMutableSlice(t.dataset.activityId, t.dataset.sliceId);
       if (found === null) return;
       updateSliceTrimDom(
@@ -7523,6 +7756,94 @@ function initApp() {
         Number(t.value),
       );
     }
+  });
+
+  // Inline filename editor keyboard controls (Enter commits, Escape cancels)
+  screen.addEventListener('keydown', (e) => {
+    if (state.editingActivityId === null) return;
+    const t = e.target;
+    if (!(t instanceof Element)) return;
+    const actId = state.editingActivityId;
+    const isInput =
+      t instanceof HTMLInputElement && t.dataset.filenameInput === actId;
+    if (isInput && e.key === 'Enter') {
+      e.preventDefault();
+      commitFilenameEdit(actId, t.value);
+      return;
+    }
+    if (
+      e.key === 'Escape' &&
+      (isInput ||
+        t.closest(`[data-filename-editor="${cssEscape(actId)}"]`) !== null)
+    ) {
+      e.preventDefault();
+      cancelFilenameEdit(actId);
+    }
+  });
+
+  // Coordinate pointer interactions outside the active filename editor so blur
+  // does not detach clicked buttons/radios before their click/change fires.
+  screen.addEventListener('mousedown', (e) => {
+    if (state.editingActivityId === null) return;
+    const rawTarget = e.target;
+    if (!(rawTarget instanceof Element)) return;
+
+    if (
+      rawTarget.closest('[data-save-filename], [data-cancel-filename]') !== null
+    ) {
+      e.preventDefault();
+      return;
+    }
+
+    if (
+      rawTarget.closest('[data-filename-editor]') === null &&
+      rawTarget.closest('button, label, input, a') !== null
+    ) {
+      deferBlurRender = true;
+      if (typeof window.addEventListener === 'function') {
+        window.addEventListener(
+          'mouseup',
+          () => {
+            deferBlurRender = false;
+            setTimeout(() => {
+              if (needsDeferredRender) {
+                needsDeferredRender = false;
+                render();
+              }
+            }, 0);
+          },
+          { once: true },
+        );
+      }
+    }
+  });
+
+  // Commit inline filename edit when focus leaves the editor
+  screen.addEventListener('focusout', (e) => {
+    if (state.editingActivityId === null) return;
+    const t = e.target;
+    if (!(t instanceof Element)) return;
+    const actId = state.editingActivityId;
+    const editorSel = `[data-filename-editor="${cssEscape(actId)}"]`;
+    const isInput =
+      t instanceof HTMLInputElement && t.dataset.filenameInput === actId;
+    if (!isInput && t.closest(editorSel) === null) return;
+
+    const related = e.relatedTarget instanceof Element ? e.relatedTarget : null;
+    if (related !== null && related.closest(editorSel) !== null) {
+      return;
+    }
+
+    const value = isInput ? t.value : getActiveFilenameInputValue(actId);
+
+    if (deferBlurRender) {
+      commitFilenameValue(actId, value);
+      needsDeferredRender = true;
+      return;
+    }
+
+    const nextFocus = focusSelectorForElement(related);
+    commitFilenameEdit(actId, value, nextFocus);
   });
 
   // Numeric Start/End inputs, range change commit, and format radio changes
@@ -7573,6 +7894,8 @@ function initApp() {
     }
 
     if (t.name === 'exportFormat' && isActivityFormat(t.value)) {
+      commitPendingFilenameEditIfActive();
+      needsDeferredRender = false;
       state.exportFormat = t.value;
       recompute(false);
       render();
@@ -7601,6 +7924,32 @@ function initApp() {
     const target = candidate;
 
     const d = target.dataset;
+
+    if (d.saveFilename !== undefined) {
+      const actId = d.saveFilename;
+      if (state.editingActivityId === actId) {
+        commitFilenameEdit(actId, getActiveFilenameInputValue(actId));
+      }
+      return;
+    }
+
+    if (d.cancelFilename !== undefined) {
+      if (state.editingActivityId === d.cancelFilename) {
+        cancelFilenameEdit(d.cancelFilename);
+      }
+      return;
+    }
+
+    if (d.editFilename !== undefined) {
+      commitPendingFilenameEditIfActive();
+      startFilenameEdit(d.editFilename);
+      return;
+    }
+
+    if (target.id !== 'startOverBtn') {
+      commitPendingFilenameEditIfActive();
+    }
+    needsDeferredRender = false;
 
     if (d.unit !== undefined) {
       state.imperial = d.unit === 'imperial';
@@ -7709,6 +8058,7 @@ function initApp() {
     }
 
     if (target.id === 'resetTrim') {
+      clearFilenameEditState();
       recompute(true);
       render('#resetTrim');
       toast('Trim & Join reset');

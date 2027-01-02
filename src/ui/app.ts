@@ -12,6 +12,7 @@ import {
   formatFileSize,
   isActivityFormat,
   isStreamKey,
+  sanitizeExportBaseName,
   type ActivityFormat,
   type StreamKey,
 } from '../model/activity.ts';
@@ -62,6 +63,7 @@ interface MutableSlice {
 interface MutableActivity {
   id: string;
   slices: MutableSlice[];
+  customBaseName?: string;
 }
 
 interface AppState {
@@ -74,6 +76,9 @@ interface AppState {
   disabledStreams: Set<StreamKey>;
   activities: MutableActivity[];
   exportFormat: ActivityFormat;
+  editingActivityId: string | null;
+  editingInitialBaseName: string;
+  editingDraft: string;
   errors: string[];
   loading: LoadingState | null;
   pipeline: PipelineResult;
@@ -211,6 +216,8 @@ export function initApp(): void {
   let nextActivityUid = 1;
   let nextSliceUid = 1;
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
+  let deferBlurRender = false;
+  let needsDeferredRender = false;
 
   // Read saved theme preference (purely localStorage, zero network)
   let savedDark = false;
@@ -240,6 +247,9 @@ export function initApp(): void {
     disabledStreams: initialDisabledStreams,
     activities: [],
     exportFormat: initialFormat,
+    editingActivityId: null,
+    editingInitialBaseName: '',
+    editingDraft: '',
     errors: [],
     loading: null,
     pipeline: computePipeline({
@@ -972,6 +982,33 @@ export function initApp(): void {
     return trimSectionHtml + streamsSectionHtml;
   }
 
+  function renderExportFilename(act: OutputActivityResult): string {
+    const ext = state.exportFormat.toLowerCase();
+    if (state.editingActivityId === act.id) {
+      return `<span class="filename-editor" data-filename-editor="${escapeHtml(act.id)}">
+        <span class="filename-field">
+          <input
+            type="text"
+            class="filename-input"
+            data-filename-input="${escapeHtml(act.id)}"
+            value="${escapeHtml(state.editingDraft)}"
+            aria-label="Edit filename base name (extension .${escapeHtml(ext)} preserved)"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <span class="filename-ext" aria-hidden="true">.${escapeHtml(ext)}</span>
+        </span>
+        <button type="button" class="icon-inline confirm" data-save-filename="${escapeHtml(act.id)}" aria-label="Save filename" title="Save filename">${icon('check', 14)}</button>
+        <button type="button" class="icon-inline cancel" data-cancel-filename="${escapeHtml(act.id)}" aria-label="Cancel filename edit" title="Cancel edit">${icon('close', 14)}</button>
+      </span>`;
+    }
+
+    return `<span class="filename-display">
+      <strong class="export-filename" data-export-filename="${escapeHtml(act.id)}">${escapeHtml(act.outputFilename)}</strong>
+      <button type="button" class="icon-inline" data-edit-filename="${escapeHtml(act.id)}" aria-label="Edit filename for ${escapeHtml(act.outputFilename)}" title="Edit filename">${icon('edit', 14)}</button>
+    </span>`;
+  }
+
   function renderExportStep(): string {
     const p = state.pipeline;
     const firstFormat = p.files[0]?.raw.format ?? 'FIT';
@@ -1013,8 +1050,8 @@ export function initApp(): void {
             : '';
 
       outputSummaryHtml = `<div class="output">
-        <div class="flex between wrap">
-          <strong>${escapeHtml(act.outputFilename)}</strong>
+        <div class="flex between wrap output-head">
+          ${renderExportFilename(act)}
           <span class="small muted">${escapeHtml(sizeText)}</span>
         </div>
         <p class="small">${escapeHtml(keptText)} · ${plural(p.selectedFixCount, 'fix', 'fixes')} applied${escapeHtml(pauseSummary)}</p>
@@ -1037,10 +1074,10 @@ export function initApp(): void {
 
           return `<div class="export-card">
             <div class="grow">
-              <div class="flex wrap" style="gap:7px">
+              <div class="flex wrap export-card-head" style="gap:7px">
                 <span class="act-num sm" style="background:${color}">${idx + 1}</span>
                 <span class="type-tag">${escapeHtml(state.exportFormat)}</span>
-                <strong>${escapeHtml(act.outputFilename)}</strong>
+                ${renderExportFilename(act)}
                 <span class="small muted">${escapeHtml(sizeText)}</span>
               </div>
               <p>${escapeHtml(distText)} · ${escapeHtml(durText)} · From ${escapeHtml(sourceDesc)}</p>
@@ -1095,35 +1132,36 @@ export function initApp(): void {
     return `<footer class="foot">${left}${right}</footer>`;
   }
 
+  function focusSelectorForElement(el: Element | null): string | null {
+    if (!(el instanceof HTMLElement) || !screen.contains(el)) return null;
+    if (el.id) return `#${el.id}`;
+    if (el.dataset.unit) return `[data-unit="${el.dataset.unit}"]`;
+    if (el.dataset.stream) return `[data-stream="${el.dataset.stream}"]`;
+    if (el.dataset.fix) return `[data-fix="${cssEscape(el.dataset.fix)}"]`;
+    if (el.dataset.editFilename) {
+      return `[data-edit-filename="${cssEscape(el.dataset.editFilename)}"]`;
+    }
+    if (el.dataset.downloadActivity) {
+      return `[data-download-activity="${cssEscape(el.dataset.downloadActivity)}"]`;
+    }
+    if (el.dataset.step) return `[data-step="${cssEscape(el.dataset.step)}"]`;
+    if (
+      el instanceof HTMLInputElement &&
+      el.dataset.range &&
+      el.dataset.sliceId
+    ) {
+      return `input[data-range="${el.dataset.range}"][data-slice-id="${cssEscape(el.dataset.sliceId)}"]`;
+    }
+    if (el instanceof HTMLInputElement && el.name === 'exportFormat') {
+      return `input[name="exportFormat"][value="${state.exportFormat}"]`;
+    }
+    return null;
+  }
+
   function render(focusSelector: string | null = null): void {
     applyTheme();
-    const activeEl = document.activeElement;
-    let restoreRef = focusSelector;
-    if (
-      restoreRef === null &&
-      activeEl instanceof HTMLElement &&
-      screen.contains(activeEl)
-    ) {
-      if (activeEl.id) restoreRef = `#${activeEl.id}`;
-      else if (activeEl.dataset.unit) {
-        restoreRef = `[data-unit="${activeEl.dataset.unit}"]`;
-      } else if (activeEl.dataset.stream) {
-        restoreRef = `[data-stream="${activeEl.dataset.stream}"]`;
-      } else if (activeEl.dataset.fix) {
-        restoreRef = `[data-fix="${cssEscape(activeEl.dataset.fix)}"]`;
-      } else if (
-        activeEl instanceof HTMLInputElement &&
-        activeEl.dataset.range &&
-        activeEl.dataset.sliceId
-      ) {
-        restoreRef = `input[data-range="${activeEl.dataset.range}"][data-slice-id="${cssEscape(activeEl.dataset.sliceId)}"]`;
-      } else if (
-        activeEl instanceof HTMLInputElement &&
-        activeEl.name === 'exportFormat'
-      ) {
-        restoreRef = `input[name="exportFormat"][value="${state.exportFormat}"]`;
-      }
-    }
+    const restoreRef =
+      focusSelector ?? focusSelectorForElement(document.activeElement);
 
     const stepViews = [
       renderFilesStep,
@@ -1808,6 +1846,11 @@ export function initApp(): void {
     state.disabledStreams = new Set();
     state.activities = [];
     state.exportFormat = 'FIT';
+    state.editingActivityId = null;
+    state.editingInitialBaseName = '';
+    state.editingDraft = '';
+    deferBlurRender = false;
+    needsDeferredRender = false;
     state.errors = [];
     fileInput.value = '';
     if (toastTimer !== null) {
@@ -1823,11 +1866,121 @@ export function initApp(): void {
     toast('Started over');
   }
 
+  function clearFilenameEditState(): void {
+    state.editingActivityId = null;
+    state.editingInitialBaseName = '';
+    state.editingDraft = '';
+    deferBlurRender = false;
+    needsDeferredRender = false;
+  }
+
+  function getActiveFilenameInputValue(actId: string): string {
+    const input = screen.querySelector(
+      `input[data-filename-input="${cssEscape(actId)}"]`,
+    );
+    if (input instanceof HTMLInputElement) {
+      return input.value;
+    }
+    return state.editingDraft;
+  }
+
+  function startFilenameEdit(actId: string): void {
+    const act = state.pipeline.nonEmptyActivities.find((a) => a.id === actId);
+    if (act === undefined) return;
+    state.editingActivityId = actId;
+    state.editingInitialBaseName = act.outputBaseName;
+    state.editingDraft = act.outputBaseName;
+    needsDeferredRender = false;
+    const inputSel = `input[data-filename-input="${cssEscape(actId)}"]`;
+    render(inputSel);
+    const input = screen.querySelector(inputSel);
+    if (input instanceof HTMLInputElement) {
+      input.focus({ preventScroll: true });
+      if (typeof input.select === 'function') {
+        input.select();
+      }
+    }
+  }
+
+  function commitFilenameValue(
+    actId: string,
+    rawValue: string,
+  ): { filename: string; changed: boolean; reverted: boolean } {
+    const prevAct = state.pipeline.nonEmptyActivities.find(
+      (a) => a.id === actId,
+    );
+    const prevFilename = prevAct?.outputFilename ?? '';
+    const initialBase = state.editingInitialBaseName;
+    state.editingActivityId = null;
+    state.editingInitialBaseName = '';
+    state.editingDraft = '';
+
+    const mutAct = state.activities.find((a) => a.id === actId);
+    if (mutAct === undefined) {
+      return { filename: prevFilename, changed: false, reverted: false };
+    }
+
+    if (rawValue === initialBase) {
+      return { filename: prevFilename, changed: false, reverted: false };
+    }
+
+    const sanitized = sanitizeExportBaseName(rawValue);
+    if (sanitized.length === 0) {
+      return { filename: prevFilename, changed: false, reverted: true };
+    }
+
+    mutAct.customBaseName = sanitized;
+    recompute(false);
+    const updatedAct = state.pipeline.nonEmptyActivities.find(
+      (a) => a.id === actId,
+    );
+    const nextFilename = updatedAct?.outputFilename ?? prevFilename;
+    return {
+      filename: nextFilename,
+      changed: nextFilename !== prevFilename,
+      reverted: false,
+    };
+  }
+
+  function commitFilenameEdit(
+    actId: string,
+    rawValue: string,
+    focusSelector: string | null = `[data-edit-filename="${cssEscape(actId)}"]`,
+  ): void {
+    const result = commitFilenameValue(actId, rawValue);
+    needsDeferredRender = false;
+    render(focusSelector);
+    if (result.reverted && result.filename) {
+      announce(`Kept filename ${result.filename}`);
+    } else if (result.changed && result.filename) {
+      announce(`Filename updated to ${result.filename}`);
+    }
+  }
+
+  function cancelFilenameEdit(actId: string): void {
+    const currentAct = state.pipeline.nonEmptyActivities.find(
+      (a) => a.id === actId,
+    );
+    clearFilenameEditState();
+    render(`[data-edit-filename="${cssEscape(actId)}"]`);
+    if (currentAct !== undefined) {
+      announce(`Kept filename ${currentAct.outputFilename}`);
+    }
+  }
+
+  function commitPendingFilenameEditIfActive(): void {
+    if (state.editingActivityId === null) return;
+    const actId = state.editingActivityId;
+    commitFilenameValue(actId, getActiveFilenameInputValue(actId));
+  }
+
   function goToStep(nextStep: number): void {
     if (nextStep < 0 || nextStep >= STEPS.length) return;
     if (nextStep > 0 && state.loadedFiles.length === 0) return;
     if (nextStep === 3 && state.pipeline.nonEmptyActivities.length === 0)
       return;
+    commitPendingFilenameEditIfActive();
+    needsDeferredRender = false;
     state.visitedSteps.add(state.step);
     state.step = nextStep;
     state.visitedSteps.add(nextStep);
@@ -1880,15 +2033,24 @@ export function initApp(): void {
     if (state.loading !== null) return;
     const dropped = e.dataTransfer?.files ?? null;
     if (dropped !== null && dropped.length > 0) {
+      commitPendingFilenameEditIfActive();
+      clearFilenameEditState();
       state.step = 0;
       void handleIncomingFiles(dropped);
     }
   });
 
-  // Live keyboard range slider input
+  // Live keyboard range slider input and inline filename draft tracking
   screen.addEventListener('input', (e: Event) => {
     const t = e.target;
-    if (t instanceof HTMLInputElement && isTrimSide(t.dataset.range)) {
+    if (!(t instanceof HTMLInputElement)) return;
+    if (t.dataset.filenameInput !== undefined) {
+      if (state.editingActivityId === t.dataset.filenameInput) {
+        state.editingDraft = t.value;
+      }
+      return;
+    }
+    if (isTrimSide(t.dataset.range)) {
       const found = findMutableSlice(t.dataset.activityId, t.dataset.sliceId);
       if (found === null) return;
       updateSliceTrimDom(
@@ -1898,6 +2060,94 @@ export function initApp(): void {
         Number(t.value),
       );
     }
+  });
+
+  // Inline filename editor keyboard controls (Enter commits, Escape cancels)
+  screen.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (state.editingActivityId === null) return;
+    const t = e.target;
+    if (!(t instanceof Element)) return;
+    const actId = state.editingActivityId;
+    const isInput =
+      t instanceof HTMLInputElement && t.dataset.filenameInput === actId;
+    if (isInput && e.key === 'Enter') {
+      e.preventDefault();
+      commitFilenameEdit(actId, t.value);
+      return;
+    }
+    if (
+      e.key === 'Escape' &&
+      (isInput ||
+        t.closest(`[data-filename-editor="${cssEscape(actId)}"]`) !== null)
+    ) {
+      e.preventDefault();
+      cancelFilenameEdit(actId);
+    }
+  });
+
+  // Coordinate pointer interactions outside the active filename editor so blur
+  // does not detach clicked buttons/radios before their click/change fires.
+  screen.addEventListener('mousedown', (e: MouseEvent) => {
+    if (state.editingActivityId === null) return;
+    const rawTarget = e.target;
+    if (!(rawTarget instanceof Element)) return;
+
+    if (
+      rawTarget.closest('[data-save-filename], [data-cancel-filename]') !== null
+    ) {
+      e.preventDefault();
+      return;
+    }
+
+    if (
+      rawTarget.closest('[data-filename-editor]') === null &&
+      rawTarget.closest('button, label, input, a') !== null
+    ) {
+      deferBlurRender = true;
+      if (typeof window.addEventListener === 'function') {
+        window.addEventListener(
+          'mouseup',
+          () => {
+            deferBlurRender = false;
+            setTimeout(() => {
+              if (needsDeferredRender) {
+                needsDeferredRender = false;
+                render();
+              }
+            }, 0);
+          },
+          { once: true },
+        );
+      }
+    }
+  });
+
+  // Commit inline filename edit when focus leaves the editor
+  screen.addEventListener('focusout', (e: FocusEvent) => {
+    if (state.editingActivityId === null) return;
+    const t = e.target;
+    if (!(t instanceof Element)) return;
+    const actId = state.editingActivityId;
+    const editorSel = `[data-filename-editor="${cssEscape(actId)}"]`;
+    const isInput =
+      t instanceof HTMLInputElement && t.dataset.filenameInput === actId;
+    if (!isInput && t.closest(editorSel) === null) return;
+
+    const related = e.relatedTarget instanceof Element ? e.relatedTarget : null;
+    if (related !== null && related.closest(editorSel) !== null) {
+      return;
+    }
+
+    const value = isInput ? t.value : getActiveFilenameInputValue(actId);
+
+    if (deferBlurRender) {
+      commitFilenameValue(actId, value);
+      needsDeferredRender = true;
+      return;
+    }
+
+    const nextFocus = focusSelectorForElement(related);
+    commitFilenameEdit(actId, value, nextFocus);
   });
 
   // Numeric Start/End inputs, range change commit, and format radio changes
@@ -1948,6 +2198,8 @@ export function initApp(): void {
     }
 
     if (t.name === 'exportFormat' && isActivityFormat(t.value)) {
+      commitPendingFilenameEditIfActive();
+      needsDeferredRender = false;
       state.exportFormat = t.value;
       recompute(false);
       render();
@@ -1976,6 +2228,32 @@ export function initApp(): void {
     const target = candidate;
 
     const d = target.dataset;
+
+    if (d.saveFilename !== undefined) {
+      const actId = d.saveFilename;
+      if (state.editingActivityId === actId) {
+        commitFilenameEdit(actId, getActiveFilenameInputValue(actId));
+      }
+      return;
+    }
+
+    if (d.cancelFilename !== undefined) {
+      if (state.editingActivityId === d.cancelFilename) {
+        cancelFilenameEdit(d.cancelFilename);
+      }
+      return;
+    }
+
+    if (d.editFilename !== undefined) {
+      commitPendingFilenameEditIfActive();
+      startFilenameEdit(d.editFilename);
+      return;
+    }
+
+    if (target.id !== 'startOverBtn') {
+      commitPendingFilenameEditIfActive();
+    }
+    needsDeferredRender = false;
 
     if (d.unit !== undefined) {
       state.imperial = d.unit === 'imperial';
@@ -2084,6 +2362,7 @@ export function initApp(): void {
     }
 
     if (target.id === 'resetTrim') {
+      clearFilenameEditState();
       recompute(true);
       render('#resetTrim');
       toast('Trim & Join reset');

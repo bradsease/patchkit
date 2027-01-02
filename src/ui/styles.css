@@ -1352,6 +1352,102 @@ progress {
   overflow-wrap: anywhere;
 }
 
+.output-head {
+  gap: 8px;
+}
+
+.export-card-head {
+  align-items: center;
+}
+
+.filename-display {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.export-filename {
+  overflow-wrap: anywhere;
+}
+
+.icon-inline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  flex: none;
+  transition: filter 0.12s, border-color 0.12s, color 0.12s;
+}
+
+#app .icon-inline:not(:disabled):hover {
+  color: var(--a);
+  border-color: var(--a);
+  filter: none;
+}
+
+.icon-inline.confirm {
+  color: var(--a);
+  border-color: var(--a);
+  background: var(--tint);
+}
+
+.filename-editor {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 220px;
+}
+
+.filename-field {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--a);
+  border-radius: 7px;
+  background: var(--surface);
+  padding: 0 9px;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 160px;
+  max-width: 360px;
+}
+
+.filename-field:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.filename-input {
+  min-width: 80px;
+  width: 100%;
+  padding: 5px 0;
+  background: none;
+  border: 0;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.filename-input:focus-visible {
+  outline: none;
+}
+
+.filename-ext {
+  font: 600 13px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--muted);
+  white-space: nowrap;
+  user-select: none;
+  flex: none;
+}
+
 .output p {
   margin-top: 4px;
 }
@@ -1551,6 +1647,12 @@ progress {
   .export-card {
     flex-direction: column;
     align-items: flex-start;
+  }
+  .export-card > .grow {
+    width: 100%;
+  }
+  .filename-field {
+    max-width: none;
   }
 }
 

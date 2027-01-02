@@ -19,7 +19,6 @@ Patch Kit is a lightweight, client-side web app for cleaning up, trimming, mergi
 - Editing unrelated activity metadata (such as gear, notes, or social details).
 - Preloaded/built-in example activity files.
 - Reordering individual files in the queue.
-- Customizing the output filename.
 
 ## 2. Core Workflow
 
@@ -65,7 +64,7 @@ The app guides users through four steps: **Files → Repair → Trim & Join → 
   - **`.tcx`** — preserves heart rate, cadence, calories, and lap splits.
   - **`.fit`** — compact Garmin-native format preserving full supported sensor data (including power, heart rate, cadence, and laps).
 - The default output format matches the **first loaded input file's format**.
-- Output filenames are generated automatically (not user-customizable).
+- Output filenames are generated automatically by default; users can edit each activity's base name inline on the Export step while preserving the selected format extension (`.fit`, `.gpx`, `.tcx`) automatically. Invalid filename characters are sanitized, empty or all-invalid edits revert to the previous name, colliding filenames in multi-activity `.zip` exports are deduplicated automatically, and the `.zip` archive filename remains automatic.
 - Before downloading, the user sees the output filename(s), approximate file size, and count of applied fixes.
 - When **1 output activity** is configured, downloading saves that single file directly; when **2 or more output activities** are configured, **Download all (.zip)** bundles all exported files into a client-side `.zip` archive (with individual per-activity download buttons also available).
 - If exporting to the chosen format would drop data present in the input (and still enabled for export), Patch Kit displays a clear warning explaining what will be lost before download.
@@ -101,7 +100,7 @@ The app guides users through four steps: **Files → Repair → Trim & Join → 
 - [ ] Users can toggle individual data streams (e.g., heart rate) on or off and see the choice reflected in the exported file.
 - [ ] Users can remove individual files from the queue before exporting.
 - [ ] When 2 or more files are loaded, exporting merges them into a single spec-compliant downloadable file (not automatically on upload) while preserving paused gaps between them.
-- [ ] Default export format matches the first loaded input file, uses an automatically generated filename, and preserves all enabled sensor streams supported by the target format.
+- [ ] Default export format matches the first loaded input file, generates default filenames that can be edited inline (preserving the format extension), and preserves all enabled sensor streams supported by the target format.
 - [ ] Lossy format conversions display a confirmation step explaining what data will be dropped before download.
 - [ ] Users can switch between metric (`km`/`m`) and imperial (`mi`/`ft`) units.
 - [ ] Output `.fit`, `.gpx`, and `.tcx` files comply with their respective format specifications.

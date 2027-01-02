@@ -268,6 +268,81 @@ export function stripExtension(filename: string): string {
   return String(filename || 'activity').replace(/\.[^.]+$/, '') || 'activity';
 }
 
+const MAX_EXPORT_BASENAME_LENGTH = 180;
+const WINDOWS_RESERVED_BASENAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+const ACTIVITY_EXT_SUFFIX_RE = /\.(?:fit|gpx|tcx)$/i;
+
+/**
+ * Sanitize a user-entered export base name so downloaded files and ZIP entries
+ * remain valid across macOS, Windows, and Linux.
+ * Returns an empty string when the input is empty or contains no valid filename
+ * characters so callers can revert to the previous/default name.
+ */
+export function sanitizeExportBaseName(raw: string): string {
+  let name = String(raw ?? '');
+
+  // Replace whitespace control characters with spaces and strip other ASCII control chars.
+  // eslint-disable-next-line no-control-regex
+  name = name.replace(/[\t\r\n]+/g, ' ').replace(/[\u0000-\u001f\u007f]+/g, '');
+  name = name.trim();
+
+  // Strip an accidentally typed activity extension (.fit, .gpx, .tcx).
+  name = name.replace(ACTIVITY_EXT_SUFFIX_RE, '');
+
+  // Remove leading/trailing whitespace, dots, and OS-disallowed filename characters.
+  name = name.replace(/^[\s.<>:"/\\|?*]+|[\s.<>:"/\\|?*]+$/g, '');
+  if (name.length === 0) return '';
+
+  // Replace remaining internal invalid filename characters with underscores.
+  name = name.replace(/\s*[<>:"/\\|?*]+\s*/g, '_');
+
+  // Collapse consecutive spaces and strip any trailing/leading dots or whitespace.
+  name = name.replace(/\s+/g, ' ').replace(/^[.\s]+|[.\s]+$/g, '');
+  if (name.length === 0) return '';
+
+  // Keep filenames well within cross-OS path component byte/character limits.
+  if (name.length > MAX_EXPORT_BASENAME_LENGTH) {
+    name = name.slice(0, MAX_EXPORT_BASENAME_LENGTH).replace(/[.\s]+$/g, '');
+    if (name.length === 0) return '';
+  }
+
+  // Avoid Windows reserved device names (including dotted forms like CON.foo).
+  const firstSegment = name.split('.')[0];
+  if (WINDOWS_RESERVED_BASENAME_RE.test(firstSegment)) {
+    name = `${name}_`;
+  }
+
+  return name;
+}
+
+/**
+ * Ensure a filename is unique within a set of already-claimed filenames
+ * (checked case-insensitively for Windows/macOS archive compatibility),
+ * appending `_2`, `_3`, ... before the extension on collision.
+ */
+export function deduplicateFilename(
+  rawName: string,
+  seenLower: Set<string>,
+): string {
+  const clean = rawName.replace(/[\\/]+/g, '_').trim() || 'activity.fit';
+  const lower = clean.toLowerCase();
+  if (!seenLower.has(lower)) {
+    seenLower.add(lower);
+    return clean;
+  }
+  const dotIdx = clean.lastIndexOf('.');
+  const stem = dotIdx > 0 ? clean.slice(0, dotIdx) : clean;
+  const ext = dotIdx > 0 ? clean.slice(dotIdx) : '';
+  let counter = 2;
+  let candidate = `${stem}_${counter}${ext}`;
+  while (seenLower.has(candidate.toLowerCase())) {
+    counter++;
+    candidate = `${stem}_${counter}${ext}`;
+  }
+  seenLower.add(candidate.toLowerCase());
+  return candidate;
+}
+
 export function formatDistance(
   meters: number,
   imperial = false,
