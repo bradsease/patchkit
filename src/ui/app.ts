@@ -10,6 +10,7 @@ import {
   formatDistance,
   formatDuration,
   formatFileSize,
+  formatListEn,
   isActivityFormat,
   isStreamKey,
   sanitizeExportBaseName,
@@ -127,14 +128,6 @@ function plural(
   pluralWord = `${singular}s`,
 ): string {
   return `${n} ${n === 1 ? singular : pluralWord}`;
-}
-
-function formatListEn(keys: readonly StreamKey[]): string {
-  const words = keys.map((k) => STREAM_LABELS[k].toLowerCase());
-  if (words.length === 0) return '';
-  if (words.length === 1) return words[0];
-  if (words.length === 2) return `${words[0]} and ${words[1]}`;
-  return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
 }
 
 function yieldToBrowser(): Promise<void> {
@@ -1205,7 +1198,7 @@ export function initApp(): void {
     const lossWarnings: string[] = [];
     if (lost.length > 0) {
       lossWarnings.push(
-        `This ${state.exportFormat} export will leave out ${formatListEn(lost)}.`,
+        `This ${state.exportFormat} export will leave out ${formatListEn(lost.map((k) => STREAM_LABELS[k].toLowerCase()))}.`,
       );
     }
     for (const notice of p.formatNotices) {

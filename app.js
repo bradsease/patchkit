@@ -36,6 +36,36 @@ const FORMAT_SUPPORTED_STREAMS = {
 };
 const METERS_PER_MILE = 1609.344;
 const FEET_PER_METER = 3.280839895;
+const FALLBACK_EPOCH_MS = Date.UTC(2020, 0, 1, 0, 0, 0);
+
+function hasFiniteTime(p) {
+  return p.time !== null && Number.isFinite(p.time);
+}
+function ensurePointTimestamps(points) {
+  if (!points.some(hasFiniteTime)) {
+    return points.map((p, idx) => ({
+      ...p,
+      time: FALLBACK_EPOCH_MS + idx * 1000,
+    }));
+  }
+  // Fill any isolated missing timestamps monotonically
+  let last = points.find(hasFiniteTime)?.time ?? FALLBACK_EPOCH_MS;
+  return points.map((p, idx) => {
+    if (hasFiniteTime(p)) {
+      last = p.time;
+      return p;
+    }
+    const syn = idx === 0 ? last : last + 1000;
+    last = syn;
+    return { ...p, time: syn };
+  });
+}
+function formatListEn(items) {
+  if (items.length === 0) return '';
+  if (items.length === 1) return items[0];
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
 
 // Earth radius in meters (WGS84 mean)
 const EARTH_RADIUS_M = 6371008.8;
@@ -286,11 +316,11 @@ function mapCanonicalSportToFit(sport) {
   if (s === 'hiking' || s === 'hike') return 17;
   return 0;
 }
-return { STREAM_KEYS, STREAM_LABELS, FORMAT_INFO, FORMAT_SUPPORTED_STREAMS, METERS_PER_MILE, FEET_PER_METER, isStreamKey, isActivityFormat, isSalvageReason, haversineMeters, computeActiveDurationMs, stripExtension, sanitizeExportBaseName, deduplicateFilename, formatDistance, distanceNumber, formatElevation, formatDuration, formatGapDuration, formatClockTime, formatFileSize, mapSportToTcx, mapCanonicalSportToFit };
+return { STREAM_KEYS, STREAM_LABELS, FORMAT_INFO, FORMAT_SUPPORTED_STREAMS, METERS_PER_MILE, FALLBACK_EPOCH_MS, ensurePointTimestamps, formatListEn, isStreamKey, isActivityFormat, isSalvageReason, haversineMeters, computeActiveDurationMs, stripExtension, sanitizeExportBaseName, deduplicateFilename, formatDistance, distanceNumber, formatElevation, formatDuration, formatGapDuration, formatClockTime, formatFileSize, mapSportToTcx, mapCanonicalSportToFit };
 })();
 
 __modules["src/formats/xml-util.ts"] = (() => {
-// Zero-dependency XML escaping helper for GPX and TCX encoders.
+// Zero-dependency XML escaping and formatting helpers for GPX and TCX encoders.
 function escapeXml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -299,7 +329,25 @@ function escapeXml(str) {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
 }
-return { escapeXml };
+function formatIsoUtc(ms) {
+  return new Date(ms).toISOString().replace(/\.000Z$/, 'Z');
+}
+function clampLat(lat) {
+  return Math.max(-90, Math.min(90, lat));
+}
+function clampLon(lon) {
+  // GPX 1.1 / TCX XSD: longitude minInclusive=-180.0, maxExclusive=180.0
+  if (lon >= 180 || lon < -180) return -180;
+  return lon;
+}
+function formatIntField(val, rawVal, keepRawFloat, min, max) {
+  if (keepRawFloat && rawVal !== undefined) {
+    return String(rawVal);
+  }
+  const n = Math.round(val);
+  return String(Math.max(min, Math.min(max, n)));
+}
+return { escapeXml, formatIsoUtc, clampLat, clampLon, formatIntField };
 })();
 
 __modules["src/formats/fit-constants.ts"] = (() => {
@@ -375,7 +423,7 @@ function msToFitTimestamp(ms) {
   if (sec < 0) return 0;
   return sec >>> 0;
 }
-return { FIT_EPOCH_SEC, DEG_TO_SEMICIRCLE, MESG_NUM, BASE_TYPE, fitCrc16, msToFitTimestamp };
+return { DEG_TO_SEMICIRCLE, MESG_NUM, BASE_TYPE, fitCrc16, msToFitTimestamp };
 })();
 
 __modules["src/formats/wasm-binary.ts"] = (() => {
@@ -855,31 +903,7 @@ return { warmupWasm, parseFit, parseGpx, parseTcx };
 
 __modules["src/formats/gpx-encoder.ts"] = (() => {
 // Spec-compliant GPX 1.1 XML encoder (specs/gpx/gpx-1.1.xsd & TrackPointExtensionv1.xsd)
-const { escapeXml } = __req("src/formats/xml-util.ts");
-function formatIsoUtc(ms) {
-  const d = new Date(ms);
-  return d.toISOString().replace(/\.000Z$/, 'Z');
-}
-
-function clampLat(lat) {
-  return Math.max(-90, Math.min(90, lat));
-}
-
-function clampLon(lon) {
-  // GPX 1.1 XSD: longitudeType minInclusive=-180.0, maxExclusive=180.0
-  if (lon >= 180) return -180;
-  if (lon < -180) return -180;
-  return lon;
-}
-
-function formatIntField(val, rawVal, keepRawFloat, min, max) {
-  if (keepRawFloat && rawVal !== undefined) {
-    return String(rawVal);
-  }
-  const n = Math.round(val);
-  return String(Math.max(min, Math.min(max, n)));
-}
-
+const { clampLat, clampLon, escapeXml, formatIntField, formatIsoUtc } = __req("src/formats/xml-util.ts");
 /**
  * Encode a merged/processed activity into a GPX 1.1 XML string.
  */
@@ -1026,58 +1050,8 @@ return { encodeGpx };
 
 __modules["src/formats/tcx-encoder.ts"] = (() => {
 // Spec-compliant TCX v2 XML encoder (specs/tcx/TrainingCenterDatabasev2.xsd & ActivityExtensionv2.xsd)
-const { mapSportToTcx } = __req("src/model/activity.ts");
-const { escapeXml } = __req("src/formats/xml-util.ts");
-const FALLBACK_EPOCH_MS = Date.UTC(2020, 0, 1, 0, 0, 0);
-
-function formatIsoUtc(ms) {
-  return new Date(ms).toISOString().replace(/\.000Z$/, 'Z');
-}
-
-function clampLat(lat) {
-  return Math.max(-90, Math.min(90, lat));
-}
-
-function clampLon(lon) {
-  // TCX XSD: DegreesLongitude_t minInclusive=-180.0, maxExclusive=180.0
-  if (lon >= 180) return -180;
-  if (lon < -180) return -180;
-  return lon;
-}
-
-function formatIntField(val, rawVal, keepRawFloat, min, max) {
-  if (keepRawFloat && rawVal !== undefined) {
-    return String(rawVal);
-  }
-  const n = Math.round(val);
-  return String(Math.max(min, Math.min(max, n)));
-}
-
-function hasFiniteTime(p) {
-  return p.time !== null && Number.isFinite(p.time);
-}
-
-function ensurePointTimestamps(points) {
-  const hasAny = points.some(hasFiniteTime);
-  if (hasAny) {
-    // Fill any isolated missing timestamps monotonically
-    let last = points.find(hasFiniteTime)?.time ?? FALLBACK_EPOCH_MS;
-    return points.map((p, idx) => {
-      if (hasFiniteTime(p)) {
-        last = p.time;
-        return p;
-      }
-      const synthetic = idx === 0 ? last : last + 1000;
-      last = synthetic;
-      return { ...p, time: synthetic };
-    });
-  }
-  return points.map((p, idx) => ({
-    ...p,
-    time: FALLBACK_EPOCH_MS + idx * 1000,
-  }));
-}
-
+const { FALLBACK_EPOCH_MS, ensurePointTimestamps, mapSportToTcx } = __req("src/model/activity.ts");
+const { clampLat, clampLon, escapeXml, formatIntField, formatIsoUtc } = __req("src/formats/xml-util.ts");
 function computeLapStats(lapPts, lapMeta, includeCal, keepRawFloat) {
   let hrSum = 0;
   let hrCount = 0;
@@ -1470,9 +1444,8 @@ return { encodeTcx };
 
 __modules["src/formats/fit-encoder.ts"] = (() => {
 // Spec-compliant FIT binary encoder (specs/fit/protocol.html, activity-file-type.html, Profile.xlsx)
-const { mapCanonicalSportToFit } = __req("src/model/activity.ts");
+const { FALLBACK_EPOCH_MS, ensurePointTimestamps, mapCanonicalSportToFit } = __req("src/model/activity.ts");
 const { BASE_TYPE, DEG_TO_SEMICIRCLE, MESG_NUM, fitCrc16, msToFitTimestamp } = __req("src/formats/fit-constants.ts");
-const FALLBACK_EPOCH_MS = Date.UTC(2020, 0, 1, 0, 0, 0);
 const textEncoder = new TextEncoder();
 
 class ByteBuilder {
@@ -1638,30 +1611,6 @@ function writeData(out, localNum, fields, values) {
   for (let i = 0; i < fields.length; i++) {
     writeFieldVal(out, fields[i], values[i] ?? null);
   }
-}
-
-function hasFiniteTime(p) {
-  return p.time !== null && Number.isFinite(p.time);
-}
-
-function ensurePointTimestamps(points) {
-  const hasAny = points.some(hasFiniteTime);
-  if (hasAny) {
-    let last = points.find(hasFiniteTime)?.time ?? FALLBACK_EPOCH_MS;
-    return points.map((p, idx) => {
-      if (hasFiniteTime(p)) {
-        last = p.time;
-        return p;
-      }
-      const syn = idx === 0 ? last : last + 1000;
-      last = syn;
-      return { ...p, time: syn };
-    });
-  }
-  return points.map((p, idx) => ({
-    ...p,
-    time: FALLBACK_EPOCH_MS + idx * 1000,
-  }));
 }
 
 function computeSummaryStats(pts, includeEle) {
@@ -2367,6 +2316,7 @@ function detectExtension(filename) {
   const match = /\.([^.]+)$/.exec(String(filename || ''));
   return match ? match[1].toUpperCase() : '';
 }
+
 function isSupportedExtension(ext) {
   return isActivityFormat(ext);
 }
@@ -2442,7 +2392,7 @@ function encodeActivityFile(activity, format, options = {}) {
     byteLength: new TextEncoder().encode(xml).length,
   };
 }
-return { parseFit: parseFit, parseGpx: parseGpx, parseTcx: parseTcx, warmupWasm: warmupWasm, encodeFit: encodeFit, encodeGpx: encodeGpx, encodeTcx: encodeTcx, createZipArchive: createZipArchive, detectExtension, isSupportedExtension, parseActivityFile, encodeActivityFile };
+return { parseFit: parseFit, parseGpx: parseGpx, parseTcx: parseTcx, warmupWasm: warmupWasm, encodeFit: encodeFit, encodeGpx: encodeGpx, encodeTcx: encodeTcx, createZipArchive: createZipArchive, parseActivityFile, encodeActivityFile };
 })();
 
 __modules["src/engine/repairs.ts"] = (() => {
@@ -2454,7 +2404,7 @@ __modules["src/engine/repairs.ts"] = (() => {
 //  4. Invalid heart rate readings: 0 bpm, < 30 bpm, or > 250 bpm ('heart')
 //  5. Elevation spikes and cold-start altitude glitches ('elevation')
 //  6. Salvaged corrupt or truncated FIT files ('salvage')
-const { computeActiveDurationMs, formatDistance, formatElevation, haversineMeters } = __req("src/model/activity.ts");
+const { computeActiveDurationMs, formatDistance, formatElevation, formatListEn, haversineMeters } = __req("src/model/activity.ts");
 function isRequiredIssue(issue) {
   return issue.type === 'salvage';
 }
@@ -2473,6 +2423,7 @@ const LOCAL_SLOPE_WINDOW = 4; // number of clean neighbor steps used to estimate
 const SETTLING_DETRENDED_MPS = 5; // rapid convergence tail relative to settled slope
 const MIN_SETTLING_DELTA_M = 5;
 const MIN_TIMELESS_SPIKE_GRADE = 3.0; // >300% vertical wall when timestamps are unavailable or non-advancing
+
 function isInvalidHeartRate(hr) {
   return (
     hr !== null &&
@@ -3543,13 +3494,6 @@ function detectElevationSpikes(activity) {
   };
 }
 
-function formatListEn(items) {
-  if (items.length === 0) return '';
-  if (items.length === 1) return items[0];
-  if (items.length === 2) return `${items[0]} and ${items[1]}`;
-  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
-}
-
 function describeSalvageReasons(reasons) {
   const phrases = [];
   const hasCrc =
@@ -4164,7 +4108,7 @@ function applyRepairsToActivity(activity, issues, selectedRepairIds) {
       fixNumber === null && activity.floatFindings.length > 0,
   };
 }
-return { isRequiredIssue, MIN_VALID_HR_BPM, MAX_VALID_HR_BPM, MIN_ELE_SPIKE_M, MIN_DETRENDED_IMPULSE_MPS, isInvalidHeartRate, detectGpsSpikes, detectDuplicatePoints, detectInvalidHeartRate, detectElevationSpikes, detectIssues, applyRepairsToActivity };
+return { isRequiredIssue, detectIssues, applyRepairsToActivity };
 })();
 
 __modules["src/engine/pipeline.ts"] = (() => {
@@ -4312,9 +4256,7 @@ function analyzeFilePairs(repairedFiles) {
         conflictMessage = `${next.filename} starts earlier than ${prev.filename}. They will be ordered by timestamp when joined, or you can assign them to separate activities in Trim & Join.`;
       } else {
         type = 'overlap';
-        const overlapStr = formatGapDuration(-gapMs);
-        label = `${overlapStr} overlap`;
-        conflictMessage = `${next.filename} starts ${overlapStr} before ${prev.filename} ends. You can trim each file independently in Trim & Join, or export them as separate activities.`;
+        label = `${formatGapDuration(-gapMs)} overlap`;
       }
     }
 
@@ -4719,77 +4661,53 @@ function computeOutputActivity(
         label = `${formatGapDuration(ovMs)} overlap`;
         midpointTime = Math.round((overlapStartTime + overlapEndTime) / 2);
 
-        if (prevRef !== undefined && prev.canTrimByDistance) {
-          const candPrevEnd = findDistanceAtTime(
-            prevRef.file.points,
-            overlapStartTime,
-            prev.totalDistance,
-            'before',
-          );
-          if (candPrevEnd >= prev.trimStart + prev.minRetainedMeters - 1e-3) {
-            overlapPrevEndDist = candPrevEnd;
+        const applyOverlapSide = (slice, ref, side) => {
+          if (
+            ref === undefined ||
+            !slice.canTrimByDistance ||
+            overlapStartTime === null ||
+            overlapEndTime === null ||
+            midpointTime === null
+          ) {
+            return { edgeDist: null, midDist: null };
           }
-          const candMidPrev = findDistanceAtTime(
-            prevRef.file.points,
-            midpointTime,
-            prev.totalDistance,
-            'before',
-          );
-          if (candMidPrev >= prev.trimStart + prev.minRetainedMeters - 1e-3) {
-            midpointPrevDist = candMidPrev;
-          }
+          const pts = ref.file.points;
+          const total = slice.totalDistance;
+          const edgeTime = side === 'prev' ? overlapStartTime : overlapEndTime;
+          const mode = side === 'prev' ? 'before' : 'after';
+          const fits = (d) =>
+            side === 'prev'
+              ? d >= slice.trimStart + slice.minRetainedMeters - 1e-3
+              : d <= slice.trimEnd - slice.minRetainedMeters + 1e-3;
+          const candEdge = findDistanceAtTime(pts, edgeTime, total, mode);
+          const candMid = findDistanceAtTime(pts, midpointTime, total, mode);
           const spanStart = findDistanceAtTime(
-            prevRef.file.points,
+            pts,
             overlapStartTime,
-            prev.totalDistance,
+            total,
             'exact',
           );
           const spanEnd = findDistanceAtTime(
-            prevRef.file.points,
+            pts,
             overlapEndTime,
-            prev.totalDistance,
+            total,
             'exact',
           );
           if (spanEnd > spanStart) {
-            prev.overlapSpans.push({ startDist: spanStart, endDist: spanEnd });
+            slice.overlapSpans.push({ startDist: spanStart, endDist: spanEnd });
           }
-        }
+          return {
+            edgeDist: fits(candEdge) ? candEdge : null,
+            midDist: fits(candMid) ? candMid : null,
+          };
+        };
 
-        if (nextRef !== undefined && next.canTrimByDistance) {
-          const candNextStart = findDistanceAtTime(
-            nextRef.file.points,
-            overlapEndTime,
-            next.totalDistance,
-            'after',
-          );
-          if (candNextStart <= next.trimEnd - next.minRetainedMeters + 1e-3) {
-            overlapNextStartDist = candNextStart;
-          }
-          const candMidNext = findDistanceAtTime(
-            nextRef.file.points,
-            midpointTime,
-            next.totalDistance,
-            'after',
-          );
-          if (candMidNext <= next.trimEnd - next.minRetainedMeters + 1e-3) {
-            midpointNextDist = candMidNext;
-          }
-          const spanStart = findDistanceAtTime(
-            nextRef.file.points,
-            overlapStartTime,
-            next.totalDistance,
-            'exact',
-          );
-          const spanEnd = findDistanceAtTime(
-            nextRef.file.points,
-            overlapEndTime,
-            next.totalDistance,
-            'exact',
-          );
-          if (spanEnd > spanStart) {
-            next.overlapSpans.push({ startDist: spanStart, endDist: spanEnd });
-          }
-        }
+        const prevOv = applyOverlapSide(prev, prevRef, 'prev');
+        overlapPrevEndDist = prevOv.edgeDist;
+        midpointPrevDist = prevOv.midDist;
+        const nextOv = applyOverlapSide(next, nextRef, 'next');
+        overlapNextStartDist = nextOv.edgeDist;
+        midpointNextDist = nextOv.midDist;
       }
     }
 
@@ -5014,17 +4932,14 @@ function computeOutputActivity(
 }
 
 /**
- * Compute full derived workspace state from current inputs.
- * Supports both legacy single-trim callers (trimStart/trimEnd) and the
- * multi-activity pull-in slice model (activities).
+ * Compute full derived workspace state from current inputs using the
+ * multi-activity pull-in slice model.
  */
 function computePipeline({
   previous,
   loadedFiles,
   selectedRepairIds,
   disabledStreams,
-  trimStart = 0,
-  trimEnd = Infinity,
   activities: activitiesInput,
   exportFormat,
 }) {
@@ -5036,32 +4951,17 @@ function computePipeline({
       pairs: [],
       conflicts: [],
       totalDistance: 0,
-      minRetainedMeters: 0,
-      trimStart: 0,
-      trimEnd: 0,
       keptDistance: 0,
       exportDistance: 0,
       availableStreams: [],
       activeStreams: [],
       lostStreams: [],
       formatNotices: [],
-      hasGps: false,
-      hasTimestamps: false,
-      canTrimByDistance: false,
-      elevationProfile: null,
       fileElevationProfiles: {},
-      boundariesInTrim: [],
-      keptPoints: [],
-      keptLaps: [],
-      outputFilename: '',
       zipFilename: '',
-      estimatedBytes: 0,
       totalEstimatedBytes: 0,
-      exportActivity: null,
-      hasUnrepairedFloats: false,
       activities: [],
       nonEmptyActivities: [],
-      hasAnyOverlap: false,
     };
   }
 
@@ -5139,550 +5039,186 @@ function computePipeline({
   const baseFirst = stripExtension(repairedFiles[0].filename);
   const zipFilename = `${baseFirst}_activities.zip`;
 
-  // 4A. Multi-activity mode (new Pull-in Activity Cards UI)
-  if (activitiesInput !== undefined) {
-    const nonEmptyInputCount = activitiesInput.filter((a) =>
-      a.slices.some((s) => repairedById.has(s.fileId)),
-    ).length;
+  // 4. Evaluate output activities, deduplicate filenames, and populate snap targets
+  const nonEmptyInputCount = activitiesInput.filter((a) =>
+    a.slices.some((s) => repairedById.has(s.fileId)),
+  ).length;
 
-    let nonEmptyIdx = 0;
-    const computedActivities = activitiesInput.map((actIn) => {
-      const hasValid = actIn.slices.some((s) => repairedById.has(s.fileId));
-      const idxForName = hasValid ? nonEmptyIdx++ : 0;
-      return computeOutputActivity(
-        actIn,
-        idxForName,
-        Math.max(1, nonEmptyInputCount),
-        repairedById,
-        disabledStreams,
-        format,
-      );
-    });
-
-    const nonEmptyActivities = computedActivities.filter(
-      (a) => a.slices.length > 0,
+  let nonEmptyIdx = 0;
+  const computedActivities = activitiesInput.map((actIn) => {
+    const hasValid = actIn.slices.some((s) => repairedById.has(s.fileId));
+    const idxForName = hasValid ? nonEmptyIdx++ : 0;
+    return computeOutputActivity(
+      actIn,
+      idxForName,
+      Math.max(1, nonEmptyInputCount),
+      repairedById,
+      disabledStreams,
+      format,
     );
+  });
 
-    // Deterministically deduplicate colliding output filenames across exported activities
-    // so preview rows, individual downloads, and ZIP entries match exactly.
-    const seenFilenames = new Set();
-    for (const act of nonEmptyActivities) {
-      const uniqueFilename = deduplicateFilename(
-        act.outputFilename,
-        seenFilenames,
-      );
-      act.outputFilename = uniqueFilename;
-      act.outputBaseName = stripExtension(uniqueFilename);
-    }
+  const nonEmptyActivities = computedActivities.filter(
+    (a) => a.slices.length > 0,
+  );
 
-    // Populate magnetic snap targets from overlaid same-file slices and same-activity handoffs
-    for (const act of computedActivities) {
-      for (const sl of act.slices) {
-        if (!sl.canTrimByDistance || sl.totalDistance <= 0) continue;
-        const targets = [];
+  // Deterministically deduplicate colliding output filenames across exported activities
+  // so preview rows, individual downloads, and ZIP entries match exactly.
+  const seenFilenames = new Set();
+  for (const act of nonEmptyActivities) {
+    const uniqueFilename = deduplicateFilename(
+      act.outputFilename,
+      seenFilenames,
+    );
+    act.outputFilename = uniqueFilename;
+    act.outputBaseName = stripExtension(uniqueFilename);
+  }
 
-        // 1. Overlaid boundaries from any other slice referencing the same input file
-        for (const otherAct of computedActivities) {
-          for (const otherSl of otherAct.slices) {
-            if (otherSl.id === sl.id || otherSl.fileId !== sl.fileId) continue;
-            if (
-              otherSl.trimStart > 0.01 &&
-              otherSl.trimStart < sl.totalDistance - 0.01
-            ) {
+  // Populate magnetic snap targets from overlaid same-file slices and same-activity handoffs
+  for (const act of computedActivities) {
+    for (const sl of act.slices) {
+      if (!sl.canTrimByDistance || sl.totalDistance <= 0) continue;
+      const targets = [];
+
+      // 1. Overlaid boundaries from any other slice referencing the same input file
+      for (const otherAct of computedActivities) {
+        for (const otherSl of otherAct.slices) {
+          if (otherSl.id === sl.id || otherSl.fileId !== sl.fileId) continue;
+          if (
+            otherSl.trimStart > 0.01 &&
+            otherSl.trimStart < sl.totalDistance - 0.01
+          ) {
+            targets.push({
+              meters: otherSl.trimStart,
+              side: 'both',
+              kind: 'same-file',
+            });
+          }
+          if (
+            otherSl.trimEnd > 0.01 &&
+            otherSl.trimEnd < sl.totalDistance - 0.01
+          ) {
+            targets.push({
+              meters: otherSl.trimEnd,
+              side: 'both',
+              kind: 'same-file',
+            });
+          }
+        }
+      }
+
+      // 2. Time-aligned boundaries from other files inside the same activity
+      const ref = repairedById.get(sl.fileId);
+      if (
+        ref !== undefined &&
+        sl.hasTimestamps &&
+        sl.fileStartTime !== null &&
+        sl.fileEndTime !== null
+      ) {
+        for (const otherSl of act.slices) {
+          if (
+            otherSl.id === sl.id ||
+            otherSl.fileId === sl.fileId ||
+            !otherSl.hasTimestamps
+          ) {
+            continue;
+          }
+          if (
+            otherSl.startTime !== null &&
+            otherSl.startTime > sl.fileStartTime &&
+            otherSl.startTime < sl.fileEndTime
+          ) {
+            const handoffEnd = findDistanceAtTime(
+              ref.file.points,
+              otherSl.startTime,
+              sl.totalDistance,
+              'before',
+            );
+            if (handoffEnd > 0.01 && handoffEnd < sl.totalDistance - 0.01) {
               targets.push({
-                meters: otherSl.trimStart,
-                side: 'both',
-                kind: 'same-file',
+                meters: handoffEnd,
+                side: 'end',
+                kind: 'handoff',
               });
             }
-            if (
-              otherSl.trimEnd > 0.01 &&
-              otherSl.trimEnd < sl.totalDistance - 0.01
-            ) {
+          }
+          if (
+            otherSl.endTime !== null &&
+            otherSl.endTime > sl.fileStartTime &&
+            otherSl.endTime < sl.fileEndTime
+          ) {
+            const handoffStart = findDistanceAtTime(
+              ref.file.points,
+              otherSl.endTime,
+              sl.totalDistance,
+              'after',
+            );
+            if (handoffStart > 0.01 && handoffStart < sl.totalDistance - 0.01) {
               targets.push({
-                meters: otherSl.trimEnd,
-                side: 'both',
-                kind: 'same-file',
+                meters: handoffStart,
+                side: 'start',
+                kind: 'handoff',
               });
             }
           }
         }
-
-        // 2. Time-aligned boundaries from other files inside the same activity
-        const ref = repairedById.get(sl.fileId);
-        if (
-          ref !== undefined &&
-          sl.hasTimestamps &&
-          sl.fileStartTime !== null &&
-          sl.fileEndTime !== null
-        ) {
-          for (const otherSl of act.slices) {
-            if (
-              otherSl.id === sl.id ||
-              otherSl.fileId === sl.fileId ||
-              !otherSl.hasTimestamps
-            ) {
-              continue;
-            }
-            if (
-              otherSl.startTime !== null &&
-              otherSl.startTime > sl.fileStartTime &&
-              otherSl.startTime < sl.fileEndTime
-            ) {
-              const handoffEnd = findDistanceAtTime(
-                ref.file.points,
-                otherSl.startTime,
-                sl.totalDistance,
-                'before',
-              );
-              if (handoffEnd > 0.01 && handoffEnd < sl.totalDistance - 0.01) {
-                targets.push({
-                  meters: handoffEnd,
-                  side: 'end',
-                  kind: 'handoff',
-                });
-              }
-            }
-            if (
-              otherSl.endTime !== null &&
-              otherSl.endTime > sl.fileStartTime &&
-              otherSl.endTime < sl.fileEndTime
-            ) {
-              const handoffStart = findDistanceAtTime(
-                ref.file.points,
-                otherSl.endTime,
-                sl.totalDistance,
-                'after',
-              );
-              if (
-                handoffStart > 0.01 &&
-                handoffStart < sl.totalDistance - 0.01
-              ) {
-                targets.push({
-                  meters: handoffStart,
-                  side: 'start',
-                  kind: 'handoff',
-                });
-              }
-            }
-          }
-        }
-
-        sl.snapTargets = targets;
       }
-    }
 
-    // Union streams across active slices (or all loaded files if no slices yet)
-    const availableSet = new Set();
-    if (nonEmptyActivities.length > 0) {
-      for (const act of nonEmptyActivities) {
-        for (const st of act.availableStreams) availableSet.add(st);
-      }
-    } else {
-      for (const f of repairedFiles) {
-        for (const st of f.availableStreams) availableSet.add(st);
-      }
-    }
-    const availableStreams = STREAM_KEYS.filter((k) => availableSet.has(k));
-    const activeStreams = availableStreams.filter(
-      (k) => !disabledStreams.has(k),
-    );
-    const supported = FORMAT_SUPPORTED_STREAMS[format];
-    const lostStreams = activeStreams.filter((k) => !supported.has(k));
-
-    const noticeSet = new Set();
-    for (const act of nonEmptyActivities) {
-      for (const n of act.formatNotices) noticeSet.add(n);
-    }
-
-    const totalKeptDistance = nonEmptyActivities.reduce(
-      (sum, a) => sum + a.keptDistance,
-      0,
-    );
-    const totalExportDistance = nonEmptyActivities.reduce(
-      (sum, a) => sum + a.exportDistance,
-      0,
-    );
-    const totalEstimatedBytes = nonEmptyActivities.reduce(
-      (sum, a) => sum + a.estimatedBytes,
-      0,
-    );
-    const hasAnyOverlap = nonEmptyActivities.some((a) => a.overlaps.length > 0);
-    const firstAct = nonEmptyActivities[0] ?? null;
-
-    return {
-      files: repairedEntries,
-      allIssues,
-      selectedFixCount,
-      pairs,
-      conflicts,
-      totalDistance: totalInputDistance,
-      minRetainedMeters: computeMinRetainedMeters(totalInputDistance),
-      trimStart: firstAct?.slices[0]?.trimStart ?? 0,
-      trimEnd: firstAct?.slices[0]?.trimEnd ?? totalInputDistance,
-      keptDistance: totalKeptDistance,
-      exportDistance: totalExportDistance,
-      availableStreams,
-      activeStreams,
-      lostStreams,
-      formatNotices: Array.from(noticeSet),
-      hasGps:
-        nonEmptyActivities.length > 0
-          ? nonEmptyActivities.some((a) => a.hasGps)
-          : repairedFiles.some((f) => f.hasGps),
-      hasTimestamps:
-        nonEmptyActivities.length > 0
-          ? nonEmptyActivities.some((a) => a.hasTimestamps)
-          : repairedFiles.some((f) => f.hasTimestamps),
-      canTrimByDistance: repairedFiles.some(
-        (f) => f.totalDistance > 0 && f.points.length >= 2,
-      ),
-      elevationProfile: fileElevationProfiles[repairedFiles[0].id] ?? null,
-      fileElevationProfiles,
-      boundariesInTrim: pairs,
-      keptPoints: firstAct?.exportActivity?.points ?? [],
-      keptLaps: firstAct?.exportActivity?.laps ?? [],
-      outputFilename: firstAct?.outputFilename ?? '',
-      zipFilename,
-      estimatedBytes: firstAct?.estimatedBytes ?? 0,
-      totalEstimatedBytes,
-      exportActivity: firstAct?.exportActivity ?? null,
-      hasUnrepairedFloats: nonEmptyActivities.some(
-        (a) => a.hasUnrepairedFloats,
-      ),
-      activities: computedActivities,
-      nonEmptyActivities,
-      hasAnyOverlap,
-    };
-  }
-
-  // 4B. Legacy combined-timeline mode (backwards-compatible for single trimStart/trimEnd callers)
-  const combinedPoints = [];
-  const combinedLaps = [];
-  let distanceOffset = 0;
-  let globalSegIndex = 0;
-
-  for (let fIdx = 0; fIdx < repairedFiles.length; fIdx++) {
-    const file = repairedFiles[fIdx];
-    const pts = file.points;
-    let lastLocalSeg = null;
-
-    for (let pIdx = 0; pIdx < pts.length; pIdx++) {
-      const pt = pts[pIdx];
-      if (pIdx > 0 && pt.segIndex !== lastLocalSeg) {
-        globalSegIndex++;
-      }
-      lastLocalSeg = pt.segIndex;
-      combinedPoints.push({
-        ...pt,
-        dist: distanceOffset + (pt.dist ?? 0),
-        segIndex: globalSegIndex,
-        fileIndex: fIdx,
-      });
-    }
-
-    if (pts.length > 0) {
-      globalSegIndex++;
-    }
-
-    const fileLaps =
-      file.laps.length > 0
-        ? file.laps
-        : pts.length > 0
-          ? [
-              {
-                startTime: file.startTime,
-                endTime: file.endTime,
-                totalElapsedTime:
-                  file.elapsedMs !== null ? file.elapsedMs / 1000 : 0,
-                totalTimerTime:
-                  file.durationMs !== null ? file.durationMs / 1000 : 0,
-                totalDistance: file.totalDistance,
-                calories: file.totalCalories,
-                intensity: 'Active',
-                trigger: 'Manual',
-              },
-            ]
-          : [];
-
-    for (const lap of fileLaps) {
-      combinedLaps.push({ ...lap, fileIndex: fIdx });
-    }
-
-    distanceOffset += file.totalDistance || 0;
-  }
-
-  const totalDistance = distanceOffset;
-  const minRetainedMeters = computeMinRetainedMeters(totalDistance);
-  const canTrimByDistance = totalDistance > 0 && combinedPoints.length >= 2;
-
-  let safeStart = Number.isFinite(trimStart) ? trimStart : 0;
-  let safeEnd = Number.isFinite(trimEnd) ? trimEnd : totalDistance;
-  if (!canTrimByDistance) {
-    safeStart = 0;
-    safeEnd = totalDistance;
-  } else {
-    safeStart = Math.max(
-      0,
-      Math.min(safeStart, totalDistance - minRetainedMeters),
-    );
-    safeEnd = Math.min(
-      totalDistance,
-      Math.max(safeEnd, safeStart + minRetainedMeters),
-    );
-  }
-  const keptDistance = Math.max(0, safeEnd - safeStart);
-
-  let keptPoints = combinedPoints;
-  const isTrimmed = canTrimmedRange(
-    canTrimByDistance,
-    safeStart,
-    safeEnd,
-    totalDistance,
-  );
-  if (isTrimmed) {
-    const eps = 1e-3;
-    keptPoints = combinedPoints.filter((pt) => {
-      const d = pt.dist ?? 0;
-      return d >= safeStart - eps && d <= safeEnd + eps;
-    });
-    if (keptPoints.length < 2 && combinedPoints.length >= 2) {
-      const nearestIdx = findNearestPointIndex(combinedPoints, safeStart);
-      const nextIdx = Math.min(combinedPoints.length - 1, nearestIdx + 1);
-      keptPoints =
-        nearestIdx === nextIdx
-          ? [
-              combinedPoints[Math.max(0, nearestIdx - 1)],
-              combinedPoints[nearestIdx],
-            ]
-          : [combinedPoints[nearestIdx], combinedPoints[nextIdx]];
+      sl.snapTargets = targets;
     }
   }
 
-  const baseKeptDist = keptPoints.length > 0 ? (keptPoints[0].dist ?? 0) : 0;
-  let exportPoints = keptPoints.map((pt) => ({
-    ...pt,
-    dist: Math.max(0, (pt.dist ?? 0) - baseKeptDist),
-  }));
-
-  if (repairedFiles.length > 1 && conflicts.length > 0) {
-    exportPoints = resolveTimestampConflicts(exportPoints);
-  }
-
-  const trimMinTime = exportPoints.find((p) => p.time !== null)?.time ?? null;
-  let trimMaxTime = null;
-  for (let i = exportPoints.length - 1; i >= 0; i--) {
-    const t = exportPoints[i].time;
-    if (t !== null) {
-      trimMaxTime = t;
-      break;
-    }
-  }
-
-  const keptFraction =
-    totalDistance > 0
-      ? Math.max(0, Math.min(1, keptDistance / totalDistance))
-      : 1;
-  const keptLaps = [];
-  for (const lap of combinedLaps) {
-    if (
-      trimMinTime !== null &&
-      trimMaxTime !== null &&
-      lap.startTime !== null &&
-      lap.endTime !== null
-    ) {
-      if (lap.endTime < trimMinTime || lap.startTime > trimMaxTime) continue;
-      const origSpan = Math.max(1, lap.endTime - lap.startTime);
-      const clampedStart = Math.max(lap.startTime, trimMinTime);
-      const clampedEnd = Math.min(lap.endTime, trimMaxTime);
-      const lapRatio = Math.max(
-        0,
-        Math.min(1, (clampedEnd - clampedStart) / origSpan),
-      );
-      keptLaps.push({
-        ...lap,
-        startTime: clampedStart,
-        endTime: clampedEnd,
-        calories:
-          lap.calories !== null ? Math.round(lap.calories * lapRatio) : null,
-      });
-    } else {
-      keptLaps.push({
-        ...lap,
-        calories:
-          lap.calories !== null
-            ? Math.round(lap.calories * keptFraction)
-            : null,
-      });
-    }
-  }
-
-  if (conflicts.length > 0 && keptLaps.length > 1) {
-    keptLaps.sort(
-      (a, b) => (a.startTime ?? Infinity) - (b.startTime ?? Infinity),
-    );
-  }
-
-  const exportDistance =
-    conflicts.length > 0 && exportPoints.length >= 2
-      ? Math.max(
-          0,
-          (exportPoints[exportPoints.length - 1].dist ?? 0) -
-            (exportPoints[0].dist ?? 0),
-        )
-      : keptDistance;
-
-  let totalCalories = null;
-  const rawCalSum = repairedFiles.reduce(
-    (acc, f) => acc + (f.totalCalories ?? 0),
-    0,
-  );
-  if (rawCalSum > 0) {
-    totalCalories = Math.round(rawCalSum * keptFraction);
-  }
-
+  // Union streams across active slices (or all loaded files if no slices yet)
   const availableSet = new Set();
-  for (const f of repairedFiles) {
-    for (const s of f.availableStreams) availableSet.add(s);
+  if (nonEmptyActivities.length > 0) {
+    for (const act of nonEmptyActivities) {
+      for (const st of act.availableStreams) availableSet.add(st);
+    }
+  } else {
+    for (const f of repairedFiles) {
+      for (const st of f.availableStreams) availableSet.add(st);
+    }
   }
   const availableStreams = STREAM_KEYS.filter((k) => availableSet.has(k));
   const activeStreams = availableStreams.filter((k) => !disabledStreams.has(k));
-
   const supported = FORMAT_SUPPORTED_STREAMS[format];
   const lostStreams = activeStreams.filter((k) => !supported.has(k));
 
-  const hasGps = repairedFiles.some((f) => f.hasGps);
-  const hasTimestamps = repairedFiles.some((f) => f.hasTimestamps);
-
-  const formatNotices = [];
-  if (!hasGps && format === 'GPX') {
-    formatNotices.push(
-      'GPX requires GPS coordinates. Indoor distance data is better preserved in FIT or TCX.',
-    );
-  }
-  if (!hasTimestamps && (format === 'FIT' || format === 'TCX')) {
-    formatNotices.push(
-      `${format} requires timestamps. Sequential placeholder timestamps will be added for compatibility.`,
-    );
-  }
-  if (conflicts.length > 0) {
-    formatNotices.push(
-      'Files with overlapping or out-of-order times will be sorted chronologically on export to keep timestamps valid.',
-    );
+  const noticeSet = new Set();
+  for (const act of nonEmptyActivities) {
+    for (const n of act.formatNotices) noticeSet.add(n);
   }
 
-  const boundariesInTrim = pairs.filter(
-    (p) => p.boundaryDistance > safeStart && p.boundaryDistance < safeEnd,
+  const totalKeptDistance = nonEmptyActivities.reduce(
+    (sum, a) => sum + a.keptDistance,
+    0,
   );
-
-  const elevationProfile = availableSet.has('elevation')
-    ? buildElevationProfile(combinedPoints, totalDistance)
-    : null;
-
-  const suffix = repairedFiles.length > 1 ? '_joined' : '_edited';
-  const outputBaseName =
-    sanitizeExportBaseName(`${baseFirst}${suffix}`) || 'activity';
-  const outputFilename = `${outputBaseName}.${format.toLowerCase()}`;
-
-  const primary = repairedFiles[0];
-  const hasUnrepairedFloats = repairedFiles.some((f) =>
-    Boolean(f.hasUnrepairedFloats),
+  const totalExportDistance = nonEmptyActivities.reduce(
+    (sum, a) => sum + a.exportDistance,
+    0,
   );
-  const exportActivity = {
-    name: repairedFiles.length > 1 ? `${baseFirst} (joined)` : primary.name,
-    sport: primary.sport,
-    fitSport: primary.fitSport,
-    fitSubSport: primary.fitSubSport,
-    points: exportPoints,
-    laps: keptLaps,
-    totalCalories,
-    startTime: trimMinTime,
-    endTime: trimMaxTime,
-    hasGps,
-    hasTimestamps,
-    hasUnrepairedFloats,
-    sourceMeta: {
-      ...primary.sourceMeta,
-    },
-  };
-
-  const hasSpeed = exportPoints.some(
-    (p) => p.speed !== null && Number.isFinite(p.speed),
+  const totalEstimatedBytes = nonEmptyActivities.reduce(
+    (sum, a) => sum + a.estimatedBytes,
+    0,
   );
-  const estimatedBytes = estimateExportSize(
-    exportPoints.length,
-    keptLaps.length,
-    activeStreams,
-    format,
-    hasGps,
-    hasSpeed,
-  );
-
-  const singleResult = {
-    id: 'activity-1',
-    index: 0,
-    slices: [],
-    transitions: [],
-    overlaps: [],
-    keptDistance,
-    exportDistance,
-    durationMs:
-      exportPoints.length >= 2
-        ? computeActiveDurationMs(
-            exportPoints,
-            trimMinTime !== null && trimMaxTime !== null
-              ? trimMaxTime - trimMinTime
-              : null,
-          )
-        : null,
-    startTime: trimMinTime,
-    endTime: trimMaxTime,
-    availableStreams,
-    activeStreams,
-    lostStreams,
-    formatNotices,
-    hasGps,
-    hasTimestamps,
-    hasUnrepairedFloats,
-    outputBaseName,
-    outputFilename,
-    estimatedBytes,
-    exportActivity,
-  };
-
   return {
     files: repairedEntries,
     allIssues,
     selectedFixCount,
     pairs,
     conflicts,
-    totalDistance,
-    minRetainedMeters,
-    trimStart: safeStart,
-    trimEnd: safeEnd,
-    keptDistance,
-    exportDistance,
+    totalDistance: totalInputDistance,
+    keptDistance: totalKeptDistance,
+    exportDistance: totalExportDistance,
     availableStreams,
     activeStreams,
     lostStreams,
-    formatNotices,
-    hasGps,
-    hasTimestamps,
-    canTrimByDistance,
-    elevationProfile,
+    formatNotices: Array.from(noticeSet),
     fileElevationProfiles,
-    boundariesInTrim,
-    keptPoints: exportPoints,
-    keptLaps,
-    outputFilename,
     zipFilename,
-    estimatedBytes,
-    totalEstimatedBytes: estimatedBytes,
-    exportActivity,
-    hasUnrepairedFloats,
-    activities: [singleResult],
-    nonEmptyActivities: [singleResult],
-    hasAnyOverlap: conflicts.some((c) => c.type === 'overlap'),
+    totalEstimatedBytes,
+    activities: computedActivities,
+    nonEmptyActivities,
   };
 }
 
@@ -5790,7 +5326,7 @@ function estimateExportSize(
   if (active.has('heart') || active.has('cadence')) bytesPerPt += 140;
   return Math.round(380 + pointCount * bytesPerPt);
 }
-return { computeMinRetainedMeters, findLargestUnusedRange, snapTrimDistance, computePipeline };
+return { findLargestUnusedRange, snapTrimDistance, computePipeline };
 })();
 
 __modules["src/ui/icons.ts"] = (() => {
@@ -6101,7 +5637,7 @@ return { contourBackground, routeLine, revealNewProfiles, popControl, captureCon
 __modules["src/ui/app.ts"] = (() => {
 // Patch Kit UI Controller — Contour workflow (Files -> Repair -> Trim & Join -> Export)
 // Zero network requests; all file reading, inspection, repair, trimming, merging, and export run locally.
-const { FORMAT_INFO, METERS_PER_MILE, STREAM_LABELS, distanceNumber, formatClockTime, formatDistance, formatDuration, formatFileSize, isActivityFormat, isStreamKey, sanitizeExportBaseName } = __req("src/model/activity.ts");
+const { FORMAT_INFO, METERS_PER_MILE, STREAM_LABELS, distanceNumber, formatClockTime, formatDistance, formatDuration, formatFileSize, formatListEn, isActivityFormat, isStreamKey, sanitizeExportBaseName } = __req("src/model/activity.ts");
 const { createZipArchive, encodeActivityFile, parseActivityFile, warmupWasm } = __req("src/formats/index.ts");
 const { detectIssues, isRequiredIssue } = __req("src/engine/repairs.ts");
 const { computePipeline, findLargestUnusedRange, snapTrimDistance } = __req("src/engine/pipeline.ts");
@@ -6133,14 +5669,6 @@ function escapeHtml(str) {
 
 function plural(n, singular, pluralWord = `${singular}s`) {
   return `${n} ${n === 1 ? singular : pluralWord}`;
-}
-
-function formatListEn(keys) {
-  const words = keys.map((k) => STREAM_LABELS[k].toLowerCase());
-  if (words.length === 0) return '';
-  if (words.length === 1) return words[0];
-  if (words.length === 2) return `${words[0]} and ${words[1]}`;
-  return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
 }
 
 function yieldToBrowser() {
@@ -7183,7 +6711,7 @@ function initApp() {
     const lossWarnings = [];
     if (lost.length > 0) {
       lossWarnings.push(
-        `This ${state.exportFormat} export will leave out ${formatListEn(lost)}.`,
+        `This ${state.exportFormat} export will leave out ${formatListEn(lost.map((k) => STREAM_LABELS[k].toLowerCase()))}.`,
       );
     }
     for (const notice of p.formatNotices) {

@@ -164,9 +164,7 @@ export interface PipelineInput {
   loadedFiles: readonly LoadedFileEntry[];
   selectedRepairIds: ReadonlySet<string>;
   disabledStreams: ReadonlySet<StreamKey>;
-  trimStart?: number;
-  trimEnd?: number;
-  activities?: readonly OutputActivityInput[];
+  activities: readonly OutputActivityInput[];
   exportFormat: ActivityFormat;
 }
 
@@ -177,32 +175,17 @@ export interface PipelineResult {
   pairs: FilePair[];
   conflicts: FilePair[];
   totalDistance: number;
-  minRetainedMeters: number;
-  trimStart: number;
-  trimEnd: number;
   keptDistance: number;
   exportDistance: number;
   availableStreams: StreamKey[];
   activeStreams: StreamKey[];
   lostStreams: StreamKey[];
   formatNotices: string[];
-  hasGps: boolean;
-  hasTimestamps: boolean;
-  canTrimByDistance: boolean;
-  elevationProfile: ElevationProfile | null;
   fileElevationProfiles: Record<string, ElevationProfile | null>;
-  boundariesInTrim: FilePair[];
-  keptPoints: TrackPoint[];
-  keptLaps: Lap[];
-  outputFilename: string;
   zipFilename: string;
-  estimatedBytes: number;
   totalEstimatedBytes: number;
-  exportActivity: ExportActivity | null;
-  hasUnrepairedFloats: boolean;
   activities: OutputActivityResult[];
   nonEmptyActivities: OutputActivityResult[];
-  hasAnyOverlap: boolean;
 }
 
 /**
@@ -210,7 +193,7 @@ export interface PipelineResult {
  * Uses 100 m for activities >= 500 m, scales proportionally down to 10 m for short tracks,
  * and returns 0 when the activity has no distance data.
  */
-export function computeMinRetainedMeters(totalDistance: number): number {
+function computeMinRetainedMeters(totalDistance: number): number {
   if (!Number.isFinite(totalDistance) || totalDistance <= 0) return 0;
   if (totalDistance >= 500) return 100;
   return Math.min(totalDistance, Math.max(10, totalDistance * 0.2));
@@ -348,9 +331,7 @@ function analyzeFilePairs(
         conflictMessage = `${next.filename} starts earlier than ${prev.filename}. They will be ordered by timestamp when joined, or you can assign them to separate activities in Trim & Join.`;
       } else {
         type = 'overlap';
-        const overlapStr = formatGapDuration(-gapMs);
-        label = `${overlapStr} overlap`;
-        conflictMessage = `${next.filename} starts ${overlapStr} before ${prev.filename} ends. You can trim each file independently in Trim & Join, or export them as separate activities.`;
+        label = `${formatGapDuration(-gapMs)} overlap`;
       }
     }
 
@@ -769,77 +750,57 @@ function computeOutputActivity(
         label = `${formatGapDuration(ovMs)} overlap`;
         midpointTime = Math.round((overlapStartTime + overlapEndTime) / 2);
 
-        if (prevRef !== undefined && prev.canTrimByDistance) {
-          const candPrevEnd = findDistanceAtTime(
-            prevRef.file.points,
-            overlapStartTime,
-            prev.totalDistance,
-            'before',
-          );
-          if (candPrevEnd >= prev.trimStart + prev.minRetainedMeters - 1e-3) {
-            overlapPrevEndDist = candPrevEnd;
+        const applyOverlapSide = (
+          slice: ComputedSlice,
+          ref: { file: ParsedActivity } | undefined,
+          side: 'prev' | 'next',
+        ): { edgeDist: number | null; midDist: number | null } => {
+          if (
+            ref === undefined ||
+            !slice.canTrimByDistance ||
+            overlapStartTime === null ||
+            overlapEndTime === null ||
+            midpointTime === null
+          ) {
+            return { edgeDist: null, midDist: null };
           }
-          const candMidPrev = findDistanceAtTime(
-            prevRef.file.points,
-            midpointTime,
-            prev.totalDistance,
-            'before',
-          );
-          if (candMidPrev >= prev.trimStart + prev.minRetainedMeters - 1e-3) {
-            midpointPrevDist = candMidPrev;
-          }
+          const pts = ref.file.points;
+          const total = slice.totalDistance;
+          const edgeTime = side === 'prev' ? overlapStartTime : overlapEndTime;
+          const mode = side === 'prev' ? 'before' : 'after';
+          const fits = (d: number) =>
+            side === 'prev'
+              ? d >= slice.trimStart + slice.minRetainedMeters - 1e-3
+              : d <= slice.trimEnd - slice.minRetainedMeters + 1e-3;
+          const candEdge = findDistanceAtTime(pts, edgeTime, total, mode);
+          const candMid = findDistanceAtTime(pts, midpointTime, total, mode);
           const spanStart = findDistanceAtTime(
-            prevRef.file.points,
+            pts,
             overlapStartTime,
-            prev.totalDistance,
+            total,
             'exact',
           );
           const spanEnd = findDistanceAtTime(
-            prevRef.file.points,
+            pts,
             overlapEndTime,
-            prev.totalDistance,
+            total,
             'exact',
           );
           if (spanEnd > spanStart) {
-            prev.overlapSpans.push({ startDist: spanStart, endDist: spanEnd });
+            slice.overlapSpans.push({ startDist: spanStart, endDist: spanEnd });
           }
-        }
+          return {
+            edgeDist: fits(candEdge) ? candEdge : null,
+            midDist: fits(candMid) ? candMid : null,
+          };
+        };
 
-        if (nextRef !== undefined && next.canTrimByDistance) {
-          const candNextStart = findDistanceAtTime(
-            nextRef.file.points,
-            overlapEndTime,
-            next.totalDistance,
-            'after',
-          );
-          if (candNextStart <= next.trimEnd - next.minRetainedMeters + 1e-3) {
-            overlapNextStartDist = candNextStart;
-          }
-          const candMidNext = findDistanceAtTime(
-            nextRef.file.points,
-            midpointTime,
-            next.totalDistance,
-            'after',
-          );
-          if (candMidNext <= next.trimEnd - next.minRetainedMeters + 1e-3) {
-            midpointNextDist = candMidNext;
-          }
-          const spanStart = findDistanceAtTime(
-            nextRef.file.points,
-            overlapStartTime,
-            next.totalDistance,
-            'exact',
-          );
-          const spanEnd = findDistanceAtTime(
-            nextRef.file.points,
-            overlapEndTime,
-            next.totalDistance,
-            'exact',
-          );
-          if (spanEnd > spanStart) {
-            next.overlapSpans.push({ startDist: spanStart, endDist: spanEnd });
-          }
-        }
+        const prevOv = applyOverlapSide(prev, prevRef, 'prev');
+        overlapPrevEndDist = prevOv.edgeDist;
+        midpointPrevDist = prevOv.midDist;
+        const nextOv = applyOverlapSide(next, nextRef, 'next');
+        overlapNextStartDist = nextOv.edgeDist;
+        midpointNextDist = nextOv.midDist;
       }
     }
 
@@ -1064,17 +1025,14 @@ function computeOutputActivity(
 }
 
 /**
- * Compute full derived workspace state from current inputs.
- * Supports both legacy single-trim callers (trimStart/trimEnd) and the
- * multi-activity pull-in slice model (activities).
+ * Compute full derived workspace state from current inputs using the
+ * multi-activity pull-in slice model.
  */
 export function computePipeline({
   previous,
   loadedFiles,
   selectedRepairIds,
   disabledStreams,
-  trimStart = 0,
-  trimEnd = Infinity,
   activities: activitiesInput,
   exportFormat,
 }: PipelineInput): PipelineResult {
@@ -1086,32 +1044,17 @@ export function computePipeline({
       pairs: [],
       conflicts: [],
       totalDistance: 0,
-      minRetainedMeters: 0,
-      trimStart: 0,
-      trimEnd: 0,
       keptDistance: 0,
       exportDistance: 0,
       availableStreams: [],
       activeStreams: [],
       lostStreams: [],
       formatNotices: [],
-      hasGps: false,
-      hasTimestamps: false,
-      canTrimByDistance: false,
-      elevationProfile: null,
       fileElevationProfiles: {},
-      boundariesInTrim: [],
-      keptPoints: [],
-      keptLaps: [],
-      outputFilename: '',
       zipFilename: '',
-      estimatedBytes: 0,
       totalEstimatedBytes: 0,
-      exportActivity: null,
-      hasUnrepairedFloats: false,
       activities: [],
       nonEmptyActivities: [],
-      hasAnyOverlap: false,
     };
   }
 
@@ -1193,552 +1136,188 @@ export function computePipeline({
   const baseFirst = stripExtension(repairedFiles[0].filename);
   const zipFilename = `${baseFirst}_activities.zip`;
 
-  // 4A. Multi-activity mode (new Pull-in Activity Cards UI)
-  if (activitiesInput !== undefined) {
-    const nonEmptyInputCount = activitiesInput.filter((a) =>
-      a.slices.some((s) => repairedById.has(s.fileId)),
-    ).length;
+  // 4. Evaluate output activities, deduplicate filenames, and populate snap targets
+  const nonEmptyInputCount = activitiesInput.filter((a) =>
+    a.slices.some((s) => repairedById.has(s.fileId)),
+  ).length;
 
-    let nonEmptyIdx = 0;
-    const computedActivities: OutputActivityResult[] = activitiesInput.map(
-      (actIn) => {
-        const hasValid = actIn.slices.some((s) => repairedById.has(s.fileId));
-        const idxForName = hasValid ? nonEmptyIdx++ : 0;
-        return computeOutputActivity(
-          actIn,
-          idxForName,
-          Math.max(1, nonEmptyInputCount),
-          repairedById,
-          disabledStreams,
-          format,
-        );
-      },
-    );
-
-    const nonEmptyActivities = computedActivities.filter(
-      (a) => a.slices.length > 0,
-    );
-
-    // Deterministically deduplicate colliding output filenames across exported activities
-    // so preview rows, individual downloads, and ZIP entries match exactly.
-    const seenFilenames = new Set<string>();
-    for (const act of nonEmptyActivities) {
-      const uniqueFilename = deduplicateFilename(
-        act.outputFilename,
-        seenFilenames,
+  let nonEmptyIdx = 0;
+  const computedActivities: OutputActivityResult[] = activitiesInput.map(
+    (actIn) => {
+      const hasValid = actIn.slices.some((s) => repairedById.has(s.fileId));
+      const idxForName = hasValid ? nonEmptyIdx++ : 0;
+      return computeOutputActivity(
+        actIn,
+        idxForName,
+        Math.max(1, nonEmptyInputCount),
+        repairedById,
+        disabledStreams,
+        format,
       );
-      act.outputFilename = uniqueFilename;
-      act.outputBaseName = stripExtension(uniqueFilename);
-    }
+    },
+  );
 
-    // Populate magnetic snap targets from overlaid same-file slices and same-activity handoffs
-    for (const act of computedActivities) {
-      for (const sl of act.slices) {
-        if (!sl.canTrimByDistance || sl.totalDistance <= 0) continue;
-        const targets: SliceSnapTarget[] = [];
+  const nonEmptyActivities = computedActivities.filter(
+    (a) => a.slices.length > 0,
+  );
 
-        // 1. Overlaid boundaries from any other slice referencing the same input file
-        for (const otherAct of computedActivities) {
-          for (const otherSl of otherAct.slices) {
-            if (otherSl.id === sl.id || otherSl.fileId !== sl.fileId) continue;
-            if (
-              otherSl.trimStart > 0.01 &&
-              otherSl.trimStart < sl.totalDistance - 0.01
-            ) {
+  // Deterministically deduplicate colliding output filenames across exported activities
+  // so preview rows, individual downloads, and ZIP entries match exactly.
+  const seenFilenames = new Set<string>();
+  for (const act of nonEmptyActivities) {
+    const uniqueFilename = deduplicateFilename(
+      act.outputFilename,
+      seenFilenames,
+    );
+    act.outputFilename = uniqueFilename;
+    act.outputBaseName = stripExtension(uniqueFilename);
+  }
+
+  // Populate magnetic snap targets from overlaid same-file slices and same-activity handoffs
+  for (const act of computedActivities) {
+    for (const sl of act.slices) {
+      if (!sl.canTrimByDistance || sl.totalDistance <= 0) continue;
+      const targets: SliceSnapTarget[] = [];
+
+      // 1. Overlaid boundaries from any other slice referencing the same input file
+      for (const otherAct of computedActivities) {
+        for (const otherSl of otherAct.slices) {
+          if (otherSl.id === sl.id || otherSl.fileId !== sl.fileId) continue;
+          if (
+            otherSl.trimStart > 0.01 &&
+            otherSl.trimStart < sl.totalDistance - 0.01
+          ) {
+            targets.push({
+              meters: otherSl.trimStart,
+              side: 'both',
+              kind: 'same-file',
+            });
+          }
+          if (
+            otherSl.trimEnd > 0.01 &&
+            otherSl.trimEnd < sl.totalDistance - 0.01
+          ) {
+            targets.push({
+              meters: otherSl.trimEnd,
+              side: 'both',
+              kind: 'same-file',
+            });
+          }
+        }
+      }
+
+      // 2. Time-aligned boundaries from other files inside the same activity
+      const ref = repairedById.get(sl.fileId);
+      if (
+        ref !== undefined &&
+        sl.hasTimestamps &&
+        sl.fileStartTime !== null &&
+        sl.fileEndTime !== null
+      ) {
+        for (const otherSl of act.slices) {
+          if (
+            otherSl.id === sl.id ||
+            otherSl.fileId === sl.fileId ||
+            !otherSl.hasTimestamps
+          ) {
+            continue;
+          }
+          if (
+            otherSl.startTime !== null &&
+            otherSl.startTime > sl.fileStartTime &&
+            otherSl.startTime < sl.fileEndTime
+          ) {
+            const handoffEnd = findDistanceAtTime(
+              ref.file.points,
+              otherSl.startTime,
+              sl.totalDistance,
+              'before',
+            );
+            if (handoffEnd > 0.01 && handoffEnd < sl.totalDistance - 0.01) {
               targets.push({
-                meters: otherSl.trimStart,
-                side: 'both',
-                kind: 'same-file',
+                meters: handoffEnd,
+                side: 'end',
+                kind: 'handoff',
               });
             }
-            if (
-              otherSl.trimEnd > 0.01 &&
-              otherSl.trimEnd < sl.totalDistance - 0.01
-            ) {
+          }
+          if (
+            otherSl.endTime !== null &&
+            otherSl.endTime > sl.fileStartTime &&
+            otherSl.endTime < sl.fileEndTime
+          ) {
+            const handoffStart = findDistanceAtTime(
+              ref.file.points,
+              otherSl.endTime,
+              sl.totalDistance,
+              'after',
+            );
+            if (handoffStart > 0.01 && handoffStart < sl.totalDistance - 0.01) {
               targets.push({
-                meters: otherSl.trimEnd,
-                side: 'both',
-                kind: 'same-file',
+                meters: handoffStart,
+                side: 'start',
+                kind: 'handoff',
               });
             }
           }
         }
-
-        // 2. Time-aligned boundaries from other files inside the same activity
-        const ref = repairedById.get(sl.fileId);
-        if (
-          ref !== undefined &&
-          sl.hasTimestamps &&
-          sl.fileStartTime !== null &&
-          sl.fileEndTime !== null
-        ) {
-          for (const otherSl of act.slices) {
-            if (
-              otherSl.id === sl.id ||
-              otherSl.fileId === sl.fileId ||
-              !otherSl.hasTimestamps
-            ) {
-              continue;
-            }
-            if (
-              otherSl.startTime !== null &&
-              otherSl.startTime > sl.fileStartTime &&
-              otherSl.startTime < sl.fileEndTime
-            ) {
-              const handoffEnd = findDistanceAtTime(
-                ref.file.points,
-                otherSl.startTime,
-                sl.totalDistance,
-                'before',
-              );
-              if (handoffEnd > 0.01 && handoffEnd < sl.totalDistance - 0.01) {
-                targets.push({
-                  meters: handoffEnd,
-                  side: 'end',
-                  kind: 'handoff',
-                });
-              }
-            }
-            if (
-              otherSl.endTime !== null &&
-              otherSl.endTime > sl.fileStartTime &&
-              otherSl.endTime < sl.fileEndTime
-            ) {
-              const handoffStart = findDistanceAtTime(
-                ref.file.points,
-                otherSl.endTime,
-                sl.totalDistance,
-                'after',
-              );
-              if (
-                handoffStart > 0.01 &&
-                handoffStart < sl.totalDistance - 0.01
-              ) {
-                targets.push({
-                  meters: handoffStart,
-                  side: 'start',
-                  kind: 'handoff',
-                });
-              }
-            }
-          }
-        }
-
-        sl.snapTargets = targets;
       }
-    }
 
-    // Union streams across active slices (or all loaded files if no slices yet)
-    const availableSet = new Set<StreamKey>();
-    if (nonEmptyActivities.length > 0) {
-      for (const act of nonEmptyActivities) {
-        for (const st of act.availableStreams) availableSet.add(st);
-      }
-    } else {
-      for (const f of repairedFiles) {
-        for (const st of f.availableStreams) availableSet.add(st);
-      }
-    }
-    const availableStreams = STREAM_KEYS.filter((k) => availableSet.has(k));
-    const activeStreams = availableStreams.filter(
-      (k) => !disabledStreams.has(k),
-    );
-    const supported = FORMAT_SUPPORTED_STREAMS[format];
-    const lostStreams = activeStreams.filter((k) => !supported.has(k));
-
-    const noticeSet = new Set<string>();
-    for (const act of nonEmptyActivities) {
-      for (const n of act.formatNotices) noticeSet.add(n);
-    }
-
-    const totalKeptDistance = nonEmptyActivities.reduce(
-      (sum, a) => sum + a.keptDistance,
-      0,
-    );
-    const totalExportDistance = nonEmptyActivities.reduce(
-      (sum, a) => sum + a.exportDistance,
-      0,
-    );
-    const totalEstimatedBytes = nonEmptyActivities.reduce(
-      (sum, a) => sum + a.estimatedBytes,
-      0,
-    );
-    const hasAnyOverlap = nonEmptyActivities.some((a) => a.overlaps.length > 0);
-    const firstAct = nonEmptyActivities[0] ?? null;
-
-    return {
-      files: repairedEntries,
-      allIssues,
-      selectedFixCount,
-      pairs,
-      conflicts,
-      totalDistance: totalInputDistance,
-      minRetainedMeters: computeMinRetainedMeters(totalInputDistance),
-      trimStart: firstAct?.slices[0]?.trimStart ?? 0,
-      trimEnd: firstAct?.slices[0]?.trimEnd ?? totalInputDistance,
-      keptDistance: totalKeptDistance,
-      exportDistance: totalExportDistance,
-      availableStreams,
-      activeStreams,
-      lostStreams,
-      formatNotices: Array.from(noticeSet),
-      hasGps:
-        nonEmptyActivities.length > 0
-          ? nonEmptyActivities.some((a) => a.hasGps)
-          : repairedFiles.some((f) => f.hasGps),
-      hasTimestamps:
-        nonEmptyActivities.length > 0
-          ? nonEmptyActivities.some((a) => a.hasTimestamps)
-          : repairedFiles.some((f) => f.hasTimestamps),
-      canTrimByDistance: repairedFiles.some(
-        (f) => f.totalDistance > 0 && f.points.length >= 2,
-      ),
-      elevationProfile: fileElevationProfiles[repairedFiles[0].id] ?? null,
-      fileElevationProfiles,
-      boundariesInTrim: pairs,
-      keptPoints: firstAct?.exportActivity?.points ?? [],
-      keptLaps: firstAct?.exportActivity?.laps ?? [],
-      outputFilename: firstAct?.outputFilename ?? '',
-      zipFilename,
-      estimatedBytes: firstAct?.estimatedBytes ?? 0,
-      totalEstimatedBytes,
-      exportActivity: firstAct?.exportActivity ?? null,
-      hasUnrepairedFloats: nonEmptyActivities.some(
-        (a) => a.hasUnrepairedFloats,
-      ),
-      activities: computedActivities,
-      nonEmptyActivities,
-      hasAnyOverlap,
-    };
-  }
-
-  // 4B. Legacy combined-timeline mode (backwards-compatible for single trimStart/trimEnd callers)
-  const combinedPoints: TrackPoint[] = [];
-  const combinedLaps: Lap[] = [];
-  let distanceOffset = 0;
-  let globalSegIndex = 0;
-
-  for (let fIdx = 0; fIdx < repairedFiles.length; fIdx++) {
-    const file = repairedFiles[fIdx];
-    const pts = file.points;
-    let lastLocalSeg: number | null = null;
-
-    for (let pIdx = 0; pIdx < pts.length; pIdx++) {
-      const pt = pts[pIdx];
-      if (pIdx > 0 && pt.segIndex !== lastLocalSeg) {
-        globalSegIndex++;
-      }
-      lastLocalSeg = pt.segIndex;
-      combinedPoints.push({
-        ...pt,
-        dist: distanceOffset + (pt.dist ?? 0),
-        segIndex: globalSegIndex,
-        fileIndex: fIdx,
-      });
-    }
-
-    if (pts.length > 0) {
-      globalSegIndex++;
-    }
-
-    const fileLaps: Lap[] =
-      file.laps.length > 0
-        ? file.laps
-        : pts.length > 0
-          ? [
-              {
-                startTime: file.startTime,
-                endTime: file.endTime,
-                totalElapsedTime:
-                  file.elapsedMs !== null ? file.elapsedMs / 1000 : 0,
-                totalTimerTime:
-                  file.durationMs !== null ? file.durationMs / 1000 : 0,
-                totalDistance: file.totalDistance,
-                calories: file.totalCalories,
-                intensity: 'Active',
-                trigger: 'Manual',
-              },
-            ]
-          : [];
-
-    for (const lap of fileLaps) {
-      combinedLaps.push({ ...lap, fileIndex: fIdx });
-    }
-
-    distanceOffset += file.totalDistance || 0;
-  }
-
-  const totalDistance = distanceOffset;
-  const minRetainedMeters = computeMinRetainedMeters(totalDistance);
-  const canTrimByDistance = totalDistance > 0 && combinedPoints.length >= 2;
-
-  let safeStart = Number.isFinite(trimStart) ? trimStart : 0;
-  let safeEnd = Number.isFinite(trimEnd) ? trimEnd : totalDistance;
-  if (!canTrimByDistance) {
-    safeStart = 0;
-    safeEnd = totalDistance;
-  } else {
-    safeStart = Math.max(
-      0,
-      Math.min(safeStart, totalDistance - minRetainedMeters),
-    );
-    safeEnd = Math.min(
-      totalDistance,
-      Math.max(safeEnd, safeStart + minRetainedMeters),
-    );
-  }
-  const keptDistance = Math.max(0, safeEnd - safeStart);
-
-  let keptPoints = combinedPoints;
-  const isTrimmed = canTrimmedRange(
-    canTrimByDistance,
-    safeStart,
-    safeEnd,
-    totalDistance,
-  );
-  if (isTrimmed) {
-    const eps = 1e-3;
-    keptPoints = combinedPoints.filter((pt) => {
-      const d = pt.dist ?? 0;
-      return d >= safeStart - eps && d <= safeEnd + eps;
-    });
-    if (keptPoints.length < 2 && combinedPoints.length >= 2) {
-      const nearestIdx = findNearestPointIndex(combinedPoints, safeStart);
-      const nextIdx = Math.min(combinedPoints.length - 1, nearestIdx + 1);
-      keptPoints =
-        nearestIdx === nextIdx
-          ? [
-              combinedPoints[Math.max(0, nearestIdx - 1)],
-              combinedPoints[nearestIdx],
-            ]
-          : [combinedPoints[nearestIdx], combinedPoints[nextIdx]];
+      sl.snapTargets = targets;
     }
   }
 
-  const baseKeptDist = keptPoints.length > 0 ? (keptPoints[0].dist ?? 0) : 0;
-  let exportPoints: TrackPoint[] = keptPoints.map((pt) => ({
-    ...pt,
-    dist: Math.max(0, (pt.dist ?? 0) - baseKeptDist),
-  }));
-
-  if (repairedFiles.length > 1 && conflicts.length > 0) {
-    exportPoints = resolveTimestampConflicts(exportPoints);
-  }
-
-  const trimMinTime = exportPoints.find((p) => p.time !== null)?.time ?? null;
-  let trimMaxTime: number | null = null;
-  for (let i = exportPoints.length - 1; i >= 0; i--) {
-    const t = exportPoints[i].time;
-    if (t !== null) {
-      trimMaxTime = t;
-      break;
-    }
-  }
-
-  const keptFraction =
-    totalDistance > 0
-      ? Math.max(0, Math.min(1, keptDistance / totalDistance))
-      : 1;
-  const keptLaps: Lap[] = [];
-  for (const lap of combinedLaps) {
-    if (
-      trimMinTime !== null &&
-      trimMaxTime !== null &&
-      lap.startTime !== null &&
-      lap.endTime !== null
-    ) {
-      if (lap.endTime < trimMinTime || lap.startTime > trimMaxTime) continue;
-      const origSpan = Math.max(1, lap.endTime - lap.startTime);
-      const clampedStart = Math.max(lap.startTime, trimMinTime);
-      const clampedEnd = Math.min(lap.endTime, trimMaxTime);
-      const lapRatio = Math.max(
-        0,
-        Math.min(1, (clampedEnd - clampedStart) / origSpan),
-      );
-      keptLaps.push({
-        ...lap,
-        startTime: clampedStart,
-        endTime: clampedEnd,
-        calories:
-          lap.calories !== null ? Math.round(lap.calories * lapRatio) : null,
-      });
-    } else {
-      keptLaps.push({
-        ...lap,
-        calories:
-          lap.calories !== null
-            ? Math.round(lap.calories * keptFraction)
-            : null,
-      });
-    }
-  }
-
-  if (conflicts.length > 0 && keptLaps.length > 1) {
-    keptLaps.sort(
-      (a, b) => (a.startTime ?? Infinity) - (b.startTime ?? Infinity),
-    );
-  }
-
-  const exportDistance =
-    conflicts.length > 0 && exportPoints.length >= 2
-      ? Math.max(
-          0,
-          (exportPoints[exportPoints.length - 1].dist ?? 0) -
-            (exportPoints[0].dist ?? 0),
-        )
-      : keptDistance;
-
-  let totalCalories: number | null = null;
-  const rawCalSum = repairedFiles.reduce(
-    (acc, f) => acc + (f.totalCalories ?? 0),
-    0,
-  );
-  if (rawCalSum > 0) {
-    totalCalories = Math.round(rawCalSum * keptFraction);
-  }
-
+  // Union streams across active slices (or all loaded files if no slices yet)
   const availableSet = new Set<StreamKey>();
-  for (const f of repairedFiles) {
-    for (const s of f.availableStreams) availableSet.add(s);
+  if (nonEmptyActivities.length > 0) {
+    for (const act of nonEmptyActivities) {
+      for (const st of act.availableStreams) availableSet.add(st);
+    }
+  } else {
+    for (const f of repairedFiles) {
+      for (const st of f.availableStreams) availableSet.add(st);
+    }
   }
   const availableStreams = STREAM_KEYS.filter((k) => availableSet.has(k));
   const activeStreams = availableStreams.filter((k) => !disabledStreams.has(k));
-
   const supported = FORMAT_SUPPORTED_STREAMS[format];
   const lostStreams = activeStreams.filter((k) => !supported.has(k));
 
-  const hasGps = repairedFiles.some((f) => f.hasGps);
-  const hasTimestamps = repairedFiles.some((f) => f.hasTimestamps);
-
-  const formatNotices: string[] = [];
-  if (!hasGps && format === 'GPX') {
-    formatNotices.push(
-      'GPX requires GPS coordinates. Indoor distance data is better preserved in FIT or TCX.',
-    );
-  }
-  if (!hasTimestamps && (format === 'FIT' || format === 'TCX')) {
-    formatNotices.push(
-      `${format} requires timestamps. Sequential placeholder timestamps will be added for compatibility.`,
-    );
-  }
-  if (conflicts.length > 0) {
-    formatNotices.push(
-      'Files with overlapping or out-of-order times will be sorted chronologically on export to keep timestamps valid.',
-    );
+  const noticeSet = new Set<string>();
+  for (const act of nonEmptyActivities) {
+    for (const n of act.formatNotices) noticeSet.add(n);
   }
 
-  const boundariesInTrim = pairs.filter(
-    (p) => p.boundaryDistance > safeStart && p.boundaryDistance < safeEnd,
+  const totalKeptDistance = nonEmptyActivities.reduce(
+    (sum, a) => sum + a.keptDistance,
+    0,
   );
-
-  const elevationProfile = availableSet.has('elevation')
-    ? buildElevationProfile(combinedPoints, totalDistance)
-    : null;
-
-  const suffix = repairedFiles.length > 1 ? '_joined' : '_edited';
-  const outputBaseName =
-    sanitizeExportBaseName(`${baseFirst}${suffix}`) || 'activity';
-  const outputFilename = `${outputBaseName}.${format.toLowerCase()}`;
-
-  const primary = repairedFiles[0];
-  const hasUnrepairedFloats = repairedFiles.some((f) =>
-    Boolean(f.hasUnrepairedFloats),
+  const totalExportDistance = nonEmptyActivities.reduce(
+    (sum, a) => sum + a.exportDistance,
+    0,
   );
-  const exportActivity: ExportActivity = {
-    name: repairedFiles.length > 1 ? `${baseFirst} (joined)` : primary.name,
-    sport: primary.sport,
-    fitSport: primary.fitSport,
-    fitSubSport: primary.fitSubSport,
-    points: exportPoints,
-    laps: keptLaps,
-    totalCalories,
-    startTime: trimMinTime,
-    endTime: trimMaxTime,
-    hasGps,
-    hasTimestamps,
-    hasUnrepairedFloats,
-    sourceMeta: {
-      ...primary.sourceMeta,
-    },
-  };
-
-  const hasSpeed = exportPoints.some(
-    (p) => p.speed !== null && Number.isFinite(p.speed),
+  const totalEstimatedBytes = nonEmptyActivities.reduce(
+    (sum, a) => sum + a.estimatedBytes,
+    0,
   );
-  const estimatedBytes = estimateExportSize(
-    exportPoints.length,
-    keptLaps.length,
-    activeStreams,
-    format,
-    hasGps,
-    hasSpeed,
-  );
-
-  const singleResult: OutputActivityResult = {
-    id: 'activity-1',
-    index: 0,
-    slices: [],
-    transitions: [],
-    overlaps: [],
-    keptDistance,
-    exportDistance,
-    durationMs:
-      exportPoints.length >= 2
-        ? computeActiveDurationMs(
-            exportPoints,
-            trimMinTime !== null && trimMaxTime !== null
-              ? trimMaxTime - trimMinTime
-              : null,
-          )
-        : null,
-    startTime: trimMinTime,
-    endTime: trimMaxTime,
-    availableStreams,
-    activeStreams,
-    lostStreams,
-    formatNotices,
-    hasGps,
-    hasTimestamps,
-    hasUnrepairedFloats,
-    outputBaseName,
-    outputFilename,
-    estimatedBytes,
-    exportActivity,
-  };
-
   return {
     files: repairedEntries,
     allIssues,
     selectedFixCount,
     pairs,
     conflicts,
-    totalDistance,
-    minRetainedMeters,
-    trimStart: safeStart,
-    trimEnd: safeEnd,
-    keptDistance,
-    exportDistance,
+    totalDistance: totalInputDistance,
+    keptDistance: totalKeptDistance,
+    exportDistance: totalExportDistance,
     availableStreams,
     activeStreams,
     lostStreams,
-    formatNotices,
-    hasGps,
-    hasTimestamps,
-    canTrimByDistance,
-    elevationProfile,
+    formatNotices: Array.from(noticeSet),
     fileElevationProfiles,
-    boundariesInTrim,
-    keptPoints: exportPoints,
-    keptLaps,
-    outputFilename,
     zipFilename,
-    estimatedBytes,
-    totalEstimatedBytes: estimatedBytes,
-    exportActivity,
-    hasUnrepairedFloats,
-    activities: [singleResult],
-    nonEmptyActivities: [singleResult],
-    hasAnyOverlap: conflicts.some((c) => c.type === 'overlap'),
+    totalEstimatedBytes,
+    activities: computedActivities,
+    nonEmptyActivities,
   };
 }
 

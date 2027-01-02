@@ -11,6 +11,7 @@ import {
   computeActiveDurationMs,
   formatDistance,
   formatElevation,
+  formatListEn,
   haversineMeters,
   type FloatFinding,
   type Lap,
@@ -19,13 +20,13 @@ import {
   type TrackPoint,
 } from '../model/activity.ts';
 
-export interface GpsSpikeResult {
+interface GpsSpikeResult {
   spikeIndices: Set<number>;
   spikeCount: number;
   extraMeters: number;
 }
 
-export interface DuplicatePointsResult {
+interface DuplicatePointsResult {
   duplicateIndices: Set<number>;
   duplicateCount: number;
 }
@@ -64,7 +65,7 @@ export interface FloatFieldIssue {
   describe: (imperial: boolean) => string;
 }
 
-export interface InvalidHeartRateResult {
+interface InvalidHeartRateResult {
   invalidIndices: Set<number>;
   invalidCount: number;
   totalHrCount: number;
@@ -89,7 +90,7 @@ export interface InvalidHeartRateIssue {
   describe: (imperial: boolean) => string;
 }
 
-export interface ElevationSpikeResult {
+interface ElevationSpikeResult {
   spikeIndices: Set<number>;
   repairedElevations: Map<number, number>;
   spikeCount: number;
@@ -152,10 +153,10 @@ const MAX_PLAUSIBLE_SPEED_MPS = 45; // 162 km/h (leaves plenty of headroom for f
 const EXTREME_SPEED_MPS = 65; // 234 km/h
 const MIN_SPIKE_JUMP_M = 120; // minimum jump distance to avoid normal GPS drift noise
 const MAX_BURST_LEN = 5; // max consecutive points in a single GPS glitch burst
-export const MIN_VALID_HR_BPM = 30;
-export const MAX_VALID_HR_BPM = 250;
-export const MIN_ELE_SPIKE_M = 50; // minimum detrended vertical excursion in meters
-export const MIN_DETRENDED_IMPULSE_MPS = 10; // minimum detrended residual impulse rate (m/s)
+const MIN_VALID_HR_BPM = 30;
+const MAX_VALID_HR_BPM = 250;
+const MIN_ELE_SPIKE_M = 50; // minimum detrended vertical excursion in meters
+const MIN_DETRENDED_IMPULSE_MPS = 10; // minimum detrended residual impulse rate (m/s)
 const MAX_ELE_BURST_LEN = 10; // max consecutive points in a mid-track elevation spike burst
 const MAX_ELE_EDGE_BURST_LEN = 12; // max leading/trailing cold-start burst length
 const LOCAL_SLOPE_WINDOW = 4; // number of clean neighbor steps used to estimate local slope
@@ -163,9 +164,7 @@ const SETTLING_DETRENDED_MPS = 5; // rapid convergence tail relative to settled 
 const MIN_SETTLING_DELTA_M = 5;
 const MIN_TIMELESS_SPIKE_GRADE = 3.0; // >300% vertical wall when timestamps are unavailable or non-advancing
 
-export function isInvalidHeartRate(
-  hr: number | null | undefined,
-): hr is number {
+function isInvalidHeartRate(hr: number | null | undefined): hr is number {
   return (
     hr !== null &&
     hr !== undefined &&
@@ -189,7 +188,7 @@ function isValidCoord(pt: TrackPoint | undefined): pt is CoordTrackPoint {
 /**
  * Detect GPS jump spikes in a single activity.
  */
-export function detectGpsSpikes(activity: ParsedActivity): GpsSpikeResult {
+function detectGpsSpikes(activity: ParsedActivity): GpsSpikeResult {
   const points = activity.points;
   if (!activity.hasGps || points.length < 3) {
     return { spikeIndices: new Set(), spikeCount: 0, extraMeters: 0 };
@@ -423,7 +422,7 @@ export function detectGpsSpikes(activity: ParsedActivity): GpsSpikeResult {
 /**
  * Detect redundant consecutive duplicate trackpoints.
  */
-export function detectDuplicatePoints(
+function detectDuplicatePoints(
   activity: ParsedActivity,
 ): DuplicatePointsResult {
   const points = activity.points;
@@ -483,7 +482,7 @@ export function detectDuplicatePoints(
  * Detect invalid or physiologically impossible heart rate readings:
  * 0 bpm, < 30 bpm, or > 250 bpm.
  */
-export function detectInvalidHeartRate(
+function detectInvalidHeartRate(
   activity: ParsedActivity,
 ): InvalidHeartRateResult {
   const invalidIndices = new Set<number>();
@@ -585,9 +584,7 @@ function interpolateElevation(
  * Detect unrealistic elevation spikes and leading/trailing cold-start altitude
  * glitches within continuous track segments.
  */
-export function detectElevationSpikes(
-  activity: ParsedActivity,
-): ElevationSpikeResult {
+function detectElevationSpikes(activity: ParsedActivity): ElevationSpikeResult {
   const points = activity.points;
   const spikeIndices = new Set<number>();
   const repairedElevations = new Map<number, number>();
@@ -1280,13 +1277,6 @@ export function detectElevationSpikes(
     fakeGainMeters,
     fakeLossMeters,
   };
-}
-
-function formatListEn(items: readonly string[]): string {
-  if (items.length === 0) return '';
-  if (items.length === 1) return items[0];
-  if (items.length === 2) return `${items[0]} and ${items[1]}`;
-  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }
 
 function describeSalvageReasons(reasons: readonly SalvageReason[]): string {

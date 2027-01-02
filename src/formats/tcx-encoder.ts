@@ -1,6 +1,8 @@
 // Spec-compliant TCX v2 XML encoder (specs/tcx/TrainingCenterDatabasev2.xsd & ActivityExtensionv2.xsd)
 
 import {
+  FALLBACK_EPOCH_MS,
+  ensurePointTimestamps,
   mapSportToTcx,
   type EncodeOptions,
   type ExportActivity,
@@ -9,11 +11,14 @@ import {
   type RawFloatValue,
   type StreamKey,
   type TimedTrackPoint,
-  type TrackPoint,
 } from '../model/activity.ts';
-import { escapeXml } from './xml-util.ts';
-
-const FALLBACK_EPOCH_MS = Date.UTC(2020, 0, 1, 0, 0, 0);
+import {
+  clampLat,
+  clampLon,
+  escapeXml,
+  formatIntField,
+  formatIsoUtc,
+} from './xml-util.ts';
 
 interface TcxLapMeta {
   startTime?: number | null;
@@ -47,62 +52,6 @@ interface TcxLapStats {
   intensity: 'Active' | 'Resting';
   trigger: string;
   rawFloats: RawFloatMap | undefined;
-}
-
-function formatIsoUtc(ms: number): string {
-  return new Date(ms).toISOString().replace(/\.000Z$/, 'Z');
-}
-
-function clampLat(lat: number): number {
-  return Math.max(-90, Math.min(90, lat));
-}
-
-function clampLon(lon: number): number {
-  // TCX XSD: DegreesLongitude_t minInclusive=-180.0, maxExclusive=180.0
-  if (lon >= 180) return -180;
-  if (lon < -180) return -180;
-  return lon;
-}
-
-function formatIntField(
-  val: number,
-  rawVal: RawFloatValue | undefined,
-  keepRawFloat: boolean,
-  min: number,
-  max: number,
-): string {
-  if (keepRawFloat && rawVal !== undefined) {
-    return String(rawVal);
-  }
-  const n = Math.round(val);
-  return String(Math.max(min, Math.min(max, n)));
-}
-
-function hasFiniteTime(p: TrackPoint): p is TimedTrackPoint {
-  return p.time !== null && Number.isFinite(p.time);
-}
-
-function ensurePointTimestamps(
-  points: readonly TrackPoint[],
-): TimedTrackPoint[] {
-  const hasAny = points.some(hasFiniteTime);
-  if (hasAny) {
-    // Fill any isolated missing timestamps monotonically
-    let last = points.find(hasFiniteTime)?.time ?? FALLBACK_EPOCH_MS;
-    return points.map((p, idx) => {
-      if (hasFiniteTime(p)) {
-        last = p.time;
-        return p;
-      }
-      const synthetic = idx === 0 ? last : last + 1000;
-      last = synthetic;
-      return { ...p, time: synthetic };
-    });
-  }
-  return points.map((p, idx) => ({
-    ...p,
-    time: FALLBACK_EPOCH_MS + idx * 1000,
-  }));
 }
 
 function computeLapStats(

@@ -15,6 +15,7 @@ import {
 import { fitCrc16 } from '../src/formats/fit-constants.ts';
 import { detectIssues } from '../src/engine/repairs.ts';
 import { computePipeline } from '../src/engine/pipeline.ts';
+import { runSinglePipeline } from './pipeline-test-util.js';
 import { childElements, firstChild, parseXmlRoot } from './xml-test-util.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -297,7 +298,7 @@ test('round-trips every valid fixture through the repair pipeline to FIT, TCX, a
     const act = parseActivityFile(buf, path.basename(f.path), f.path);
     const issues = detectIssues(act);
 
-    const pipe = computePipeline({
+    const pipe = runSinglePipeline({
       loadedFiles: [{ raw: act, issues }],
       selectedRepairIds: new Set(issues.map((i) => i.id)),
       disabledStreams: new Set(),
@@ -364,7 +365,7 @@ test('real-world repair fixtures toggle float, GPS jump, and duplicate fixes acc
     ['number'],
   );
 
-  const mmrOff = computePipeline({
+  const mmrOff = runSinglePipeline({
     loadedFiles: [{ raw: mmrAct, issues: mmrIssues }],
     selectedRepairIds: new Set(),
     disabledStreams: new Set(),
@@ -380,7 +381,7 @@ test('real-world repair fixtures toggle float, GPS jump, and duplicate fixes acc
     mmrOffOut.content.includes('<Calories>457.99999973619197</Calories>'),
   );
 
-  const mmrOn = computePipeline({
+  const mmrOn = runSinglePipeline({
     loadedFiles: [{ raw: mmrAct, issues: mmrIssues }],
     selectedRepairIds: new Set(mmrIssues.map((i) => i.id)),
     disabledStreams: new Set(),
@@ -404,7 +405,7 @@ test('real-world repair fixtures toggle float, GPS jump, and duplicate fixes acc
     deadIssues.map((i) => i.type),
     ['jump', 'repeat'],
   );
-  const deadFixed = computePipeline({
+  const deadFixed = runSinglePipeline({
     loadedFiles: [{ raw: deadAct, issues: deadIssues }],
     selectedRepairIds: new Set(deadIssues.map((i) => i.id)),
     disabledStreams: new Set(),
@@ -435,7 +436,7 @@ test('real-world repair fixtures toggle float, GPS jump, and duplicate fixes acc
     edgeIssues.map((i) => i.type),
     ['repeat'],
   );
-  const edgeFixed = computePipeline({
+  const edgeFixed = runSinglePipeline({
     loadedFiles: [{ raw: edgeAct, issues: edgeIssues }],
     selectedRepairIds: new Set(edgeIssues.map((i) => i.id)),
     disabledStreams: new Set(),
@@ -472,7 +473,7 @@ test('real-world repair fixtures toggle float, GPS jump, and duplicate fixes acc
   assert.equal(zeroHrIssues[0].invalidCount, 1808);
 
   // Toggle OFF -> raw 0 bpm values and heart stream preserved
-  const zeroHrOff = computePipeline({
+  const zeroHrOff = runSinglePipeline({
     loadedFiles: [{ raw: zeroHrAct, issues: zeroHrIssues }],
     selectedRepairIds: new Set(),
     disabledStreams: new Set(),
@@ -493,7 +494,7 @@ test('real-world repair fixtures toggle float, GPS jump, and duplicate fixes acc
   assert.ok(zeroHrOffFit.points.every((p) => p.hr === 0));
 
   // Toggle ON -> trackpoints preserved, HR cleared, availableStreams drops heart across FIT, TCX, GPX
-  const zeroHrOn = computePipeline({
+  const zeroHrOn = runSinglePipeline({
     loadedFiles: [{ raw: zeroHrAct, issues: zeroHrIssues }],
     selectedRepairIds: new Set([zeroHrIssues[0].id]),
     disabledStreams: new Set(),
@@ -548,7 +549,7 @@ test('real-world repair fixtures toggle float, GPS jump, and duplicate fixes acc
   assert.match(fenix2Issues[0].describe(true), /283 ft of fake elevation gain/);
 
   // Toggle OFF -> preserves raw 142.4 m spike
-  const fenix2Off = computePipeline({
+  const fenix2Off = runSinglePipeline({
     loadedFiles: [{ raw: fenix2Act, issues: fenix2Issues }],
     selectedRepairIds: new Set(),
     disabledStreams: new Set(),
@@ -561,7 +562,7 @@ test('real-world repair fixtures toggle float, GPS jump, and duplicate fixes acc
   assert.ok(fenix2Off.elevationProfile.maxEle >= 142);
 
   // Toggle ON -> smoothly interpolates indices 1..3 while keeping all 2809 points & sensors
-  const fenix2On = computePipeline({
+  const fenix2On = runSinglePipeline({
     loadedFiles: [{ raw: fenix2Act, issues: fenix2Issues }],
     selectedRepairIds: new Set([fenix2Issues[0].id]),
     disabledStreams: new Set(),
@@ -619,7 +620,7 @@ test('real-world repair fixtures toggle float, GPS jump, and duplicate fixes acc
   assert.match(skiIssues[0].describe(true), /3258 ft of fake elevation gain/);
 
   // Toggle OFF -> preserves raw 1257.6 m cold-start
-  const skiOff = computePipeline({
+  const skiOff = runSinglePipeline({
     loadedFiles: [{ raw: skiAct, issues: skiIssues }],
     selectedRepairIds: new Set(),
     disabledStreams: new Set(),
@@ -632,7 +633,7 @@ test('real-world repair fixtures toggle float, GPS jump, and duplicate fixes acc
   assert.ok(skiOff.elevationProfile.minEle < 1300);
 
   // Toggle ON -> flattens indices 0..6 to 2250.6 m while keeping all 486 trackpoints & sensors
-  const skiOn = computePipeline({
+  const skiOn = runSinglePipeline({
     loadedFiles: [{ raw: skiAct, issues: skiIssues }],
     selectedRepairIds: new Set([skiIssues[0].id]),
     disabledStreams: new Set(),
@@ -746,16 +747,27 @@ test('cross-format paired 5K activity agrees across GPX and TCX, and real files 
     ],
     selectedRepairIds: new Set(),
     disabledStreams: new Set(['heart']),
-    trimStart: 500,
-    trimEnd: 8500,
+    activities: [
+      {
+        id: 'activity-1',
+        slices: [
+          { id: 's1', fileId: 'm1', trimStart: 500, trimEnd: 8500 },
+          { id: 's2', fileId: 'm2', trimStart: 0, trimEnd: f2.totalDistance },
+        ],
+      },
+    ],
     exportFormat: 'FIT',
   });
   assert.ok(!merged.activeStreams.includes('heart'));
-  assert.equal(merged.keptDistance, 8000);
+  assert.equal(merged.keptDistance, 8000 + f2.totalDistance);
 
-  const fitOut = encodeActivityFile(merged.exportActivity, 'FIT', {
-    enabledStreams: new Set(merged.activeStreams),
-  });
+  const fitOut = encodeActivityFile(
+    merged.nonEmptyActivities[0].exportActivity,
+    'FIT',
+    {
+      enabledStreams: new Set(merged.activeStreams),
+    },
+  );
   assertValidFitBinary(fitOut.content, 'merged-real-fit');
   const reparsed = parseFit(fitOut.content, 'merged.fit', 'merged-rt');
   assert.ok(!reparsed.availableStreams.includes('heart'));
@@ -820,7 +832,7 @@ test('salvages damaged and truncated FIT fixtures, exports spec-compliant files,
     assert.match(salvageIssue.describe(false), fx.descMatch);
 
     // Salvage fix is always selected even when selectedRepairIds is empty
-    const pipe = computePipeline({
+    const pipe = runSinglePipeline({
       loadedFiles: [{ raw: act, issues }],
       selectedRepairIds: new Set(),
       disabledStreams: new Set(),

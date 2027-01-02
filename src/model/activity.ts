@@ -183,7 +183,41 @@ export const FORMAT_SUPPORTED_STREAMS: Readonly<
 };
 
 export const METERS_PER_MILE = 1609.344;
-export const FEET_PER_METER = 3.280839895;
+const FEET_PER_METER = 3.280839895;
+export const FALLBACK_EPOCH_MS = Date.UTC(2020, 0, 1, 0, 0, 0);
+
+function hasFiniteTime(p: TrackPoint): p is TimedTrackPoint {
+  return p.time !== null && Number.isFinite(p.time);
+}
+
+export function ensurePointTimestamps(
+  points: readonly TrackPoint[],
+): TimedTrackPoint[] {
+  if (!points.some(hasFiniteTime)) {
+    return points.map((p, idx) => ({
+      ...p,
+      time: FALLBACK_EPOCH_MS + idx * 1000,
+    }));
+  }
+  // Fill any isolated missing timestamps monotonically
+  let last = points.find(hasFiniteTime)?.time ?? FALLBACK_EPOCH_MS;
+  return points.map((p, idx) => {
+    if (hasFiniteTime(p)) {
+      last = p.time;
+      return p;
+    }
+    const syn = idx === 0 ? last : last + 1000;
+    last = syn;
+    return { ...p, time: syn };
+  });
+}
+
+export function formatListEn(items: readonly string[]): string {
+  if (items.length === 0) return '';
+  if (items.length === 1) return items[0];
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
 
 // Earth radius in meters (WGS84 mean)
 const EARTH_RADIUS_M = 6371008.8;

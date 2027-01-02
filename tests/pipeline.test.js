@@ -18,6 +18,7 @@ import {
   findLargestUnusedRange,
   snapTrimDistance,
 } from '../src/engine/pipeline.ts';
+import { runSinglePipeline } from './pipeline-test-util.js';
 
 function makeGpx({
   startIso = '2026-06-01T08:00:00Z',
@@ -109,7 +110,7 @@ test('detects and toggles all 3 repair types and reflects each in exported file'
   assert.ok(floatIssue, 'Should detect nonstandard float HR fields');
 
   // 1. All repairs OFF
-  const pipeOff = computePipeline({
+  const pipeOff = runSinglePipeline({
     loadedFiles: [{ raw, issues }],
     selectedRepairIds: new Set(),
     disabledStreams: new Set(),
@@ -136,7 +137,7 @@ test('detects and toggles all 3 repair types and reflects each in exported file'
 
   // 2. Toggle all 3 repairs ON
   const allIds = new Set(issues.map((i) => i.id));
-  const pipeOn = computePipeline({
+  const pipeOn = runSinglePipeline({
     loadedFiles: [{ raw, issues }],
     selectedRepairIds: allIds,
     disabledStreams: new Set(),
@@ -174,7 +175,7 @@ test('trims start and end accurately, respects minimum retained range, and toggl
   const issues = detectIssues(raw);
 
   // Trim from 1000 m to 3500 m (2500 m kept)
-  const pipe = computePipeline({
+  const pipe = runSinglePipeline({
     loadedFiles: [{ raw, issues }],
     selectedRepairIds: new Set(),
     disabledStreams: new Set(['heart']), // Disable heart rate!
@@ -209,7 +210,7 @@ test('trims start and end accurately, respects minimum retained range, and toggl
   );
 
   // Attempting to collapse trim below minimum retained range clamps to >= 100 m
-  const clamped = computePipeline({
+  const clamped = runSinglePipeline({
     loadedFiles: [{ raw, issues }],
     selectedRepairIds: new Set(),
     disabledStreams: new Set(),
@@ -248,7 +249,7 @@ test('merges 2 files while preserving paused gap across GPX, TCX, and FIT export
     'f2',
   );
 
-  const pipe = computePipeline({
+  const pipe = runSinglePipeline({
     loadedFiles: [
       { raw: f1Raw, issues: detectIssues(f1Raw) },
       { raw: f2Raw, issues: detectIssues(f2Raw) },
@@ -318,7 +319,7 @@ test('lossy conversion warnings respond immediately to stream toggles', () => {
   ];
 
   // Choosing TCX warns about power
-  const toTcx = computePipeline({
+  const toTcx = runSinglePipeline({
     loadedFiles: [{ raw: f1Raw, issues: [] }],
     selectedRepairIds: new Set(),
     disabledStreams: new Set(),
@@ -329,7 +330,7 @@ test('lossy conversion warnings respond immediately to stream toggles', () => {
   assert.deepEqual(toTcx.lostStreams, ['power']);
 
   // Disabling power clears TCX warning completely
-  const toTcxNoPower = computePipeline({
+  const toTcxNoPower = runSinglePipeline({
     loadedFiles: [{ raw: f1Raw, issues: [] }],
     selectedRepairIds: new Set(),
     disabledStreams: new Set(['power']),
@@ -340,7 +341,7 @@ test('lossy conversion warnings respond immediately to stream toggles', () => {
   assert.deepEqual(toTcxNoPower.lostStreams, []);
 
   // Choosing GPX warns about power, calories, laps
-  const toGpx = computePipeline({
+  const toGpx = runSinglePipeline({
     loadedFiles: [{ raw: f1Raw, issues: [] }],
     selectedRepairIds: new Set(),
     disabledStreams: new Set(),
@@ -363,7 +364,7 @@ test('handles overlapping and out-of-order files predictably without invalid tim
     'o2',
   );
 
-  const pipe = computePipeline({
+  const pipe = runSinglePipeline({
     loadedFiles: [
       { raw: f1Raw, issues: [] },
       { raw: f2Raw, issues: [] },
@@ -411,7 +412,7 @@ test('handles overlapping and out-of-order files predictably without invalid tim
   ).content;
   const rLater = parseTcx(laterTcx, 'later.tcx', 'tl1');
   const rEarlier = parseTcx(earlierTcx, 'earlier.tcx', 'te1');
-  const oooPipe = computePipeline({
+  const oooPipe = runSinglePipeline({
     loadedFiles: [
       { raw: rLater, issues: [] },
       { raw: rEarlier, issues: [] },
@@ -474,7 +475,7 @@ test('detects and repairs nonstandard floats in TCX calories and heart rate', ()
   );
 
   // Off -> preserves raw floats
-  const offPipe = computePipeline({
+  const offPipe = runSinglePipeline({
     loadedFiles: [{ raw, issues }],
     selectedRepairIds: new Set(),
     disabledStreams: new Set(),
@@ -490,7 +491,7 @@ test('detects and repairs nonstandard floats in TCX calories and heart rate', ()
   assert.ok(offOut.content.includes('<Value>145.4</Value>'));
 
   // On -> rounds to whole integers
-  const onPipe = computePipeline({
+  const onPipe = runSinglePipeline({
     loadedFiles: [{ raw, issues }],
     selectedRepairIds: new Set([issues[0].id]),
     disabledStreams: new Set(),
@@ -520,7 +521,7 @@ test('handles large 10,000-point activity quickly and cleanly', () => {
   const t0 = performance.now();
   const raw = parseGpx(xml, 'century.gpx', 'big1');
   const issues = detectIssues(raw);
-  const pipe = computePipeline({
+  const pipe = runSinglePipeline({
     loadedFiles: [{ raw, issues }],
     selectedRepairIds: new Set(issues.map((i) => i.id)),
     disabledStreams: new Set(),
@@ -618,7 +619,7 @@ test('preserves valid high heart rate readings in 221-250 bpm (including boundar
 
   assert.equal(issues.length, 0);
 
-  const pipe = computePipeline({
+  const pipe = runSinglePipeline({
     loadedFiles: [{ raw, issues }],
     selectedRepairIds: new Set(),
     disabledStreams: new Set(),
@@ -675,7 +676,7 @@ test('detects isolated HR dropouts (0 and <30 bpm) and extreme spikes (>250 bpm)
   );
 
   // Valid remaining values: [140, 30, 150, 221, 250, 169] -> avg = 160, max = 250
-  const pipeOn = computePipeline({
+  const pipeOn = runSinglePipeline({
     loadedFiles: [{ raw, issues }],
     selectedRepairIds: new Set([issues[0].id]),
     disabledStreams: new Set(),
@@ -741,7 +742,7 @@ test('detects isolated HR dropouts (0 and <30 bpm) and extreme spikes (>250 bpm)
   assert.equal(detectIssues(rtGpx).length, 0);
 
   // Toggle OFF preserves raw values and streams across FIT, TCX, and GPX
-  const pipeOff = computePipeline({
+  const pipeOff = runSinglePipeline({
     loadedFiles: [{ raw, issues }],
     selectedRepairIds: new Set(),
     disabledStreams: new Set(),
@@ -814,7 +815,7 @@ test('all-zero and fully invalid HR streams drop heart from availableStreams and
   assert.match(issues[0].describe(false), /outside 30–250 bpm/);
 
   // Repair ON -> availableStreams drops 'heart', laps clear avgHr/maxHr
-  const pipeOn = computePipeline({
+  const pipeOn = runSinglePipeline({
     loadedFiles: [{ raw, issues }],
     selectedRepairIds: new Set([issues[0].id]),
     disabledStreams: new Set(),
@@ -851,7 +852,7 @@ test('all-zero and fully invalid HR streams drop heart from availableStreams and
   }
 
   // Toggle OFF -> heart stream and raw values stay intact
-  const pipeOff = computePipeline({
+  const pipeOff = runSinglePipeline({
     loadedFiles: [{ raw, issues }],
     selectedRepairIds: new Set(),
     disabledStreams: new Set(),
@@ -904,7 +905,7 @@ test('does not backfill cleared invalid HR from duplicate points or leak raw flo
   );
 
   // Enable repeat + heart, keep number OFF -> cleared point must stay null even on FIT export
-  const pipe = computePipeline({
+  const pipe = runSinglePipeline({
     loadedFiles: [{ raw, issues }],
     selectedRepairIds: new Set([repeatIssue.id, heartIssue.id]),
     disabledStreams: new Set(),
@@ -943,7 +944,7 @@ test('recalculates per-lap avg/max HR cleanly across multi-lap FIT and TCX expor
   assert.equal(issues.length, 1);
   assert.equal(issues[0].type, 'heart');
 
-  const pipe = computePipeline({
+  const pipe = runSinglePipeline({
     loadedFiles: [{ raw, issues }],
     selectedRepairIds: new Set([issues[0].id]),
     disabledStreams: new Set(),
@@ -1036,7 +1037,10 @@ test('multi-activity pipeline independently trims overlapping files and computes
   });
 
   assert.equal(initial.nonEmptyActivities.length, 1);
-  assert.equal(initial.hasAnyOverlap, true);
+  assert.equal(
+    initial.nonEmptyActivities.some((a) => a.overlaps.length > 0),
+    true,
+  );
   const act0 = initial.nonEmptyActivities[0];
   assert.equal(act0.overlaps.length, 1);
   const ov = act0.overlaps[0];
@@ -1088,7 +1092,7 @@ test('multi-activity pipeline independently trims overlapping files and computes
       exportFormat: 'FIT',
     });
     assert.equal(
-      resolved.hasAnyOverlap,
+      resolved.nonEmptyActivities.some((a) => a.overlaps.length > 0),
       false,
       `${c.name}: overlap should be resolved`,
     );
@@ -1426,7 +1430,10 @@ test('computes snap targets for overlaid same-file slices and overlapping handof
     ],
     exportFormat: 'GPX',
   });
-  assert.equal(snappedOv.hasAnyOverlap, false);
+  assert.equal(
+    snappedOv.nonEmptyActivities.some((a) => a.overlaps.length > 0),
+    false,
+  );
 
   // 3. 100%-overlapping files suppress degenerate trimA/trimB buttons while keeping midpoint handoff
   const fullOvPipe = computePipeline({
@@ -1540,7 +1547,7 @@ test('detects and interpolates mid-track single and multi-point elevation spikes
   );
 
   // Toggle ON -> interpolates only elevation values, preserving all 14 trackpoints & sensors
-  const pipeOn = computePipeline({
+  const pipeOn = runSinglePipeline({
     loadedFiles: [{ raw, issues }],
     selectedRepairIds: new Set([issues[0].id]),
     disabledStreams: new Set(),
@@ -1579,7 +1586,7 @@ test('detects and interpolates mid-track single and multi-point elevation spikes
   }
 
   // Toggle OFF -> preserves exact raw spiked elevations across FIT, TCX, and GPX
-  const pipeOff = computePipeline({
+  const pipeOff = runSinglePipeline({
     loadedFiles: [{ raw, issues }],
     selectedRepairIds: new Set(),
     disabledStreams: new Set(),
@@ -1626,7 +1633,7 @@ test('detects and flattens leading and trailing cold-start altitude bursts inclu
   assert.equal(bothIssues[0].spikeCount, 2);
   assert.equal(bothIssues[0].pointCount, 5);
 
-  const pipeBoth = computePipeline({
+  const pipeBoth = runSinglePipeline({
     loadedFiles: [{ raw: rawBoth, issues: bothIssues }],
     selectedRepairIds: new Set([bothIssues[0].id]),
     disabledStreams: new Set(),
@@ -1665,7 +1672,7 @@ test('detects and flattens leading and trailing cold-start altitude bursts inclu
     /1312 ft of fake elevation loss\./,
   );
 
-  const pipeDrop = computePipeline({
+  const pipeDrop = runSinglePipeline({
     loadedFiles: [{ raw: rawDrop, issues: dropIssues }],
     selectedRepairIds: new Set([dropIssues[0].id]),
     disabledStreams: new Set(),
@@ -1757,7 +1764,7 @@ test('does not false-positive on normal steep climbs, fast descents, boundary st
   assert.equal(b2bIssues.length, 1);
   assert.equal(b2bIssues[0].type, 'elevation');
   assert.equal(b2bIssues[0].spikeCount, 2);
-  const b2bPipe = computePipeline({
+  const b2bPipe = runSinglePipeline({
     loadedFiles: [{ raw: backToBack, issues: b2bIssues }],
     selectedRepairIds: new Set([b2bIssues[0].id]),
     disabledStreams: new Set(),
@@ -1777,7 +1784,7 @@ test('does not false-positive on normal steep climbs, fast descents, boundary st
   );
   const smidIssues = detectIssues(settlingMid);
   assert.equal(smidIssues.length, 1);
-  const smidPipe = computePipeline({
+  const smidPipe = runSinglePipeline({
     loadedFiles: [{ raw: settlingMid, issues: smidIssues }],
     selectedRepairIds: new Set([smidIssues[0].id]),
     disabledStreams: new Set(),
@@ -1824,7 +1831,7 @@ test('elevation repair toggles independently of GPS jump repair and does not bac
   assert.ok(jumpIssue && dupIssue && eleIssue);
 
   // Only elevation ON -> GPS jump & duplicate still present, elevation spike smoothed
-  const eleOnly = computePipeline({
+  const eleOnly = runSinglePipeline({
     loadedFiles: [{ raw, issues }],
     selectedRepairIds: new Set([eleIssue.id]),
     disabledStreams: new Set(),
@@ -1837,7 +1844,7 @@ test('elevation repair toggles independently of GPS jump repair and does not bac
   assert.ok(eleOnly.keptPoints[7].ele < 110);
 
   // Only GPS jump ON -> GPS jump removed, elevation spike preserved
-  const jumpOnly = computePipeline({
+  const jumpOnly = runSinglePipeline({
     loadedFiles: [{ raw, issues }],
     selectedRepairIds: new Set([jumpIssue.id]),
     disabledStreams: new Set(),
@@ -1849,7 +1856,7 @@ test('elevation repair toggles independently of GPS jump repair and does not bac
   assert.ok(jumpOnly.keptPoints.some((p) => p.ele === 350));
 
   // All three ON -> GPS jump & duplicate removed, elevation spike smoothed, clean re-parse
-  const allOn = computePipeline({
+  const allOn = runSinglePipeline({
     loadedFiles: [{ raw, issues }],
     selectedRepairIds: new Set([jumpIssue.id, dupIssue.id, eleIssue.id]),
     disabledStreams: new Set(),
@@ -1882,7 +1889,7 @@ test('handles multi-step trailing plateaus, mid-track-before-trailing spikes, an
   assert.equal(tpIssues.length, 1);
   assert.equal(tpIssues[0].type, 'elevation');
   assert.equal(tpIssues[0].spikeCount, 1);
-  const tpPipe = computePipeline({
+  const tpPipe = runSinglePipeline({
     loadedFiles: [{ raw: trailingPlateau, issues: tpIssues }],
     selectedRepairIds: new Set([tpIssues[0].id]),
     disabledStreams: new Set(),
@@ -1914,7 +1921,7 @@ test('handles multi-step trailing plateaus, mid-track-before-trailing spikes, an
   const mbtIssues = detectIssues(midBeforeTrailing);
   assert.equal(mbtIssues.length, 1);
   assert.equal(mbtIssues[0].type, 'elevation');
-  const mbtPipe = computePipeline({
+  const mbtPipe = runSinglePipeline({
     loadedFiles: [{ raw: midBeforeTrailing, issues: mbtIssues }],
     selectedRepairIds: new Set([mbtIssues[0].id]),
     disabledStreams: new Set(),
@@ -1946,7 +1953,7 @@ test('handles multi-step trailing plateaus, mid-track-before-trailing spikes, an
   const altIssues = detectIssues(alternating);
   assert.equal(altIssues.length, 1);
   assert.equal(altIssues[0].type, 'elevation');
-  const altPipe = computePipeline({
+  const altPipe = runSinglePipeline({
     loadedFiles: [{ raw: alternating, issues: altIssues }],
     selectedRepairIds: new Set([altIssues[0].id]),
     disabledStreams: new Set(),
@@ -1980,7 +1987,7 @@ test('handles multi-step trailing plateaus, mid-track-before-trailing spikes, an
   assert.equal(scIssues[0].type, 'elevation');
   assert.equal(scIssues[0].spikeCount, 1);
   assert.equal(scIssues[0].pointCount, 3);
-  const scPipe = computePipeline({
+  const scPipe = runSinglePipeline({
     loadedFiles: [{ raw: steppedCold, issues: scIssues }],
     selectedRepairIds: new Set([scIssues[0].id]),
     disabledStreams: new Set(),
@@ -2115,7 +2122,7 @@ test('does not false-positive on smooth high-speed vertical activities while sti
   assert.equal(skyIssues.length, 1);
   assert.equal(skyIssues[0].type, 'elevation');
   assert.equal(skyIssues[0].spikeCount, 1);
-  const skyPipe = computePipeline({
+  const skyPipe = runSinglePipeline({
     loadedFiles: [{ raw: spikeSkyRaw, issues: skyIssues }],
     selectedRepairIds: new Set([skyIssues[0].id]),
     disabledStreams: new Set(),
@@ -2149,7 +2156,7 @@ test('does not false-positive on smooth high-speed vertical activities while sti
   assert.equal(earlySkyIssues.length, 1);
   assert.equal(earlySkyIssues[0].type, 'elevation');
   assert.equal(earlySkyIssues[0].spikeCount, 1);
-  const earlySkyPipe = computePipeline({
+  const earlySkyPipe = runSinglePipeline({
     loadedFiles: [{ raw: earlySkySpike, issues: earlySkyIssues }],
     selectedRepairIds: new Set([earlySkyIssues[0].id]),
     disabledStreams: new Set(),
@@ -2183,7 +2190,7 @@ test('does not false-positive on smooth high-speed vertical activities while sti
   assert.equal(trailSkyIssues.length, 1);
   assert.equal(trailSkyIssues[0].type, 'elevation');
   assert.equal(trailSkyIssues[0].spikeCount, 1);
-  const trailSkyPipe = computePipeline({
+  const trailSkyPipe = runSinglePipeline({
     loadedFiles: [{ raw: trailingSkySpike, issues: trailSkyIssues }],
     selectedRepairIds: new Set([trailSkyIssues[0].id]),
     disabledStreams: new Set(),
@@ -2257,7 +2264,7 @@ test('does not false-positive on smooth high-speed vertical activities while sti
   assert.equal(cpmFlatIssues.length, 1);
   assert.equal(cpmFlatIssues[0].type, 'elevation');
   assert.equal(cpmFlatIssues[0].spikeCount, 2);
-  const cpmFlatPipe = computePipeline({
+  const cpmFlatPipe = runSinglePipeline({
     loadedFiles: [{ raw: coldPlusMidFlat, issues: cpmFlatIssues }],
     selectedRepairIds: new Set([cpmFlatIssues[0].id]),
     disabledStreams: new Set(),
@@ -2290,7 +2297,7 @@ test('does not false-positive on smooth high-speed vertical activities while sti
   assert.equal(cpmRampIssues.length, 1);
   assert.equal(cpmRampIssues[0].type, 'elevation');
   assert.equal(cpmRampIssues[0].spikeCount, 2);
-  const cpmRampPipe = computePipeline({
+  const cpmRampPipe = runSinglePipeline({
     loadedFiles: [{ raw: coldPlusMidRamp, issues: cpmRampIssues }],
     selectedRepairIds: new Set([cpmRampIssues[0].id]),
     disabledStreams: new Set(),
@@ -2322,7 +2329,7 @@ test('does not false-positive on smooth high-speed vertical activities while sti
   assert.equal(esIssues[0].type, 'elevation');
   assert.equal(esIssues[0].spikeCount, 1);
   assert.equal(esIssues[0].pointCount, 2);
-  const esPipe = computePipeline({
+  const esPipe = runSinglePipeline({
     loadedFiles: [{ raw: earlySettling, issues: esIssues }],
     selectedRepairIds: new Set([esIssues[0].id]),
     disabledStreams: new Set(),
@@ -2378,7 +2385,7 @@ test('always applies FIT salvage repair alongside optional repairs and multi-fil
   assert.ok(issues.some((i) => i.type === 'heart'));
 
   // Even when selectedRepairIds is empty, salvage is always counted as selected and never remaining
-  const pipeOnlySalvage = computePipeline({
+  const pipeOnlySalvage = runSinglePipeline({
     loadedFiles: [{ raw: salvaged, issues }],
     selectedRepairIds: new Set(),
     disabledStreams: new Set(),
@@ -2396,7 +2403,7 @@ test('always applies FIT salvage repair alongside optional repairs and multi-fil
   );
 
   // Applying all fixes repairs salvage + jump + repeat + heart together cleanly
-  const pipeAll = computePipeline({
+  const pipeAll = runSinglePipeline({
     loadedFiles: [{ raw: salvaged, issues }],
     selectedRepairIds: new Set(issues.map((i) => i.id)),
     disabledStreams: new Set(),
@@ -2425,7 +2432,7 @@ test('always applies FIT salvage repair alongside optional repairs and multi-fil
     'part2.gpx',
     'p2',
   );
-  const merged = computePipeline({
+  const merged = runSinglePipeline({
     loadedFiles: [
       { raw: salvaged, issues },
       { raw: secondAct, issues: detectIssues(secondAct) },
@@ -2553,7 +2560,10 @@ test('computePipeline applies sanitized customBaseName, updates extensions acros
     ],
     exportFormat: 'FIT',
   });
-  assert.equal(singleFit.outputFilename, 'Tempo_Run_AM.fit');
+  assert.equal(
+    singleFit.nonEmptyActivities[0].outputFilename,
+    'Tempo_Run_AM.fit',
+  );
   assert.equal(singleFit.nonEmptyActivities[0].outputBaseName, 'Tempo_Run_AM');
 
   const singleTcx = computePipeline({
@@ -2569,7 +2579,10 @@ test('computePipeline applies sanitized customBaseName, updates extensions acros
     ],
     exportFormat: 'TCX',
   });
-  assert.equal(singleTcx.outputFilename, 'Tempo_Run_AM.tcx');
+  assert.equal(
+    singleTcx.nonEmptyActivities[0].outputFilename,
+    'Tempo_Run_AM.tcx',
+  );
 
   // Empty/all-invalid customBaseName falls back cleanly to default generated name
   const fallback = computePipeline({
@@ -2585,7 +2598,10 @@ test('computePipeline applies sanitized customBaseName, updates extensions acros
     ],
     exportFormat: 'GPX',
   });
-  assert.equal(fallback.outputFilename, 'long-ride_edited.gpx');
+  assert.equal(
+    fallback.nonEmptyActivities[0].outputFilename,
+    'long-ride_edited.gpx',
+  );
 
   // Multi-activity colliding custom names (including case-insensitive) deduplicate deterministically
   const multi = computePipeline({
