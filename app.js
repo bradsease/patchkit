@@ -4337,16 +4337,10 @@ function analyzeFilePairs(repairedFiles) {
  * Build downsampled elevation profile for Trim & Join visualization.
  */
 function buildElevationProfile(points, totalDistance, maxSamples = 240) {
-  const elePts = [];
-  for (let i = 0; i < points.length; i++) {
-    const p = points[i];
-    if (p.ele !== null && Number.isFinite(p.ele)) {
-      elePts.push({ dist: p.dist ?? 0, ele: p.ele });
-    }
-  }
-  if (elePts.length < 2 || totalDistance <= 0) {
-    return null;
-  }
+  if (totalDistance <= 0) return null;
+  // Keep references instead of allocating a new object for every trackpoint.
+  const elePts = points.filter((p) => p.ele !== null && Number.isFinite(p.ele));
+  if (elePts.length < 2) return null;
 
   let minEle = Infinity;
   let maxEle = -Infinity;
@@ -4361,13 +4355,16 @@ function buildElevationProfile(points, totalDistance, maxSamples = 240) {
 
   for (let i = 0; i < sampleCount; i++) {
     const targetDist = (i / (sampleCount - 1)) * totalDistance;
-    while (ptr < elePts.length - 2 && elePts[ptr + 1].dist < targetDist) {
+    while (
+      ptr < elePts.length - 2 &&
+      (elePts[ptr + 1].dist ?? 0) < targetDist
+    ) {
       ptr++;
     }
     const a = elePts[ptr];
     const b = elePts[Math.min(ptr + 1, elePts.length - 1)];
-    const dA = a.dist;
-    const dB = b.dist;
+    const dA = a.dist ?? 0;
+    const dB = b.dist ?? 0;
     let ele = a.ele;
     if (dB > dA) {
       const t = Math.max(0, Math.min(1, (targetDist - dA) / (dB - dA)));
@@ -5022,6 +5019,7 @@ function computeOutputActivity(
  * multi-activity pull-in slice model (activities).
  */
 function computePipeline({
+  previous,
   loadedFiles,
   selectedRepairIds,
   disabledStreams,
@@ -5076,15 +5074,26 @@ function computePipeline({
     }
   }
 
-  // 1. Apply selected repairs per file
+  // 1. Adding a file or editing an output does not change the repairs on
+  // other recordings. Reuse only the previous result, never a history of edits.
+  const prior = new Map(previous?.files.map((file) => [file.raw, file]));
   const repairedEntries = loadedFiles.map((entry) => {
+    const remainingIssues = entry.issues.filter(
+      (iss) => !effectiveSelectedRepairIds.has(iss.id),
+    );
+    const cached = prior.get(entry.raw);
+    if (
+      cached &&
+      cached.issues === entry.issues &&
+      remainingIssues.length === cached.remainingIssues.length &&
+      remainingIssues.every((issue, i) => issue === cached.remainingIssues[i])
+    ) {
+      return cached;
+    }
     const repaired = applyRepairsToActivity(
       entry.raw,
       entry.issues,
       effectiveSelectedRepairIds,
-    );
-    const remainingIssues = entry.issues.filter(
-      (iss) => !effectiveSelectedRepairIds.has(iss.id),
     );
     return {
       id: entry.raw.id,
@@ -5115,9 +5124,13 @@ function computePipeline({
   for (let i = 0; i < repairedFiles.length; i++) {
     const file = repairedFiles[i];
     totalInputDistance += file.totalDistance || 0;
-    const profile = file.availableStreams.includes('elevation')
-      ? buildElevationProfile(file.points, file.totalDistance)
-      : null;
+    const entry = repairedEntries[i];
+    const profile =
+      previous && prior.get(entry.raw) === entry
+        ? previous.fileElevationProfiles[file.id]
+        : file.availableStreams.includes('elevation')
+          ? buildElevationProfile(file.points, file.totalDistance)
+          : null;
     fileElevationProfiles[file.id] = profile;
     repairedById.set(file.id, { file, index: i, profile });
   }
@@ -5781,7 +5794,7 @@ return { computeMinRetainedMeters, findLargestUnusedRange, snapTrimDistance, com
 })();
 
 __modules["src/ui/icons.ts"] = (() => {
-// Local bundled SVG icons, brand mark, and decorative paper-cut mountains for Field guide.
+// Local SVG icons and Contour brand mark.
 
 const ICON_PATHS = {
   check: 'M5 12l4 4L19 6',
@@ -5792,10 +5805,9 @@ const ICON_PATHS = {
   moon: 'M20.7 14A9 9 0 0 1 10 3.3 9 9 0 1 0 20.7 14Z',
   sun: 'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
   plus: 'M5 12h14M12 5v14',
-  upload: 'M12 16V3M6 9l6-6 6 6M4 15v5h16v-5',
-  download: 'M12 3v13m-6-6 6 6 6-6M4 16v5h16v-5',
+  upload: 'M12 16V4M7 9l5-5 5 5M5 20h14',
+  download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
   alert: 'M12 8v5m0 3v.2M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
-  pause: 'M9 5v14M15 5v14',
   reset: 'M3 4v6h6M4 9a9 9 0 1 1 1 9',
   heart: 'M12 21 3.8 13C-2 6.7 6 0 12 6.4 18 0 26 6.7 20.2 13Z',
   cadence: 'M3 13A9 9 0 1 1 7 20M12 13l5-6M10 13a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
@@ -5804,12 +5816,7 @@ const ICON_PATHS = {
   calories:
     'M12 22C4 22 1.5 14 7 8l2 3c2-3 3-6 2-9 4 2 9 8 9 13 0 4-3 7-8 7Zm0 0c-5-2-2-6 0-8 2 2 5 6 0 8Z',
   laps: 'M5 22V4q4-2 8 0t7 0v10q-3 2-7 0t-8 0',
-  jump: 'M2 13h5l3-10 4 18 3-10 2 2h3',
-  repeat: 'M9 9h11v12H9zM5 15H3V3h12v2',
-  number: 'M4 8h16M4 16h16M10 3 7 21M17 3l-3 18',
-  salvage:
-    'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9l-3.8 3.8Z',
-  join: 'm4 3 8 8 8-8m-8 8v10m-4-4 4 4 4-4',
+  join: 'M6 4v4a6 6 0 0 0 6 6M18 4v4a6 6 0 0 1-6 6v6',
   edit: 'M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z',
 };
 function icon(name, size = 18) {
@@ -5817,43 +5824,289 @@ function icon(name, size = 18) {
   return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
 }
 function brandMark() {
-  return `<div class="brand"><svg class="logo" viewBox="0 0 43 35" aria-hidden="true"><circle cx="31" cy="9" r="6" fill="var(--sun)"/><path d="M0 31 16 4l7 12 4-5 15 20H0Z" fill="currentColor"/><path d="m6 27 10-18 4 8-4-2-2 5-1-1ZM19 29l8-13 8 11-8-7Z" fill="var(--paper)"/></svg>Patch Kit</div>`;
+  return `<div class="brand"><svg width="30" height="24" viewBox="0 0 30 24" aria-hidden="true"><path d="M1 22L10 8l5 7 4-5 10 12z" fill="currentColor"/><circle cx="22.5" cy="5" r="3.6" fill="var(--a)"/></svg>Patch Kit</div>`;
+}
+return { icon, brandMark };
+})();
+
+__modules["src/ui/contour.ts"] = (() => {
+// Draw once outside the editor. Crop to the viewport without a full-size animated layer.
+function contourBackground() {
+  function ring(cx, cy, radius, phase) {
+    const points = Array.from({ length: 48 }, (_, i) => {
+      const a = (i / 48) * Math.PI * 2;
+      const r =
+        radius *
+        (1 +
+          0.13 * Math.sin(3 * a + phase) +
+          0.07 * Math.sin(5 * a + 2 * phase) +
+          0.04 * Math.sin(9 * a + 3 * phase));
+      return { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r * 0.72 };
+    });
+    // Cubic segments with a shared tangent at each point, including the seam.
+    let path = `M${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+    for (const [i, p] of points.entries()) {
+      const prev = points[(i + points.length - 1) % points.length];
+      const next = points[(i + 1) % points.length];
+      const after = points[(i + 2) % points.length];
+      path +=
+        'C' +
+        [
+          p.x + (next.x - prev.x) / 6,
+          p.y + (next.y - prev.y) / 6,
+          next.x - (after.x - p.x) / 6,
+          next.y - (after.y - p.y) / 6,
+          next.x,
+          next.y,
+        ]
+          .map((v) => v.toFixed(1))
+          .join(' ');
+    }
+    return `<path d="${path}"/>`;
+  }
+  const rings = [];
+  for (let i = 1; i <= 14; i++) rings.push(ring(1180, 260, i * 42, i * 0.35));
+  for (let i = 1; i <= 10; i++) rings.push(ring(300, 880, i * 50, 2 + i * 0.3));
+  return `<svg viewBox="0 80 1600 1120" preserveAspectRatio="xMidYMin slice">${rings.join('')}</svg>`;
 }
 
-let cachedMountains = null;
-function mountainsIllustration() {
-  if (cachedMountains !== null) return cachedMountains;
-  let forest = '';
-  for (let i = 0; i < 82; i++) {
-    const x = 4 * i + 38;
-    const y = 125 - 0.00061 * x * x + 5 * Math.sin(i * 0.18);
-    const h = 8 + ((i * 37) % 23) * (x / 310);
-    forest += `<path transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${(h / 40).toFixed(3)})" d="M0-40 6-25 3-26 9-14 6-15 12-2 2-4 2 1h-4v-5l-10 2 6-13-3 1 6-12-3 1Z"/>`;
-  }
-  cachedMountains = `<svg class="scenery" aria-hidden="true" focusable="false" viewBox="0 0 350 124" preserveAspectRatio="xMaxYMax meet">
-    <defs><linearGradient id="pk-mist"><stop stop-color="var(--surface)"/><stop offset=".53" stop-color="var(--surface)" stop-opacity="0"/></linearGradient></defs>
-    <circle fill="var(--sun)" cx="225" cy="44" r="24"/>
-    <path fill="var(--a)" opacity=".13" d="M0 99 42 83 81 73 100 60 129 71 160 49 201 66 233 49 252 56 310 15 350 42V124H0Z"/>
-    <path fill="var(--a)" opacity=".31" d="M0 117 71 91 94 88 151 51 163 54 185 35 214 66 228 71 240 78 290 56 350 38V124H0Z"/>
-    <path fill="var(--surface)" opacity=".88" d="m128 69 23-18 12 3 22-19 23 25-17-11 1 7-9-10-19 16 8-11-8 6-9-2-7 7 1-6Z"/>
-    <g fill="var(--a)"><path opacity=".50" d="M0 124 61 97 113 86 141 75 173 81 205 92 243 74 263 72 299 49 315 52 350 28V124Z"/>
-    <path opacity=".76" d="M28 124 120 104 170 93 206 99 258 87 305 64 350 57V124Z"/>
-    <g opacity=".94">${forest}<path d="M66 124 164 110 222 93 254 86 306 71 350 46V124Z"/></g></g>
-    <g fill="none" stroke="var(--a)" opacity=".67" stroke-width="1.2"><path d="M83 40q5-1 8 3 1-4 7-5m9-9q4-1 6 2 1-3 6-4m-1 19q4-1 6 2 1-3 5-4"/></g>
-    <path fill="url(#pk-mist)" d="M0 0h350v124H0Z"/></svg>`;
-  return cachedMountains;
+// The path stretches horizontally. Position the markers separately so they
+// stay circular at every width and line up with the four button centers.
+function routePoint(step) {
+  const x = (step + 0.5) / 4;
+  const y =
+    20 + 6 * Math.sin(x * Math.PI * 4 + 0.7) + 2.5 * Math.sin(x * Math.PI * 11);
+  return { x, y };
 }
-return { icon, brandMark, mountainsIllustration };
+
+function markerPosition(step) {
+  const { x, y } = routePoint(step);
+  return { left: `${x * 100}%`, top: `${y}px` };
+}
+
+function progressClip(step) {
+  // The path's fill box runs from the first waypoint to the last.
+  // Leave vertical room for the stroke at the peaks and valleys.
+  return `inset(-50% ${((3 - step) / 3) * 100}% -50% 0) fill-box`;
+}
+
+const routePath =
+  'M' +
+  Array.from({ length: 91 }, (_, i) => {
+    const { x, y } = routePoint(i / 30);
+    return `${(x * 840).toFixed(1)} ${y.toFixed(1)}`;
+  }).join('L');
+function routeLine(step) {
+  const point = markerPosition(step);
+  return `<div class="route" aria-hidden="true">
+    <svg viewBox="0 0 840 40" preserveAspectRatio="none">
+      <defs><linearGradient id="routeGrad"><stop stop-color="var(--a)"/><stop offset="1" stop-color="var(--a2)"/></linearGradient></defs>
+      <path class="route-base" d="${routePath}"/>
+      <path class="route-progress" d="${routePath}" style="clip-path:${progressClip(step)}"/>
+    </svg>
+    ${[0, 1, 2, 3]
+      .map((i) => {
+        const p = markerPosition(i);
+        return `<i class="waypoint${i <= step ? ' passed' : ''}" style="left:${p.left};top:${p.top}"></i>`;
+      })
+      .join('')}
+    <i class="marker" style="left:${point.left};top:${point.top}"></i>
+  </div>`;
+}
+
+function reduceMotion() {
+  return (
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+  );
+}
+
+const ease = 'cubic-bezier(.2,.8,.2,1)';
+
+function enter(element, delay = 0, dx = 0) {
+  element?.animate(
+    [
+      { opacity: 0, transform: `translate(${dx}px, 10px)` },
+      { opacity: 1, transform: 'none' },
+    ],
+    { duration: 330, delay, easing: ease, fill: 'backwards' },
+  );
+}
+
+// Bound the number of animated surfaces even when importing a large batch.
+function revealNewProfiles(list, start) {
+  if (reduceMotion() || !list.animate) return;
+  const profiles = list.querySelectorAll('.file-profile');
+  for (let i = start; i < Math.min(start + 3, profiles.length); i++) {
+    profiles[i].animate(
+      [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0)' }],
+      {
+        duration: 560,
+        delay: (i - start) * 65,
+        easing: ease,
+        fill: 'backwards',
+      },
+    );
+  }
+}
+function popControl(element) {
+  if (!element?.animate || reduceMotion()) return;
+  element.animate(
+    [
+      { transform: 'scale(.72)', opacity: 0.4 },
+      { transform: 'scale(1.08)' },
+      { transform: 'scale(1)', opacity: 1 },
+    ],
+    { duration: 320, easing: ease },
+  );
+}
+
+// Screen contents are replaced on each edit. Carry the previous positions
+// across the render to animate only controls whose selection changed.
+function captureControls(screen) {
+  if (reduceMotion() || !screen.animate) return () => {};
+  const thumbs = Array.from(
+    screen.querySelectorAll('.thumb'),
+    (el) => el.style.transform,
+  );
+  const fixes = Array.from(screen.querySelectorAll('.switch'), (el) =>
+    el.getAttribute('aria-checked'),
+  );
+  const motion = { duration: 500, easing: 'cubic-bezier(.34,1.56,.64,1)' };
+  return () => {
+    screen.querySelectorAll('.thumb').forEach((el, i) => {
+      const from = thumbs[i];
+      if (from && el.style.transform !== from) {
+        if (el.closest('.formats'))
+          enter(screen.querySelector('.format-description'));
+        el.animate(
+          [{ transform: from }, { transform: el.style.transform }],
+          motion,
+        );
+      }
+    });
+    let animated = 0;
+    screen.querySelectorAll('.switch').forEach((el, i) => {
+      const checked = el.getAttribute('aria-checked');
+      if (fixes[i] && fixes[i] !== checked && animated < 4) {
+        if (!animated)
+          popControl(
+            el.closest('.repair-group')?.querySelector('.badge') ?? null,
+          );
+        animated++;
+        el.querySelector('span')?.animate(
+          [
+            {
+              transform:
+                checked === 'true' ? 'translateX(0)' : 'translateX(18px)',
+            },
+            {},
+          ],
+          motion,
+        );
+      }
+    });
+  };
+}
+
+// Move related controls together, including the card surface behind them.
+// Skip distant cards and keep the whole stagger short on tall displays.
+function enterTrimGroups(screen) {
+  // Only the list of activity cards grows without bound. Keep the actions
+  // and stream controls in the sequence even after a long recording list.
+  const limit = window.innerHeight * 2;
+  const groups = Array.from(
+    screen.querySelectorAll('.trim-editor > *, .trim-editor + section, .foot'),
+  ).filter(
+    (group) =>
+      !group.matches('.act-card') || group.getBoundingClientRect().top < limit,
+  );
+  const spacing = Math.min(50, 250 / Math.max(1, groups.length - 1));
+  groups.forEach((group, i) => enter(group, 45 + i * spacing));
+}
+function animateStep(screen, from, step) {
+  if (reduceMotion() || !screen.animate) return;
+  const direction = from === null ? 0 : Math.sign(step - from);
+  enter(screen.querySelector('.hero'), 0, direction * 12);
+  if (step === 2) {
+    enterTrimGroups(screen);
+  } else {
+    const items = screen.querySelectorAll(
+      '.file-list .row, .drop .art, .repair-group-head, .formats, .export-card',
+    );
+    for (let i = 0; i < Math.min(items.length, 2); i++) {
+      enter(items[i], 45 + i * 50);
+    }
+  }
+
+  const marker = screen.querySelector('.marker');
+  marker?.classList.add('arriving');
+  if (from === null) return;
+  const motion = { duration: 520, easing: 'cubic-bezier(.45,0,.2,1)' };
+  const width = screen.clientWidth;
+  const end = routePoint(step);
+  // Translate relative to the final waypoint without laying out each frame.
+  const frames = Array.from({ length: 31 }, (_, i) => {
+    const pt = routePoint(from + ((step - from) * i) / 30);
+    return { translate: `${(pt.x - end.x) * width}px ${pt.y - end.y}px` };
+  });
+  marker?.animate(frames, motion);
+  screen
+    .querySelector('.route-progress')
+    ?.animate(
+      [{ clipPath: progressClip(from) }, { clipPath: progressClip(step) }],
+      motion,
+    );
+}
+function revealTheme(button, apply) {
+  if (
+    !document.startViewTransition ||
+    reduceMotion() ||
+    window.matchMedia('(pointer: coarse), (max-width: 640px)').matches
+  ) {
+    apply();
+    return;
+  }
+  const rect = button.getBoundingClientRect();
+  const x = rect.left + rect.width / 2,
+    y = rect.top + rect.height / 2;
+  const radius = Math.hypot(
+    Math.max(x, innerWidth - x),
+    Math.max(y, innerHeight - y),
+  );
+  const transition = document.startViewTransition(apply);
+  void transition.ready.then(
+    () => {
+      document.documentElement.animate(
+        {
+          clipPath: [
+            `circle(0px at ${x}px ${y}px)`,
+            `circle(${radius}px at ${x}px ${y}px)`,
+          ],
+        },
+        {
+          duration: 700,
+          easing: 'cubic-bezier(.65,0,.25,1)',
+          pseudoElement: '::view-transition-new(root)',
+        },
+      );
+    },
+    () => {
+      // A second toggle or an inactive document can skip the transition.
+    },
+  );
+}
+return { contourBackground, routeLine, revealNewProfiles, popControl, captureControls, animateStep, revealTheme };
 })();
 
 __modules["src/ui/app.ts"] = (() => {
-// Patch Kit UI Controller — Field guide workflow (Files -> Repair -> Trim & Join -> Export)
+// Patch Kit UI Controller — Contour workflow (Files -> Repair -> Trim & Join -> Export)
 // Zero network requests; all file reading, inspection, repair, trimming, merging, and export run locally.
 const { FORMAT_INFO, METERS_PER_MILE, STREAM_LABELS, distanceNumber, formatClockTime, formatDistance, formatDuration, formatFileSize, isActivityFormat, isStreamKey, sanitizeExportBaseName } = __req("src/model/activity.ts");
 const { createZipArchive, encodeActivityFile, parseActivityFile, warmupWasm } = __req("src/formats/index.ts");
 const { detectIssues, isRequiredIssue } = __req("src/engine/repairs.ts");
 const { computePipeline, findLargestUnusedRange, snapTrimDistance } = __req("src/engine/pipeline.ts");
-const { brandMark, icon, mountainsIllustration } = __req("src/ui/icons.ts");
+const { brandMark, icon } = __req("src/ui/icons.ts");
+const { animateStep, contourBackground, captureControls, popControl, revealNewProfiles, revealTheme, routeLine } = __req("src/ui/contour.ts");
 const STEPS = ['Files', 'Repair', 'Trim & Join', 'Export'];
 const EXPORT_FORMATS = ['FIT', 'TCX', 'GPX'];
 const ACTIVITY_COLORS = ['var(--c1)', 'var(--c2)', 'var(--c3)'];
@@ -6018,17 +6271,16 @@ function initApp() {
   let deferBlurRender = false;
   let needsDeferredRender = false;
 
-  // Read saved theme preference (purely localStorage, zero network)
+  const contours = document.getElementById('contours');
+  if (contours) contours.innerHTML = contourBackground();
+  // The previous theme also saved automatic system preferences. Only remember
+  // an explicit selection made in Contour, which starts in light mode.
+  const themeKey = 'patchkit-contour-theme';
   let savedDark = false;
   try {
-    const stored = window.localStorage?.getItem('patchkit-theme');
-    if (stored === 'dark') savedDark = true;
-    else if (stored === 'light') savedDark = false;
-    else if (window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
-      savedDark = true;
-    }
+    savedDark = window.localStorage?.getItem(themeKey) === 'dark';
   } catch {
-    // Ignore storage access errors in restricted contexts
+    // Storage can be unavailable for local files.
   }
 
   const initialLoadedFiles = [];
@@ -6073,14 +6325,21 @@ function initApp() {
       'data-theme',
       state.dark ? 'dark' : 'light',
     );
-    try {
-      window.localStorage?.setItem(
-        'patchkit-theme',
-        state.dark ? 'dark' : 'light',
-      );
-    } catch {
-      // Ignore storage access errors in restricted contexts
-    }
+  }
+
+  function toggleTheme(button) {
+    revealTheme(button, () => {
+      state.dark = !state.dark;
+      try {
+        window.localStorage?.setItem(themeKey, state.dark ? 'dark' : 'light');
+      } catch {
+        // The toggle still works for this session.
+      }
+      applyTheme();
+      render('#themeToggle');
+      popControl(screen.querySelector('#themeToggle svg'));
+      announce(`Switched to ${state.dark ? 'dark' : 'light'} mode`);
+    });
   }
 
   function resetActivitiesToDefault() {
@@ -6088,18 +6347,13 @@ function initApp() {
       state.activities = [];
       return;
     }
-    const basePipe = computePipeline({
-      loadedFiles: state.loadedFiles,
-      selectedRepairIds: state.selectedRepairIds,
-      disabledStreams: state.disabledStreams,
-      activities: [],
-      exportFormat: state.exportFormat,
-    });
-    const slices = basePipe.files.map((entry) => ({
+    // The pipeline clamps an open end to the repaired distance. This avoids
+    // first computing every repair and elevation profile just to get lengths.
+    const slices = state.loadedFiles.map(({ raw }) => ({
       id: makeSliceId(),
-      fileId: entry.id,
+      fileId: raw.id,
       trimStart: 0,
-      trimEnd: entry.repaired.totalDistance,
+      trimEnd: Infinity,
     }));
     state.activities = [{ id: makeActivityId(), slices }];
   }
@@ -6129,6 +6383,7 @@ function initApp() {
 
     // First pass to know updated repaired totals
     let nextPipeline = computePipeline({
+      previous: state.pipeline,
       loadedFiles: state.loadedFiles,
       selectedRepairIds: state.selectedRepairIds,
       disabledStreams: state.disabledStreams,
@@ -6162,6 +6417,7 @@ function initApp() {
 
     if (adjusted) {
       nextPipeline = computePipeline({
+        previous: nextPipeline,
         loadedFiles: state.loadedFiles,
         selectedRepairIds: state.selectedRepairIds,
         disabledStreams: state.disabledStreams,
@@ -6226,6 +6482,7 @@ function initApp() {
       ${brandMark()}
       <div class="tools">
         <div class="units" role="group" aria-label="Distance units">
+          <span class="thumb" aria-hidden="true" style="transform:translateX(${state.imperial ? 100 : 0}%)"></span>
           <button type="button" data-unit="metric" aria-pressed="${!state.imperial}">km</button>
           <button type="button" data-unit="imperial" aria-pressed="${state.imperial}">mi</button>
         </div>
@@ -6239,18 +6496,17 @@ function initApp() {
   function renderStepper() {
     const hasFiles = state.loadedFiles.length > 0 && state.loading === null;
     const hasExportable = state.pipeline.nonEmptyActivities.length > 0;
-    return `<nav class="steps" aria-label="Activity editor">${STEPS.map(
+    return `<nav class="steps" aria-label="Activity editor">${routeLine(state.step)}${STEPS.map(
       (name, idx) => {
         const isCurrent = idx === state.step;
         const isDone = hasFiles && !isCurrent && state.visitedSteps.has(idx);
         const disabled =
           (idx > 0 && !hasFiles) || (idx === 3 && !hasExportable);
         return `<button type="button" data-step="${idx}" class="step ${isDone ? 'done' : ''}" ${isCurrent ? 'aria-current="step"' : ''} ${disabled ? 'disabled' : ''}>
-        <i>${isDone ? icon('check', 15) : idx + 1}</i>
-        <span>${name}</span>
+        <span><em aria-hidden="true">0${idx + 1}</em>${name}</span>${isDone ? '<span class="sr-only"> (visited)</span>' : ''}
       </button>`;
       },
-    ).join('<span class="wire" aria-hidden="true"></span>')}</nav>`;
+    ).join('')}</nav>`;
   }
 
   function renderHero() {
@@ -6258,8 +6514,8 @@ function initApp() {
     const count = state.loadedFiles.length;
     const outCount = p.nonEmptyActivities.length;
     const titles = [
-      count > 0 ? 'Activity files' : 'Add an activity',
-      'Review repairs',
+      count > 0 ? 'Activity files' : 'Add activity files',
+      'Repair',
       'Trim & join',
       outCount > 1 ? 'Export activities' : 'Export activity',
     ];
@@ -6269,22 +6525,24 @@ function initApp() {
       desc =
         count > 0
           ? `${plural(count, 'file')} · ${formatDistance(p.totalDistance, state.imperial)}`
-          : 'Repair, trim and convert activity files in your browser.';
+          : 'Repair, trim, join and convert — all on this device.';
     } else if (state.step === 1) {
       desc =
         p.allIssues.length > 0
           ? `${p.selectedFixCount} of ${plural(p.allIssues.length, 'fix', 'fixes')} selected`
           : 'Your activity is ready for export.';
     } else if (state.step === 2) {
-      desc = `${plural(count, 'input file')} → ${plural(outCount, 'output activity', 'output activities')} · ${formatDistance(p.keptDistance, state.imperial)} kept`;
+      desc = `${plural(count, 'input file')} → ${plural(outCount, 'output activity', 'output activities')}`;
     } else {
-      desc = `${plural(count, 'file')} → ${plural(outCount, 'activity', 'activities')} · ${formatDistance(p.exportDistance, state.imperial)}`;
+      desc = `${plural(count, 'file')} → ${plural(outCount, 'activity', 'activities')}`;
+      if (p.selectedFixCount)
+        desc += ` · ${plural(p.selectedFixCount, 'fix', 'fixes')} applied`;
     }
 
     return `<header class="hero">
-      ${mountainsIllustration()}
+      <div class="eyebrow">0${state.step + 1} — ${STEPS[state.step]}</div>
       <h1 tabindex="-1" id="stepHeading">${titles[state.step]}</h1>
-      <p data-hero-desc>${escapeHtml(desc)}</p>
+      <p>${escapeHtml(desc)}</p>
     </header>`;
   }
 
@@ -6297,19 +6555,43 @@ function initApp() {
     </div>`;
   }
 
-  function renderFilesStep() {
-    if (state.loading !== null) {
-      const pct = state.loading.percent;
-      return `<div class="drop" aria-busy="true">
-        <h2>Reading ${escapeHtml(state.loading.filename)}…</h2>
-        <progress aria-label="Reading file" value="${pct}" max="100"></progress>
-        <p>${pct}% · Checking activity data on this device</p>
-        <button type="button" id="cancelLoad" class="btn">Cancel</button>
-      </div>`;
-    }
+  function issueBadge(entry) {
+    const left = entry.remainingIssues.length;
+    return left > 0
+      ? `<span class="badge warn">${icon('alert', 13)}${plural(left, 'issue')}</span>`
+      : '';
+  }
 
+  function renderImports(loading) {
+    const rows = loading.rows
+      .map(
+        (row, index) => `
+      <div class="import-row" data-import="${index}">
+        <strong>${escapeHtml(row.filename)}</strong>
+        <p>${escapeHtml(row.status)}</p>
+        <progress aria-label="Reading ${escapeHtml(row.filename)}" value="${row.percent}" max="100"></progress>
+      </div>`,
+      )
+      .join('');
+    return `<div aria-busy="true">${rows}
+      <button type="button" id="cancelLoad" class="btn sm">Cancel</button>
+    </div>`;
+  }
+
+  function updateImport(index, percent, status) {
+    const row = state.loading?.rows[index];
+    if (!row) return;
+    row.percent = percent;
+    row.status = status;
+    const target = screen.querySelector(`[data-import="${index}"]`);
+    const bar = target?.querySelector('progress');
+    const label = target?.querySelector('p');
+    if (bar) bar.value = percent;
+    if (label) label.textContent = status;
+  }
+
+  function renderFileNotices() {
     const p = state.pipeline;
-    const hasFiles = p.files.length > 0;
     const errorHtml = state.errors
       .map((msg, i) => renderAlert(msg, i))
       .join('');
@@ -6320,10 +6602,16 @@ function initApp() {
       )
       .join('');
 
-    const rowsHtml = p.files
-      .map((entry, idx) => {
+    return errorHtml + conflictHtml;
+  }
+
+  function renderFileRows(start = 0) {
+    const p = state.pipeline;
+    return p.files
+      .slice(start)
+      .map((entry, offset) => {
+        const idx = start + offset;
         const rep = entry.repaired;
-        const leftCount = entry.remainingIssues.length;
         const pair = idx > 0 ? p.pairs[idx - 1] : null;
         const isConflict =
           pair !== null &&
@@ -6347,19 +6635,23 @@ function initApp() {
           <span class="type" aria-hidden="true">${escapeHtml(rep.format)}</span>
           <div class="grow">
             <strong>${escapeHtml(rep.filename)}</strong>
-            <p>${escapeHtml(rep.format)} · ${escapeHtml(distText)} · ${escapeHtml(durationText)}</p>
+            <p>${escapeHtml(rep.format)} · <span class="mono">${escapeHtml(distText)}</span> · ${escapeHtml(durationText)}</p>
             ${notes.map((n) => `<p>${escapeHtml(n)}</p>`).join('')}
+            ${renderFileProfile(entry)}
           </div>
-          <span class="badge ${leftCount > 0 ? 'warn' : ''}">
-            ${leftCount > 0 ? `${icon('alert', 14)}${plural(leftCount, 'issue')}` : `${icon('check', 14)}Ready`}
-          </span>
+          ${issueBadge(entry)}
           <button type="button" data-remove="${idx}" class="icon" aria-label="Remove ${escapeHtml(rep.filename)}">
             ${icon('close', 16)}
           </button>
         </div>`;
       })
       .join('');
+  }
 
+  function renderFileActions() {
+    if (state.loading) return renderImports(state.loading);
+    const p = state.pipeline;
+    const hasFiles = p.files.length > 0;
     let joinBanner = '';
     if (p.files.length > 1) {
       const pauseLabels = p.pairs
@@ -6374,30 +6666,57 @@ function initApp() {
       joinBanner = `<p class="join">${icon('join', 17)}<span>${plural(p.files.length, 'file')} can be independently trimmed, joined, or split into separate activities in Trim &amp; Join.${escapeHtml(pauseNote)}</span></p>`;
     }
 
-    const dropHtml = `<div class="drop ${hasFiles ? 'more' : ''}" id="dropZone">
-      ${hasFiles ? '' : `<div class="art">${icon('upload', 27)}</div><h2>Drop activity files here</h2>`}
-      <p class="muted small">${hasFiles ? 'Drop more files here or browse' : 'FIT, GPX or TCX · One or more files'}</p>
-      <button type="button" id="chooseFiles" class="btn ${hasFiles ? '' : 'primary'}">${icon('plus', 17)}${hasFiles ? 'Add files' : 'Choose files'}</button>
+    const dropHtml = `<div id="dropZone">
+      <button type="button" id="chooseFiles" class="drop ${hasFiles ? 'more' : ''}">
+        ${
+          hasFiles
+            ? `${icon('plus', 17)}<span>Drop more files or <strong>browse</strong></span>`
+            : `<span class="art">${icon('upload', 26)}</span>
+          <strong>Drop FIT, GPX or TCX files here</strong>
+          <span class="btn primary">${icon('plus', 16)}Choose files</span>`
+        }
+      </button>
     </div>`;
 
-    return `${errorHtml}${conflictHtml}${rowsHtml}${joinBanner}${dropHtml}`;
+    return joinBanner + dropHtml;
+  }
+
+  function renderFilesStep() {
+    return `<div class="file-notices">${renderFileNotices()}</div>
+      <div class="file-list">${renderFileRows()}</div>
+      <div class="file-actions">${renderFileActions()}</div>`;
+  }
+
+  // Imports append to the queue. Leave the existing rows and their SVGs in
+  // place, including when a batch is cancelled or contains rejected files.
+  function refreshImport() {
+    const list = screen.querySelector('.file-list');
+    const notices = screen.querySelector('.file-notices');
+    const actions = screen.querySelector('.file-actions');
+    if (state.step !== 0 || !list || !notices || !actions) {
+      render();
+      return;
+    }
+    const count = list.querySelectorAll('[data-remove]').length;
+    list.insertAdjacentHTML('beforeend', renderFileRows(count));
+    if (count < state.pipeline.files.length) revealNewProfiles(list, count);
+    notices.innerHTML = renderFileNotices();
+    actions.innerHTML = renderFileActions();
+    const nav = screen.querySelector('.steps');
+    const hero = screen.querySelector('.hero');
+    if (nav) nav.outerHTML = renderStepper();
+    if (hero) hero.outerHTML = renderHero();
+    screen.querySelector('.foot')?.remove();
+    screen
+      .querySelector('.panel')
+      ?.insertAdjacentHTML('beforeend', renderFooter());
   }
 
   function renderRepairStep() {
     const p = state.pipeline;
-    if (p.allIssues.length === 0) {
-      return `<div class="clean-wrap">
-        <div class="clean">${icon('check', 18)}<span>No issues found. You can export this activity as it is.</span></div>
-        <div class="flex wrap">
-          <button type="button" class="btn" data-step="3">Go straight to Export ${icon('next', 15)}</button>
-        </div>
-      </div>`;
-    }
-
     const allSelected = p.selectedFixCount === p.allIssues.length;
 
     const groupsHtml = p.files
-      .filter((entry) => entry.issues.length > 0)
       .map((entry) => {
         const itemsHtml = entry.issues
           .map((iss) => {
@@ -6405,47 +6724,94 @@ function initApp() {
             const checked = required || state.selectedRepairIds.has(iss.id);
             const desc = iss.describe(state.imperial);
             return `<div class="row repair${required ? ' locked' : ''}" data-repair-row="${escapeHtml(iss.id)}">
-              <span class="tile">${icon(iss.type, 21)}</span>
               <div class="grow">
                 <strong>${escapeHtml(iss.title)}</strong>
                 <p>${escapeHtml(desc)}</p>
               </div>
-              <button type="button" class="switch" role="switch" aria-label="${escapeHtml(iss.title)} for ${escapeHtml(entry.raw.filename)}" aria-checked="${checked}" data-fix="${escapeHtml(iss.id)}"${required ? ' disabled' : ''}></button>
+              <button type="button" class="switch" role="switch" aria-label="${escapeHtml(iss.title)} for ${escapeHtml(entry.raw.filename)}" aria-checked="${checked}" data-fix="${escapeHtml(iss.id)}"${required ? ' disabled' : ''}><span></span></button>
             </div>`;
           })
           .join('');
 
         return `<div class="repair-group">
-          <div class="repair-group-head">${escapeHtml(entry.raw.filename)} · ${escapeHtml(entry.raw.format)}</div>
-          ${itemsHtml}
+          <div class="repair-group-head">
+            <span class="type">${entry.raw.format}</span>
+            <div class="grow">
+              <strong>${escapeHtml(entry.raw.filename)}</strong>
+              ${renderFileProfile(entry)}
+            </div>
+            ${issueBadge(entry)}
+          </div>
+          ${itemsHtml || `<p class="clean">${icon('check', 15)}No issues found. This recording looks healthy.</p>`}
         </div>`;
       })
       .join('');
 
-    return `<div class="flex between wrap">
-        <h2>${plural(p.allIssues.length, 'issue')} found</h2>
-        <button type="button" class="btn" id="applyAllFixes" ${allSelected ? 'disabled' : ''}>
+    if (p.allIssues.length === 0) {
+      return `${groupsHtml}<button type="button" class="btn sm" data-step="3" ${p.nonEmptyActivities.length ? '' : 'disabled'}>Go straight to Export ${icon('next', 15)}</button>`;
+    }
+    return `${groupsHtml}
+      <div class="flex between wrap">
+        <button type="button" class="btn sm" id="applyAllFixes" ${allSelected ? 'disabled' : ''}>
           ${icon('check', 16)} Apply all fixes
         </button>
-      </div>
-      ${groupsHtml}
-      <div class="join">${icon('check', 17)}<span>${plural(p.selectedFixCount, 'fix', 'fixes')} selected · ${formatDistance(p.totalDistance, state.imperial)} after repairs</span></div>`;
+        <span class="small muted">${formatDistance(p.totalDistance, state.imperial)} after repairs</span>
+      </div>`;
+  }
+
+  const profileWidth = 600;
+
+  function profileBounds(slice) {
+    const scale =
+      slice.totalDistance > 0 ? profileWidth / slice.totalDistance : 0;
+    return {
+      x: (slice.trimStart * scale).toFixed(3),
+      width: (scale ? slice.keptDistance * scale : profileWidth).toFixed(3),
+    };
   }
 
   function renderProfileSvg(prof, colorVar, gradId) {
     if (prof === null || prof.samples.length < 2) {
-      return `<rect x="0" y="46" width="600" height="9" rx="4" fill="${colorVar}"/>`;
+      return `<rect x="0" y="46" width="${profileWidth}" height="9" rx="4" fill="${colorVar}"/>`;
     }
     const range = Math.max(1, prof.maxEle - prof.minEle);
     const coords = prof.samples.map((s) => {
-      const x = s.x * 600;
+      const x = s.x * profileWidth;
       const y = 86 - ((s.ele - prof.minEle) / range) * 70;
       return `${x.toFixed(1)} ${y.toFixed(1)}`;
     });
     const line = `M${coords.join('L')}`;
-    return `<defs><linearGradient x1="0" x2="0" y1="0" y2="1" id="${escapeHtml(gradId)}"><stop stop-color="${colorVar}" stop-opacity=".38"/><stop offset="1" stop-color="${colorVar}" stop-opacity=".07"/></linearGradient></defs>
+    return `<defs><linearGradient x1="0" x2="0" y1="0" y2="1" id="${escapeHtml(gradId)}"><stop stop-color="${colorVar}" stop-opacity=".28"/><stop offset="1" stop-color="${colorVar}" stop-opacity="0"/></linearGradient></defs>
       <path d="${line} V100H0Z" fill="url(#${escapeHtml(gradId)})"/>
-      <path d="${line}" stroke="${colorVar}" fill="none" stroke-width="1.9" vector-effect="non-scaling-stroke"/>`;
+      <path d="${line}" stroke="${colorVar}" fill="none" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+  }
+
+  // Clip the bright trace to the union of all retained sections for each
+  // source. Reused or overlapping ranges should only be highlighted once.
+  function renderFileProfile({ id }) {
+    const p = state.pipeline;
+    const profile = p.fileElevationProfiles[id];
+    const ranges = [];
+    for (const activity of p.activities) {
+      for (const slice of activity.slices) {
+        if (slice.fileId !== id) continue;
+        const { x, width } = profileBounds(slice);
+        ranges.push(
+          `<rect data-profile-slice="${escapeHtml(slice.id)}" x="${x}" width="${width}" height="100"/>`,
+        );
+      }
+    }
+    const viewBox = profile
+      ? `0 0 ${profileWidth} 100`
+      : `0 43 ${profileWidth} 15`;
+    return `<svg class="file-profile${profile ? '' : ' flat'}" aria-hidden="true" viewBox="${viewBox}" preserveAspectRatio="none">
+      <defs>
+        <clipPath id="kept-${id}">${ranges.join('')}</clipPath>
+        <g id="profile-${id}">${renderProfileSvg(profile, 'var(--a)', `profile-grad-${id}`)}</g>
+      </defs>
+      <use href="#profile-${id}" opacity=".22"/>
+      <use href="#profile-${id}" clip-path="url(#kept-${id})"/>
+    </svg>`;
   }
 
   function renderInputFilesPool(p) {
@@ -6555,7 +6921,7 @@ function initApp() {
         sl.fileEndTime !== null ? ` (${formatClockTime(sl.fileEndTime)})` : '';
 
       bodyHtml = `<div class="graph slice-graph" data-trim-graph="true" data-activity-id="${escapeHtml(act.id)}" data-slice-id="${escapeHtml(sl.id)}" style="--clip-color:${color}">
-          <svg class="trace" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="${sl.elevationProfile !== null ? `Elevation profile for ${escapeHtml(sl.filename)}` : `Recorded distance for ${escapeHtml(sl.filename)}`}">
+          <svg class="trace" viewBox="0 0 ${profileWidth} 100" preserveAspectRatio="none" role="img" aria-label="${sl.elevationProfile !== null ? `Elevation profile for ${escapeHtml(sl.filename)}` : `Recorded distance for ${escapeHtml(sl.filename)}`}">
             ${renderProfileSvg(sl.elevationProfile, color, `pk-grad-${sl.id}`)}
           </svg>
           ${ovHtml}
@@ -6564,11 +6930,11 @@ function initApp() {
           ${otherUseHtml.join('')}
           <div class="snap-guide" data-snap-guide="${escapeHtml(sl.id)}"></div>
           <div class="handle" data-handle-start="${escapeHtml(sl.id)}" style="left:${pct(sl.trimStart)}">
-            <b></b>
+            <b></b><span class="tip" aria-hidden="true">${formatDistance(sl.trimStart, state.imperial)}</span>
             <input type="range" data-range="start" data-activity-id="${escapeHtml(act.id)}" data-slice-id="${escapeHtml(sl.id)}" aria-label="Start trim position for ${escapeHtml(sl.filename)} in Activity ${actIdx + 1}" min="0" max="${total.toFixed(2)}" step="${stepMeters.toFixed(2)}" value="${sl.trimStart.toFixed(2)}" aria-valuetext="${escapeHtml(formatDistance(sl.trimStart, state.imperial))}" />
           </div>
           <div class="handle" data-handle-end="${escapeHtml(sl.id)}" style="left:${pct(sl.trimEnd)}">
-            <b></b>
+            <b></b><span class="tip" aria-hidden="true">${formatDistance(sl.trimEnd, state.imperial)}</span>
             <input type="range" data-range="end" data-activity-id="${escapeHtml(act.id)}" data-slice-id="${escapeHtml(sl.id)}" aria-label="End trim position for ${escapeHtml(sl.filename)} in Activity ${actIdx + 1}" min="0" max="${total.toFixed(2)}" step="${stepMeters.toFixed(2)}" value="${sl.trimEnd.toFixed(2)}" aria-valuetext="${escapeHtml(formatDistance(sl.trimEnd, state.imperial))}" />
           </div>
         </div>
@@ -6694,7 +7060,7 @@ function initApp() {
     const pullButtonsHtml = p.files
       .map(
         (entry) =>
-          `<button type="button" class="chip dashed" data-add-slice-file="${escapeHtml(entry.id)}" data-activity-id="${escapeHtml(act.id)}">${icon('plus', 13)} ${escapeHtml(entry.repaired.filename)}</button>`,
+          `<button type="button" class="chip" data-add-slice-file="${escapeHtml(entry.id)}" data-activity-id="${escapeHtml(act.id)}">${icon('plus', 13)} ${escapeHtml(entry.repaired.filename)}</button>`,
       )
       .join('');
 
@@ -6722,15 +7088,11 @@ function initApp() {
 
   function renderTrimStep() {
     const p = state.pipeline;
-    const outCount = p.nonEmptyActivities.length;
     const keptText = formatDistance(p.keptDistance, state.imperial);
 
-    const trimSectionHtml = `<section>
+    const trimSectionHtml = `<section class="trim-editor">
       <div class="flex between wrap">
-        <div class="flex wrap" style="gap:10px">
-          <div class="big accent"><span data-kept>${escapeHtml(keptText)}</span> <small>total kept</small></div>
-          <span class="badge">${escapeHtml(plural(outCount, 'output activity', 'output activities'))}</span>
-        </div>
+        <div class="big"><span data-kept>${escapeHtml(keptText)}</span> <small>total kept</small></div>
         <button type="button" class="small-link" id="resetTrim">${icon('reset', 15)} Reset</button>
       </div>
       ${renderInputFilesPool(p)}
@@ -6801,15 +7163,19 @@ function initApp() {
     const p = state.pipeline;
     const firstFormat = p.files[0]?.raw.format ?? 'FIT';
     const lost = p.lostStreams;
-    const preserved = p.activeStreams.filter((k) => !lost.includes(k));
     const nonEmpty = p.nonEmptyActivities;
 
+    const subtitles = {
+      FIT: 'Garmin',
+      TCX: 'Training Center',
+      GPX: 'Widest support',
+    };
     const formatsHtml = EXPORT_FORMATS.map(
       (fmt) => `<label class="format">
         <input type="radio" name="exportFormat" value="${fmt}" ${state.exportFormat === fmt ? 'checked' : ''} />
         <span>
-          <b>.${fmt}</b>${fmt === firstFormat ? ' <span class="small muted" style="display:inline">· Matches first file</span>' : ''}
-          <span class="small">${FORMAT_INFO[fmt]}</span>
+          <b>.${fmt}</b>
+          <small>${fmt === firstFormat ? 'Matches first file' : subtitles[fmt]}</small>
         </span>
       </label>`,
     ).join('');
@@ -6824,82 +7190,45 @@ function initApp() {
       lossWarnings.push(notice);
     }
 
-    let outputSummaryHtml;
-    if (nonEmpty.length === 1) {
-      const act = nonEmpty[0];
-      const keptText = formatDistance(act.exportDistance, state.imperial);
-      const sizeText = formatFileSize(act.estimatedBytes);
-      const pauses = act.transitions.filter((t) => t.type === 'pause');
-      const pauseSummary =
-        pauses.length === 1
-          ? ` · ${pauses[0].label.replace(' preserved', ' kept')}`
-          : pauses.length > 1
-            ? ` · ${pauses.length} pauses kept`
-            : '';
-
-      outputSummaryHtml = `<div class="output">
-        <div class="flex between wrap output-head">
+    const multiple = nonEmpty.length > 1;
+    const cards = nonEmpty
+      .map(
+        (act) => `
+      <div class="export-card">
+        <div class="grow">
           ${renderExportFilename(act)}
-          <span class="small muted">${escapeHtml(sizeText)}</span>
+          <p>${escapeHtml(formatFileSize(act.estimatedBytes))} · ${formatDistance(act.exportDistance, state.imperial)}</p>
         </div>
-        <p class="small">${escapeHtml(keptText)} · ${plural(p.selectedFixCount, 'fix', 'fixes')} applied${escapeHtml(pauseSummary)}</p>
-        <p class="small muted">Included data · ${escapeHtml(formatListEn(preserved) || 'Track only')}</p>
-      </div>`;
-    } else {
-      const cardsHtml = nonEmpty
-        .map((act, idx) => {
-          const color = activityColor(idx);
-          const distText = formatDistance(act.exportDistance, state.imperial);
-          const durText = formatDuration(act.durationMs);
-          const sizeText = formatFileSize(act.estimatedBytes);
-          const sourceDesc = act.slices
-            .map((sl) =>
-              sl.canTrimByDistance
-                ? `${sl.filename} (${distanceNumber(sl.trimStart, state.imperial)}–${formatDistance(sl.trimEnd, state.imperial)})`
-                : `${sl.filename} (full recording)`,
-            )
-            .join(' + ');
+        ${multiple ? `<button type="button" class="btn sm" data-download-activity="${escapeHtml(act.id)}" aria-label="Download ${escapeHtml(act.outputFilename)}">${icon('download', 16)}<span>Download</span></button>` : ''}
+      </div>`,
+      )
+      .join('');
 
-          return `<div class="export-card">
-            <div class="grow">
-              <div class="flex wrap export-card-head" style="gap:7px">
-                <span class="act-num sm" style="background:${color}">${idx + 1}</span>
-                <span class="type-tag">${escapeHtml(state.exportFormat)}</span>
-                ${renderExportFilename(act)}
-                <span class="small muted">${escapeHtml(sizeText)}</span>
-              </div>
-              <p>${escapeHtml(distText)} · ${escapeHtml(durText)} · From ${escapeHtml(sourceDesc)}</p>
-            </div>
-            <button type="button" class="btn sm" data-download-activity="${escapeHtml(act.id)}">${icon('download', 14)} Download</button>
-          </div>`;
-        })
-        .join('');
+    const archive = multiple
+      ? `<div class="archive">
+      <strong>${escapeHtml(p.zipFilename)}</strong>
+      <p>${escapeHtml(formatFileSize(p.totalEstimatedBytes))} · ${formatDistance(p.exportDistance, state.imperial)} total</p>
+    </div>`
+      : '';
 
-      outputSummaryHtml = `<div class="export-list">${cardsHtml}</div>
-        <div class="output">
-          <div class="flex between wrap">
-            <strong>${escapeHtml(p.zipFilename)}</strong>
-            <span class="small muted">${escapeHtml(formatFileSize(p.totalEstimatedBytes))}</span>
-          </div>
-          <p class="small">${plural(nonEmpty.length, 'activity', 'activities')} · ${escapeHtml(formatDistance(p.exportDistance, state.imperial))} total · ${plural(p.selectedFixCount, 'fix', 'fixes')} applied</p>
-          <p class="small muted">Included data · ${escapeHtml(formatListEn(preserved) || 'Track only')}</p>
-        </div>`;
-    }
-
-    return `<h2>Output format</h2>
-      ${formatsHtml}
-      ${outputSummaryHtml}
+    return `<div class="formats" role="radiogroup" aria-label="Output format">
+        <span class="thumb" aria-hidden="true" style="transform:translateX(${EXPORT_FORMATS.indexOf(state.exportFormat) * 100}%)"></span>
+        ${formatsHtml}
+      </div>
+      <p class="format-description">${FORMAT_INFO[state.exportFormat]}</p>
+      ${cards}
+      ${archive}
       ${lossWarnings.length > 0 ? lossWarnings.map((w) => renderAlert(w)).join('') : ''}`;
   }
 
   function renderFooter() {
-    if (state.loadedFiles.length === 0 || state.loading !== null) return '';
+    if (state.loading !== null) return '';
     const p = state.pipeline;
     const outCount = p.nonEmptyActivities.length;
     const left =
       state.step > 0
         ? `<button type="button" class="small-link" data-step="${state.step - 1}">${icon('back', 16)} Back</button>`
-        : `<span class="small muted">${p.files.length > 1 ? `${plural(p.files.length, 'file')} loaded` : 'Ready to edit'}</span>`;
+        : `<span class="small muted">${p.files.length ? `${plural(p.files.length, 'file')} loaded` : 'No files yet'}</span>`;
 
     let right;
     if (state.step === 3) {
@@ -6913,11 +7242,12 @@ function initApp() {
       </div>`;
     } else {
       const nextStepIdx = state.step + 1;
-      const disabledNext = nextStepIdx === 3 && outCount === 0;
+      const disabledNext =
+        !p.files.length || (nextStepIdx === 3 && outCount === 0);
       right = `<button type="button" class="btn primary" data-step="${nextStepIdx}" ${disabledNext ? 'disabled' : ''}>${['Review repairs', 'Trim & Join', 'Review export'][state.step]}${icon('next', 17)}</button>`;
     }
 
-    return `<footer class="foot">${left}${right}</footer>`;
+    return `<footer class="foot${state.step === 3 ? ' export-foot' : ''}">${left}${right}</footer>`;
   }
 
   function focusSelectorForElement(el) {
@@ -6946,8 +7276,11 @@ function initApp() {
     return null;
   }
 
+  let lastStep = null;
+
   function render(focusSelector = null) {
-    applyTheme();
+    const animateControls =
+      lastStep === state.step ? captureControls(screen) : null;
     const restoreRef =
       focusSelector ?? focusSelectorForElement(document.activeElement);
 
@@ -6969,6 +7302,11 @@ function initApp() {
     `;
 
     bindTrimGraphs();
+    if (lastStep !== state.step) {
+      animateStep(screen, lastStep, state.step);
+    }
+    lastStep = state.step;
+    animateControls?.();
 
     if (restoreRef !== null) {
       const target = screen.querySelector(restoreRef);
@@ -7028,6 +7366,12 @@ function initApp() {
     if (hStart instanceof HTMLElement)
       hStart.style.left = pct(compSl.trimStart);
     if (hEnd instanceof HTMLElement) hEnd.style.left = pct(compSl.trimEnd);
+    const startTip = hStart?.querySelector('.tip');
+    const endTip = hEnd?.querySelector('.tip');
+    if (startTip)
+      startTip.textContent = formatDistance(compSl.trimStart, state.imperial);
+    if (endTip)
+      endTip.textContent = formatDistance(compSl.trimEnd, state.imperial);
     if (cStart instanceof HTMLElement)
       cStart.style.width = pct(compSl.trimStart);
     if (cEnd instanceof HTMLElement) {
@@ -7108,11 +7452,6 @@ function initApp() {
         state.pipeline.keptDistance,
         state.imperial,
       );
-    }
-
-    const heroDesc = screen.querySelector('[data-hero-desc]');
-    if (heroDesc !== null && state.step === 2) {
-      heroDesc.textContent = `${plural(state.loadedFiles.length, 'input file')} → ${plural(state.pipeline.nonEmptyActivities.length, 'output activity', 'output activities')} · ${formatDistance(state.pipeline.keptDistance, state.imperial)} kept`;
     }
 
     const covSeg = screen.querySelector(`[data-cov-slice="${escId}"]`);
@@ -7228,6 +7567,7 @@ function initApp() {
         } catch {
           // Ignore pointer capture release errors on detached/unsupported targets
         }
+        node.querySelector('.dragging')?.classList.remove('dragging');
         dragging = null;
         activePointerId = null;
         setSnapVisual(null, null);
@@ -7266,6 +7606,9 @@ function initApp() {
           dragging = distStart <= distEnd ? 'start' : 'end';
         }
 
+        node
+          .querySelector(`[data-handle-${dragging}]`)
+          ?.classList.add('dragging');
         activePointerId = e.pointerId;
         if (e.pointerType !== 'touch') {
           const activeRange = node.querySelector(
@@ -7290,7 +7633,7 @@ function initApp() {
 
   async function handleIncomingFiles(fileList) {
     const incoming = fileList !== null ? Array.from(fileList) : [];
-    if (incoming.length === 0) return;
+    if (incoming.length === 0 || state.loading) return;
 
     const controller = new AbortController();
     const added = [];
@@ -7299,14 +7642,25 @@ function initApp() {
     const totalBytes = incoming.reduce((acc, f) => acc + (f.size || 0), 0);
     const showProgress = totalBytes > 250 * 1024 || incoming.length > 2;
 
+    if (showProgress) {
+      state.loading = {
+        controller,
+        rows: incoming.map((file) => ({
+          filename: file.name,
+          percent: 0,
+          status: 'Waiting',
+        })),
+      };
+      refreshImport();
+    }
+
     try {
       for (let i = 0; i < incoming.length; i++) {
         const file = incoming[i];
         if (controller.signal.aborted) break;
 
         if (showProgress) {
-          state.loading = { filename: file.name, percent: 5, controller };
-          render();
+          updateImport(i, 0, 'Reading…');
           await yieldToBrowser();
         }
 
@@ -7314,23 +7668,16 @@ function initApp() {
           const buf = await readFileWithProgress(
             file,
             (pct) => {
-              if (state.loading !== null) {
-                state.loading.percent = pct;
-                const prog = screen.querySelector('progress');
-                const pText = screen.querySelector('.drop p');
-                if (prog instanceof HTMLProgressElement) prog.value = pct;
-                if (pText !== null) {
-                  pText.textContent = `${pct}% · Checking activity data on this device`;
-                }
-              }
+              if (showProgress) updateImport(i, pct, `Reading… ${pct}%`);
             },
             controller.signal,
           );
 
           if (controller.signal.aborted) break;
-          if (showProgress && state.loading !== null) {
-            state.loading.percent = 88;
+          if (showProgress) {
+            updateImport(i, 88, 'Checking activity data on this device…');
             await yieldToBrowser();
+            if (controller.signal.aborted) break;
           }
 
           const uid = `file-${nextFileUid++}`;
@@ -7338,10 +7685,7 @@ function initApp() {
           const issues = detectIssues(parsed);
           added.push({ raw: parsed, issues });
 
-          if (showProgress && state.loading !== null) {
-            state.loading.percent = 100;
-            await yieldToBrowser();
-          }
+          if (showProgress) updateImport(i, 100, 'Checked');
         } catch (err) {
           if (isAbortError(err)) break;
           const msg =
@@ -7349,10 +7693,11 @@ function initApp() {
               ? err.message
               : `Couldn't open ${file.name}.`;
           newErrors.push(msg);
+          if (showProgress) updateImport(i, 0, 'Could not read file');
         }
       }
     } finally {
-      state.loading = null;
+      if (showProgress) state.loading = null;
     }
 
     if (added.length > 0) {
@@ -7396,9 +7741,11 @@ function initApp() {
       state.errors = [];
     }
 
-    render();
+    refreshImport();
 
-    if (added.length > 0 && newErrors.length === 0) {
+    if (controller.signal.aborted) {
+      toast('File reading cancelled');
+    } else if (added.length > 0 && newErrors.length === 0) {
       toast(`Added ${plural(added.length, 'file')}`);
     } else if (added.length > 0 && newErrors.length > 0) {
       toast(
@@ -7431,6 +7778,7 @@ function initApp() {
     triggerBlobDownload(blob, act.outputFilename);
     state.visitedSteps.add(3);
     render(focusSelector);
+    popControl(screen.querySelector(`${focusSelector} svg`));
     toast(`Downloaded ${act.outputFilename}`);
   }
 
@@ -7470,6 +7818,7 @@ function initApp() {
 
     state.visitedSteps.add(3);
     render('#downloadBtn');
+    popControl(screen.querySelector('#downloadBtn svg'));
     toast(`Downloaded ${p.zipFilename}`);
   }
 
@@ -7975,13 +8324,6 @@ function initApp() {
     if (!(rawTarget instanceof Element)) return;
 
     const btn = rawTarget.closest('button');
-    if (btn === null) {
-      const drop = rawTarget.closest('#dropZone');
-      if (drop !== null && state.loading === null) {
-        fileInput.click();
-        return;
-      }
-    }
     const repairRow =
       btn === null ? rawTarget.closest('[data-repair-row]') : null;
     const candidate =
@@ -8027,9 +8369,7 @@ function initApp() {
     }
 
     if (target.id === 'themeToggle') {
-      state.dark = !state.dark;
-      render();
-      announce(`Switched to ${state.dark ? 'dark' : 'light'} mode`);
+      toggleTheme(target);
       return;
     }
 
@@ -8045,9 +8385,6 @@ function initApp() {
 
     if (target.id === 'cancelLoad') {
       state.loading?.controller.abort();
-      state.loading = null;
-      render();
-      toast('File reading cancelled');
       return;
     }
 
@@ -8189,6 +8526,7 @@ function initApp() {
       }
       recompute(false);
       render();
+      popControl(screen.querySelector(`[data-stream="${d.stream}"] i`));
       return;
     }
 
@@ -8217,6 +8555,7 @@ function initApp() {
   });
 
   // Initial empty state (no preloaded/example files per SPEC.md)
+  applyTheme();
   warmupWasm().catch(() => {});
   recompute(false);
   render();

@@ -29,6 +29,7 @@ const MODULE_ORDER = [
   'src/engine/repairs.ts',
   'src/engine/pipeline.ts',
   'src/ui/icons.ts',
+  'src/ui/contour.ts',
   'src/ui/app.ts',
 ];
 

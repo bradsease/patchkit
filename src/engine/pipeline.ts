@@ -159,6 +159,8 @@ export interface OutputActivityResult {
 }
 
 export interface PipelineInput {
+  // Opt in only when parsed inputs and issue lists are immutable between edits.
+  previous?: Pick<PipelineResult, 'files' | 'fileElevationProfiles'>;
   loadedFiles: readonly LoadedFileEntry[];
   selectedRepairIds: ReadonlySet<string>;
   disabledStreams: ReadonlySet<StreamKey>;
@@ -201,11 +203,6 @@ export interface PipelineResult {
   activities: OutputActivityResult[];
   nonEmptyActivities: OutputActivityResult[];
   hasAnyOverlap: boolean;
-}
-
-interface ElevationPoint {
-  dist: number;
-  ele: number;
 }
 
 /**
@@ -380,16 +377,13 @@ function buildElevationProfile(
   totalDistance: number,
   maxSamples = 240,
 ): ElevationProfile | null {
-  const elePts: ElevationPoint[] = [];
-  for (let i = 0; i < points.length; i++) {
-    const p = points[i];
-    if (p.ele !== null && Number.isFinite(p.ele)) {
-      elePts.push({ dist: p.dist ?? 0, ele: p.ele });
-    }
-  }
-  if (elePts.length < 2 || totalDistance <= 0) {
-    return null;
-  }
+  if (totalDistance <= 0) return null;
+  // Keep references instead of allocating a new object for every trackpoint.
+  const elePts = points.filter(
+    (p): p is TrackPoint & { ele: number } =>
+      p.ele !== null && Number.isFinite(p.ele),
+  );
+  if (elePts.length < 2) return null;
 
   let minEle = Infinity;
   let maxEle = -Infinity;
@@ -404,13 +398,16 @@ function buildElevationProfile(
 
   for (let i = 0; i < sampleCount; i++) {
     const targetDist = (i / (sampleCount - 1)) * totalDistance;
-    while (ptr < elePts.length - 2 && elePts[ptr + 1].dist < targetDist) {
+    while (
+      ptr < elePts.length - 2 &&
+      (elePts[ptr + 1].dist ?? 0) < targetDist
+    ) {
       ptr++;
     }
     const a = elePts[ptr];
     const b = elePts[Math.min(ptr + 1, elePts.length - 1)];
-    const dA = a.dist;
-    const dB = b.dist;
+    const dA = a.dist ?? 0;
+    const dB = b.dist ?? 0;
     let ele = a.ele;
     if (dB > dA) {
       const t = Math.max(0, Math.min(1, (targetDist - dA) / (dB - dA)));
@@ -1072,6 +1069,7 @@ function computeOutputActivity(
  * multi-activity pull-in slice model (activities).
  */
 export function computePipeline({
+  previous,
   loadedFiles,
   selectedRepairIds,
   disabledStreams,
@@ -1126,15 +1124,26 @@ export function computePipeline({
     }
   }
 
-  // 1. Apply selected repairs per file
+  // 1. Adding a file or editing an output does not change the repairs on
+  // other recordings. Reuse only the previous result, never a history of edits.
+  const prior = new Map(previous?.files.map((file) => [file.raw, file]));
   const repairedEntries: RepairedFileEntry[] = loadedFiles.map((entry) => {
+    const remainingIssues = entry.issues.filter(
+      (iss) => !effectiveSelectedRepairIds.has(iss.id),
+    );
+    const cached = prior.get(entry.raw);
+    if (
+      cached &&
+      cached.issues === entry.issues &&
+      remainingIssues.length === cached.remainingIssues.length &&
+      remainingIssues.every((issue, i) => issue === cached.remainingIssues[i])
+    ) {
+      return cached;
+    }
     const repaired = applyRepairsToActivity(
       entry.raw,
       entry.issues,
       effectiveSelectedRepairIds,
-    );
-    const remainingIssues = entry.issues.filter(
-      (iss) => !effectiveSelectedRepairIds.has(iss.id),
     );
     return {
       id: entry.raw.id,
@@ -1168,9 +1177,13 @@ export function computePipeline({
   for (let i = 0; i < repairedFiles.length; i++) {
     const file = repairedFiles[i];
     totalInputDistance += file.totalDistance || 0;
-    const profile = file.availableStreams.includes('elevation')
-      ? buildElevationProfile(file.points, file.totalDistance)
-      : null;
+    const entry = repairedEntries[i];
+    const profile =
+      previous && prior.get(entry.raw) === entry
+        ? previous.fileElevationProfiles[file.id]
+        : file.availableStreams.includes('elevation')
+          ? buildElevationProfile(file.points, file.totalDistance)
+          : null;
     fileElevationProfiles[file.id] = profile;
     repairedById.set(file.id, { file, index: i, profile });
   }
