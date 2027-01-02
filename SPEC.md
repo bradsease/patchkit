@@ -71,6 +71,7 @@ The app guides users through four steps: **Files → Repair → Trim & Join → 
 - If exporting to the chosen format would drop data present in the input (and still enabled for export), Patch Kit displays a clear warning explaining what will be lost before download.
 - Downloaded files reflect every currently selected repair, per-section trim, data-stream toggle, join, and split.
 - Supported sensor streams (heart rate, cadence, power, calories, laps) are preserved whenever enabled and supported by the target format.
+- A **Start over** action resets the workflow back to the initial empty **Files** step so users can begin a new session with fresh files.
 
 ## 3. UI & Experience Expectations
 
