@@ -406,6 +406,19 @@ h2 {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.foot-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
+.foot-actions .btn {
+  height: 44px;
 }
 
 .foot .small-link {
@@ -1493,6 +1506,13 @@ progress {
   .foot {
     gap: 7px;
   }
+  .foot-actions {
+    gap: 7px;
+  }
+  .foot .btn {
+    padding: 0 12px;
+    font-size: 13px;
+  }
   .foot .primary {
     padding: 0 13px;
     font-size: 13px;
@@ -1556,6 +1576,7 @@ progress {
   .step {
     font-size: 11px;
   }
+  .foot .btn,
   .foot .primary {
     padding: 0 10px;
   }

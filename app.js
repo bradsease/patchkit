@@ -6732,7 +6732,10 @@ function initApp() {
         outCount > 1
           ? `Download all (.zip)`
           : `Download .${state.exportFormat}`;
-      right = `<button type="button" class="btn primary" id="downloadBtn" ${outCount === 0 ? 'disabled' : ''}>${icon('download', 17)}${escapeHtml(label)}</button>`;
+      right = `<div class="foot-actions">
+        <button type="button" class="btn" id="startOverBtn">${icon('reset', 16)}Start over</button>
+        <button type="button" class="btn primary" id="downloadBtn" ${outCount === 0 ? 'disabled' : ''}>${icon('download', 17)}${escapeHtml(label)}</button>
+      </div>`;
     } else {
       const nextStepIdx = state.step + 1;
       const disabledNext = nextStepIdx === 3 && outCount === 0;
@@ -7415,6 +7418,36 @@ function initApp() {
     }
   }
 
+  function startOver() {
+    state.loading?.controller.abort();
+    state.loading = null;
+    dragDepth = 0;
+    document.getElementById('dropZone')?.classList.remove('drag');
+    nextFileUid = 1;
+    nextActivityUid = 1;
+    nextSliceUid = 1;
+    state.step = 0;
+    state.visitedSteps = new Set([0]);
+    state.loadedFiles = [];
+    state.selectedRepairIds = new Set();
+    state.disabledStreams = new Set();
+    state.activities = [];
+    state.exportFormat = 'FIT';
+    state.errors = [];
+    fileInput.value = '';
+    if (toastTimer !== null) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    recompute(true);
+    render('#stepHeading');
+    const heading = document.getElementById('stepHeading');
+    if (heading !== null && heading.getBoundingClientRect().top < 0) {
+      heading.scrollIntoView({ block: 'start' });
+    }
+    toast('Started over');
+  }
+
   function goToStep(nextStep) {
     if (nextStep < 0 || nextStep >= STEPS.length) return;
     if (nextStep > 0 && state.loadedFiles.length === 0) return;
@@ -7745,6 +7778,11 @@ function initApp() {
           `[data-download-activity="${cssEscape(act.id)}"]`,
         );
       }
+      return;
+    }
+
+    if (target.id === 'startOverBtn') {
+      startOver();
       return;
     }
 

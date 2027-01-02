@@ -729,3 +729,161 @@ test('UI renders salvaged FIT repair as checked, disabled, and un-toggleable whi
     /aria-checked="true"\s+data-fix="file-1:salvage"\s+disabled/,
   );
 });
+
+test('Start over button at the end of the flow resets all session state cleanly for a fresh session', async () => {
+  const h = createDomHarness();
+
+  // Set non-default user preferences (dark theme + imperial units) to verify they persist
+  h.clickBtn({ id: 'themeToggle' });
+  h.clickBtn({ 'data-unit': 'imperial' });
+  assert.equal(h.docEl.getAttribute('data-theme'), 'dark');
+  assert.ok(
+    h.els.screen.innerHTML.includes('data-unit="imperial" aria-pressed="true"'),
+  );
+  // Start over is not shown on empty Files step
+  assert.ok(!h.els.screen.innerHTML.includes('id="startOverBtn"'));
+
+  // Load valid FIT file with repairable HR issue + official Activity.fit + corrupt file (to populate errors)
+  const fitBuf = fs.readFileSync(
+    path.join(repoRoot, 'specs/fit/sdk/examples/Activity.fit'),
+  );
+  const hrFitBuf = fs.readFileSync(
+    path.join(repoRoot, 'tests/fixtures/fit/null-compressed-speed-dist.fit'),
+  );
+  h.els.fileInput.files = [
+    h.makeMockFile('Activity.fit', fitBuf),
+    h.makeMockFile('null-compressed-speed-dist.fit', hrFitBuf),
+    h.makeMockFile('broken.fit', fitBuf.subarray(0, 120)),
+  ];
+  h.els.fileInput.dispatch('change', { target: h.els.fileInput });
+  for (
+    let i = 0;
+    i < 80 &&
+    (h.els.screen.innerHTML.includes('aria-busy="true"') ||
+      !h.els.screen.innerHTML.includes('Activity.fit'));
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+
+  assert.ok(h.els.screen.innerHTML.includes('Activity.fit'));
+  assert.ok(h.els.screen.innerHTML.includes('null-compressed-speed-dist.fit'));
+  assert.ok(h.els.screen.innerHTML.includes('broken.fit'));
+  assert.ok(!h.els.screen.innerHTML.includes('id="startOverBtn"'));
+
+  // Step 1 (Repair): apply all fixes
+  h.clickBtn({ 'data-step': '1' });
+  assert.ok(!h.els.screen.innerHTML.includes('id="startOverBtn"'));
+  h.clickBtn({ id: 'applyAllFixes' });
+  assert.ok(h.els.screen.innerHTML.includes('2 of 2 fixes selected'));
+
+  // Step 2 (Trim & Join): trim first slice, add second output activity with a file, disable power stream
+  h.clickBtn({ 'data-step': '2' });
+  assert.ok(!h.els.screen.innerHTML.includes('id="startOverBtn"'));
+  h.changeInput({ dataset: { dist: 'start' }, value: '0.50' });
+  h.clickBtn({ id: 'addActivityBtn' });
+  h.clickBtn({ 'data-add-slice-file': 'file-1', 'data-activity-id': 'act-2' });
+  assert.ok(h.els.screen.innerHTML.includes('2 output activities'));
+  h.clickBtn({ 'data-stream': 'power' });
+  assert.ok(
+    h.els.screen.innerHTML.includes('data-stream="power" aria-pressed="false"'),
+  );
+
+  // Step 3 (Export): switch format to GPX, verify Start over button is rendered alongside Download all (.zip)
+  h.clickBtn({ 'data-step': '3' });
+  h.changeInput({ name: 'exportFormat', value: 'GPX' });
+  assert.ok(h.els.screen.innerHTML.includes('id="startOverBtn"'));
+  assert.ok(h.els.screen.innerHTML.includes('Start over'));
+  assert.ok(h.els.screen.innerHTML.includes('id="downloadBtn"'));
+  assert.ok(h.els.screen.innerHTML.includes('Download all (.zip)'));
+
+  // Complete a download and simulate a non-empty browser file input value
+  h.clickBtn({ id: 'downloadBtn' });
+  assert.equal(h.getLastDownload()?.filename, 'Activity_activities.zip');
+  h.els.fileInput.value = 'C:\\fakepath\\Activity.fit';
+
+  // Click Start over
+  h.clickBtn({ id: 'startOverBtn' });
+
+  // Verify full reset back to empty Files card (step 0)
+  assert.ok(h.els.screen.innerHTML.includes('Add an activity'));
+  assert.ok(h.els.screen.innerHTML.includes('Drop activity files here'));
+  assert.ok(h.els.screen.innerHTML.includes('Choose files'));
+  assert.ok(!h.els.screen.innerHTML.includes('Activity.fit'));
+  assert.ok(!h.els.screen.innerHTML.includes('null-compressed-speed-dist.fit'));
+  assert.ok(!h.els.screen.innerHTML.includes('broken.fit'));
+  assert.ok(!h.els.screen.innerHTML.includes('role="alert"'));
+  assert.ok(!h.els.screen.innerHTML.includes('<footer class="foot">'));
+  assert.ok(!h.els.screen.innerHTML.includes('id="startOverBtn"'));
+  assert.ok(!h.els.screen.innerHTML.includes('class="step done"'));
+  assert.match(
+    h.els.screen.innerHTML,
+    /data-step="0" class="step " aria-current="step"/,
+  );
+  assert.match(h.els.screen.innerHTML, /data-step="1"[^>]*disabled/);
+  assert.match(h.els.screen.innerHTML, /data-step="2"[^>]*disabled/);
+  assert.match(h.els.screen.innerHTML, /data-step="3"[^>]*disabled/);
+  assert.equal(h.els.fileInput.value, '');
+  assert.equal(h.els.toast.textContent, 'Started over');
+
+  // Verify user preferences (dark theme + imperial units) were preserved
+  assert.equal(h.docEl.getAttribute('data-theme'), 'dark');
+  assert.ok(
+    h.els.screen.innerHTML.includes('data-unit="imperial" aria-pressed="true"'),
+  );
+
+  // Switch back to metric and re-load the exact same file + HR file in a fresh session
+  h.clickBtn({ 'data-unit': 'metric' });
+  h.els.fileInput.files = [h.makeMockFile('Activity.fit', fitBuf)];
+  h.els.fileInput.dispatch('change', { target: h.els.fileInput });
+  for (
+    let i = 0;
+    i < 40 && !h.els.screen.innerHTML.includes('Activity.fit');
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+
+  // Fresh session has only the newly loaded file, full untrimmed distance, re-enabled power stream, and default FIT export
+  assert.ok(h.els.screen.innerHTML.includes('Activity.fit'));
+  assert.ok(h.els.screen.innerHTML.includes('3.60 km'));
+  assert.ok(!h.els.screen.innerHTML.includes('null-compressed-speed-dist.fit'));
+  assert.ok(!h.els.screen.innerHTML.includes('broken.fit'));
+
+  h.clickBtn({ 'data-step': '2' });
+  assert.ok(h.els.screen.innerHTML.includes('1 output activity'));
+  assert.ok(h.els.screen.innerHTML.includes('3.60 km'));
+  assert.ok(
+    h.els.screen.innerHTML.includes('data-stream="power" aria-pressed="true"'),
+  );
+
+  h.clickBtn({ 'data-step': '3' });
+  assert.ok(h.els.screen.innerHTML.includes('Activity_edited.fit'));
+  assert.ok(h.els.screen.innerHTML.includes('Download .FIT'));
+  assert.ok(h.els.screen.innerHTML.includes('id="startOverBtn"'));
+
+  h.clickBtn({ id: 'downloadBtn' });
+  assert.equal(h.getLastDownload()?.filename, 'Activity_edited.fit');
+
+  // Also verify Start over resets optional repair selections when reloading a file with issues
+  h.clickBtn({ id: 'startOverBtn' });
+  h.els.fileInput.files = [
+    h.makeMockFile('null-compressed-speed-dist.fit', hrFitBuf),
+  ];
+  h.els.fileInput.dispatch('change', { target: h.els.fileInput });
+  for (
+    let i = 0;
+    i < 40 &&
+    !h.els.screen.innerHTML.includes('null-compressed-speed-dist.fit');
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  assert.ok(h.els.screen.innerHTML.includes('1 issue'));
+  h.clickBtn({ 'data-step': '1' });
+  assert.ok(h.els.screen.innerHTML.includes('0 of 1 fix selected'));
+  assert.match(
+    h.els.screen.innerHTML,
+    /aria-checked="false" data-fix="file-1:heart"/,
+  );
+});

@@ -61,7 +61,7 @@ When two sections inside the same Activity overlap in time, shade the overlappin
 
 Use a single-choice list for FIT, TCX and GPX. Start with the first input format. Explain each choice in plain English and show the generated filename(s), approximate size, kept distance, applied fixes and included data before download. When exporting a single activity, download the file directly; when exporting multiple activities, list each output activity (with individual download buttons) and bundle all of them into a single client-side `.zip` archive via **Download all (.zip)**.
 
-Compare the enabled data with what the selected exporter can actually preserve. If anything would be lost, name it beside the summary. Never warn about a stream the user intentionally removed.
+Compare the enabled data with what the selected exporter can actually preserve. If anything would be lost, name it beside the summary. Never warn about a stream the user intentionally removed. Offer a secondary **Start over** button alongside the primary download action to clear loaded files and edits and return to the empty Files step.
 
 ## Recovery and accessibility
 
