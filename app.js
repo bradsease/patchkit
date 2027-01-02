@@ -5958,6 +5958,43 @@ function cssEscape(value) {
   }
   return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
+function createToastController(toastEl, announce, durationMs = 2800) {
+  let toastTimer = null;
+
+  function hide() {
+    if (toastTimer !== null) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    if (toastEl === null) return;
+    toastEl.classList.remove('show');
+    toastEl.hidden = true;
+    toastEl.textContent = '';
+  }
+
+  function show(msg) {
+    const text = msg.trim();
+    if (text.length === 0) {
+      hide();
+      return;
+    }
+    announce(text);
+    if (toastEl === null) return;
+    if (toastTimer !== null) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    toastEl.textContent = text;
+    toastEl.hidden = false;
+    toastEl.classList.add('show');
+    toastTimer = setTimeout(() => {
+      hide();
+    }, durationMs);
+  }
+
+  hide();
+  return { show, hide };
+}
 function initApp() {
   const screenEl = document.getElementById('screen');
   const appEl = document.getElementById('app');
@@ -5978,7 +6015,6 @@ function initApp() {
   let nextFileUid = 1;
   let nextActivityUid = 1;
   let nextSliceUid = 1;
-  let toastTimer = null;
   let deferBlurRender = false;
   let needsDeferredRender = false;
 
@@ -6167,14 +6203,14 @@ function initApp() {
     }
   }
 
+  const toastCtrl = createToastController(toastEl, announce);
+
+  function hideToast() {
+    toastCtrl.hide();
+  }
+
   function toast(msg) {
-    if (toastEl === null) return;
-    toastEl.textContent = msg;
-    announce(msg);
-    if (toastTimer !== null) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      toastEl.textContent = '';
-    }, 2800);
+    toastCtrl.show(msg);
   }
 
   function unitLabel() {
@@ -6253,6 +6289,7 @@ function initApp() {
   }
 
   function renderAlert(msg, dismissIdx = null) {
+    if (msg.trim().length === 0) return '';
     return `<div class="alert warn" role="alert">
       ${icon('alert', 17)}
       <span class="alert-body">${escapeHtml(msg)}</span>
@@ -7578,10 +7615,7 @@ function initApp() {
     needsDeferredRender = false;
     state.errors = [];
     fileInput.value = '';
-    if (toastTimer !== null) {
-      clearTimeout(toastTimer);
-      toastTimer = null;
-    }
+    hideToast();
     recompute(true);
     render('#stepHeading');
     const heading = document.getElementById('stepHeading');
@@ -8021,6 +8055,13 @@ function initApp() {
 
     if (d.remove !== undefined) {
       const idx = Number(d.remove);
+      if (
+        !Number.isInteger(idx) ||
+        idx < 0 ||
+        idx >= state.loadedFiles.length
+      ) {
+        return;
+      }
       const removed = state.loadedFiles.splice(idx, 1)[0];
       if (removed !== undefined) {
         for (const iss of removed.issues) {
@@ -8030,6 +8071,7 @@ function initApp() {
           act.slices = act.slices.filter((s) => s.fileId !== removed.raw.id);
         }
       }
+      const removedName = removed?.raw.filename.trim() || 'file';
       if (state.loadedFiles.length === 0) {
         state.step = 0;
         state.visitedSteps = new Set([0]);
@@ -8039,7 +8081,7 @@ function initApp() {
         state.exportFormat = 'FIT';
         recompute(true);
         render();
-        toast(`Removed ${removed?.raw.filename || 'file'}`);
+        toast(`Removed ${removedName}`);
         return;
       }
       if (idx === 0) {
@@ -8056,7 +8098,7 @@ function initApp() {
         recompute(false);
       }
       render();
-      toast(`Removed ${removed?.raw.filename || 'file'}`);
+      toast(`Removed ${removedName}`);
       return;
     }
 
@@ -8175,7 +8217,7 @@ function initApp() {
   recompute(false);
   render();
 }
-return { initApp };
+return { createToastController, initApp };
 })();
 
 if (typeof document !== 'undefined') {

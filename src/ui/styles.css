@@ -1466,12 +1466,14 @@ progress {
 
 /* Non-blocking toast */
 .toast {
+  display: none;
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
   bottom: 18px;
   width: max-content;
   max-width: calc(100vw - 24px);
+  overflow-wrap: anywhere;
   background: var(--ink);
   color: var(--surface);
   font-size: 13px;
@@ -1483,6 +1485,11 @@ progress {
   pointer-events: none;
 }
 
+.toast.show {
+  display: block;
+}
+
+.toast[hidden],
 .toast:empty {
   display: none;
 }

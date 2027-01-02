@@ -195,6 +195,53 @@ function cssEscape(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 
+export interface ToastController {
+  show(msg: string): void;
+  hide(): void;
+}
+
+export function createToastController(
+  toastEl: HTMLElement | null,
+  announce: (msg: string) => void,
+  durationMs = 2800,
+): ToastController {
+  let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function hide(): void {
+    if (toastTimer !== null) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    if (toastEl === null) return;
+    toastEl.classList.remove('show');
+    toastEl.hidden = true;
+    toastEl.textContent = '';
+  }
+
+  function show(msg: string): void {
+    const text = msg.trim();
+    if (text.length === 0) {
+      hide();
+      return;
+    }
+    announce(text);
+    if (toastEl === null) return;
+    if (toastTimer !== null) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    toastEl.textContent = text;
+    toastEl.hidden = false;
+    toastEl.classList.add('show');
+    toastTimer = setTimeout(() => {
+      hide();
+    }, durationMs);
+  }
+
+  hide();
+  return { show, hide };
+}
+
 export function initApp(): void {
   const screenEl = document.getElementById('screen');
   const appEl = document.getElementById('app');
@@ -215,7 +262,6 @@ export function initApp(): void {
   let nextFileUid = 1;
   let nextActivityUid = 1;
   let nextSliceUid = 1;
-  let toastTimer: ReturnType<typeof setTimeout> | null = null;
   let deferBlurRender = false;
   let needsDeferredRender = false;
 
@@ -404,14 +450,14 @@ export function initApp(): void {
     }
   }
 
+  const toastCtrl = createToastController(toastEl, announce);
+
+  function hideToast(): void {
+    toastCtrl.hide();
+  }
+
   function toast(msg: string): void {
-    if (toastEl === null) return;
-    toastEl.textContent = msg;
-    announce(msg);
-    if (toastTimer !== null) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      toastEl.textContent = '';
-    }, 2800);
+    toastCtrl.show(msg);
   }
 
   function unitLabel(): string {
@@ -490,6 +536,7 @@ export function initApp(): void {
   }
 
   function renderAlert(msg: string, dismissIdx: number | null = null): string {
+    if (msg.trim().length === 0) return '';
     return `<div class="alert warn" role="alert">
       ${icon('alert', 17)}
       <span class="alert-body">${escapeHtml(msg)}</span>
@@ -1853,10 +1900,7 @@ export function initApp(): void {
     needsDeferredRender = false;
     state.errors = [];
     fileInput.value = '';
-    if (toastTimer !== null) {
-      clearTimeout(toastTimer);
-      toastTimer = null;
-    }
+    hideToast();
     recompute(true);
     render('#stepHeading');
     const heading = document.getElementById('stepHeading');
@@ -2299,6 +2343,13 @@ export function initApp(): void {
 
     if (d.remove !== undefined) {
       const idx = Number(d.remove);
+      if (
+        !Number.isInteger(idx) ||
+        idx < 0 ||
+        idx >= state.loadedFiles.length
+      ) {
+        return;
+      }
       const removed = state.loadedFiles.splice(idx, 1)[0];
       if (removed !== undefined) {
         for (const iss of removed.issues) {
@@ -2308,6 +2359,7 @@ export function initApp(): void {
           act.slices = act.slices.filter((s) => s.fileId !== removed.raw.id);
         }
       }
+      const removedName = removed?.raw.filename.trim() || 'file';
       if (state.loadedFiles.length === 0) {
         state.step = 0;
         state.visitedSteps = new Set([0]);
@@ -2317,7 +2369,7 @@ export function initApp(): void {
         state.exportFormat = 'FIT';
         recompute(true);
         render();
-        toast(`Removed ${removed?.raw.filename || 'file'}`);
+        toast(`Removed ${removedName}`);
         return;
       }
       if (idx === 0) {
@@ -2334,7 +2386,7 @@ export function initApp(): void {
         recompute(false);
       }
       render();
-      toast(`Removed ${removed?.raw.filename || 'file'}`);
+      toast(`Removed ${removedName}`);
       return;
     }
 
