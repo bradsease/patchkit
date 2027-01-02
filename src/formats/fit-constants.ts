@@ -1,7 +1,7 @@
 // Official FIT Protocol constants derived from specs/fit/protocol.html and specs/fit/sdk/Profile.xlsx
 
 // FIT epoch: 1989-12-31T00:00:00Z in Unix seconds
-export const FIT_EPOCH_SEC = 631065600;
+const FIT_EPOCH_SEC = 631065600;
 
 // Semicircle conversion: semicircles = degrees * (2^31 / 180)
 export const DEG_TO_SEMICIRCLE = 2147483648 / 180;

@@ -25,12 +25,12 @@ export interface EncodedActivityFile {
   byteLength: number;
 }
 
-export function detectExtension(filename: string): string {
+function detectExtension(filename: string): string {
   const match = /\.([^.]+)$/.exec(String(filename || ''));
   return match ? match[1].toUpperCase() : '';
 }
 
-export function isSupportedExtension(ext: string): ext is ActivityFormat {
+function isSupportedExtension(ext: string): ext is ActivityFormat {
   return isActivityFormat(ext);
 }
 

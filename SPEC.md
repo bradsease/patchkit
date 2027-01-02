@@ -30,7 +30,7 @@ The app guides users through four steps: **Files → Repair → Trim & Join → 
 - Users can add one or more `.fit`, `.gpx`, or `.tcx` files via drag-and-drop or a file picker.
 - After loading, each file displays its filename, format, total distance, duration, and the number of unresolved issues, if any.
 - A combined summary shows the file count and total distance.
-- Patch Kit shows the time gap between consecutive loaded files; when **2 or more files** are loaded, they are merged into a single activity on export (not automatically on upload).
+- Patch Kit shows the time gap between consecutive loaded files; in Trim & Join, files can be trimmed, joined into one activity, or split across multiple output activities.
 - Users can remove individual files from the queue, though files cannot be reordered.
 - Unsupported file types or unreadable files are rejected with a clear, plain-English error without discarding already loaded files.
 
@@ -99,7 +99,7 @@ The app guides users through four steps: **Files → Repair → Trim & Join → 
 - [ ] Start/end trimming removes the expected portions from the exported file and updates the kept distance.
 - [ ] Users can toggle individual data streams (e.g., heart rate) on or off and see the choice reflected in the exported file.
 - [ ] Users can remove individual files from the queue before exporting.
-- [ ] When 2 or more files are loaded, exporting merges them into a single spec-compliant downloadable file (not automatically on upload) while preserving paused gaps between them.
+- [ ] Loaded files can be trimmed, joined into one or more spec-compliant downloadable files (preserving paused gaps between joined sections), or split across multiple activities.
 - [ ] Default export format matches the first loaded input file, generates default filenames that can be edited inline (preserving the format extension), and preserves all enabled sensor streams supported by the target format.
 - [ ] Lossy format conversions display a confirmation step explaining what data will be dropped before download.
 - [ ] Users can switch between metric (`km`/`m`) and imperial (`mi`/`ft`) units.

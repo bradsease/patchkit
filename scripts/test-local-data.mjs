@@ -61,13 +61,20 @@ for (const filePath of files) {
       loadedFiles: [{ raw: act, issues }],
       selectedRepairIds: new Set(issues.map((i) => i.id)),
       disabledStreams: new Set(),
-      trimStart: 0,
-      trimEnd: Infinity,
+      activities: [
+        {
+          id: 'activity-1',
+          slices: [
+            { id: 's1', fileId: act.id, trimStart: 0, trimEnd: Infinity },
+          ],
+        },
+      ],
       exportFormat: act.format,
     });
 
+    const exportActivity = pipe.nonEmptyActivities[0]?.exportActivity;
     const enabledStreams = new Set(pipe.activeStreams);
-    const enc = encodeActivityFile(pipe.exportActivity, act.format, {
+    const enc = encodeActivityFile(exportActivity, act.format, {
       enabledStreams,
     });
     const rt =
@@ -77,9 +84,9 @@ for (const filePath of files) {
           ? parseTcx(enc.content, 'rt.tcx', 'rt')
           : parseGpx(enc.content, 'rt.gpx', 'rt');
 
-    if (rt.points.length !== pipe.exportActivity.points.length) {
+    if (rt.points.length !== exportActivity.points.length) {
       throw new Error(
-        `Round-trip point mismatch: ${rt.points.length} !== ${pipe.exportActivity.points.length}`,
+        `Round-trip point mismatch: ${rt.points.length} !== ${exportActivity.points.length}`,
       );
     }
     passed++;

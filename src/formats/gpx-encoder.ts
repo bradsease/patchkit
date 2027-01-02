@@ -3,41 +3,16 @@
 import type {
   EncodeOptions,
   ExportActivity,
-  RawFloatValue,
   StreamKey,
   TrackPoint,
 } from '../model/activity.ts';
-import { escapeXml } from './xml-util.ts';
-
-function formatIsoUtc(ms: number): string {
-  const d = new Date(ms);
-  return d.toISOString().replace(/\.000Z$/, 'Z');
-}
-
-function clampLat(lat: number): number {
-  return Math.max(-90, Math.min(90, lat));
-}
-
-function clampLon(lon: number): number {
-  // GPX 1.1 XSD: longitudeType minInclusive=-180.0, maxExclusive=180.0
-  if (lon >= 180) return -180;
-  if (lon < -180) return -180;
-  return lon;
-}
-
-function formatIntField(
-  val: number,
-  rawVal: RawFloatValue | undefined,
-  keepRawFloat: boolean,
-  min: number,
-  max: number,
-): string {
-  if (keepRawFloat && rawVal !== undefined) {
-    return String(rawVal);
-  }
-  const n = Math.round(val);
-  return String(Math.max(min, Math.min(max, n)));
-}
+import {
+  clampLat,
+  clampLon,
+  escapeXml,
+  formatIntField,
+  formatIsoUtc,
+} from './xml-util.ts';
 
 /**
  * Encode a merged/processed activity into a GPX 1.1 XML string.

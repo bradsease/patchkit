@@ -1,13 +1,14 @@
 // Spec-compliant FIT binary encoder (specs/fit/protocol.html, activity-file-type.html, Profile.xlsx)
 
 import {
+  FALLBACK_EPOCH_MS,
+  ensurePointTimestamps,
   mapCanonicalSportToFit,
   type EncodeOptions,
   type ExportActivity,
   type Lap,
   type StreamKey,
   type TimedTrackPoint,
-  type TrackPoint,
 } from '../model/activity.ts';
 import {
   BASE_TYPE,
@@ -17,7 +18,6 @@ import {
   msToFitTimestamp,
 } from './fit-constants.ts';
 
-const FALLBACK_EPOCH_MS = Date.UTC(2020, 0, 1, 0, 0, 0);
 const textEncoder = new TextEncoder();
 
 interface FitFieldDef {
@@ -234,32 +234,6 @@ function writeData(
   for (let i = 0; i < fields.length; i++) {
     writeFieldVal(out, fields[i], values[i] ?? null);
   }
-}
-
-function hasFiniteTime(p: TrackPoint): p is TimedTrackPoint {
-  return p.time !== null && Number.isFinite(p.time);
-}
-
-function ensurePointTimestamps(
-  points: readonly TrackPoint[],
-): TimedTrackPoint[] {
-  const hasAny = points.some(hasFiniteTime);
-  if (hasAny) {
-    let last = points.find(hasFiniteTime)?.time ?? FALLBACK_EPOCH_MS;
-    return points.map((p, idx) => {
-      if (hasFiniteTime(p)) {
-        last = p.time;
-        return p;
-      }
-      const syn = idx === 0 ? last : last + 1000;
-      last = syn;
-      return { ...p, time: syn };
-    });
-  }
-  return points.map((p, idx) => ({
-    ...p,
-    time: FALLBACK_EPOCH_MS + idx * 1000,
-  }));
 }
 
 function computeSummaryStats(
