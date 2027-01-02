@@ -1468,10 +1468,11 @@ progress {
 .toast {
   display: none;
   position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 12px;
+  right: 12px;
+  margin-inline: auto;
   bottom: 18px;
-  width: max-content;
+  width: fit-content;
   max-width: calc(100vw - 24px);
   overflow-wrap: anywhere;
   background: var(--ink);
