@@ -1411,6 +1411,18 @@ test('index.html and compiled styles.css explicitly hide inactive or empty toast
     /\.toast\[hidden\],\s*\.toast:empty\s*\{[\s\S]*?display:\s*none;/.test(css),
     '.toast[hidden] and .toast:empty must enforce display: none',
   );
+
+  const toastBlockMatch = /\.toast\s*\{([\s\S]*?)\}/.exec(css);
+  assert.ok(toastBlockMatch, 'styles.css must contain a .toast rule block');
+  assert.ok(
+    !/\btransform\s*:/.test(toastBlockMatch[1]),
+    '.toast should center via inset/margin rather than transform to avoid WebKit fixed-layer blanking on step navigation',
+  );
+  assert.ok(
+    /margin-inline:\s*auto;/.test(toastBlockMatch[1]) &&
+      /width:\s*fit-content;/.test(toastBlockMatch[1]),
+    '.toast must center cleanly with margin-inline: auto and width: fit-content',
+  );
 });
 
 test('createToastController manages visibility explicitly, ignores empty/whitespace messages, and cleans up timers', async () => {
@@ -1808,4 +1820,199 @@ test('Files step omits top overlap warning banners while keeping inline overlap,
     afterDismissHtml.includes('earlier.gpx starts earlier than part2.gpx.'),
   );
   assert.ok(!afterDismissHtml.includes('broken.fit'));
+});
+
+test('Step navigation (Next, Back, Review export, stepper) cleanly dismisses active toasts and cancels timers without leaving an empty toast', async () => {
+  const h = createDomHarness();
+  const makeSimpleGpx = (startIso, count, startLat, withDup = false) => {
+    const startMs = Date.parse(startIso);
+    const pts = [];
+    for (let i = 0; i < count; i++) {
+      const lat = (startLat + i * 0.0003).toFixed(6);
+      const t = new Date(startMs + i * 10000)
+        .toISOString()
+        .replace(/\.\d{3}Z$/, 'Z');
+      pts.push(
+        `<trkpt lat="${lat}" lon="-122.4194"><ele>120</ele><time>${t}</time></trkpt>`,
+      );
+      if (withDup && i === 3) {
+        pts.push(
+          `<trkpt lat="${lat}" lon="-122.4194"><ele>120</ele><time>${t}</time></trkpt>`,
+        );
+      }
+    }
+    return `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Ride</name><trkseg>${pts.join('')}</trkseg></trk></gpx>`;
+  };
+
+  const assertToastHidden = (context) => {
+    assert.equal(
+      h.els.toast.hidden,
+      true,
+      `${context}: #toast.hidden must be true`,
+    );
+    assert.equal(
+      h.els.toast.hasAttribute('hidden'),
+      true,
+      `${context}: #toast must have hidden attribute`,
+    );
+    assert.equal(
+      h.els.toast.classList.contains('show'),
+      false,
+      `${context}: #toast must not have .show class`,
+    );
+    assert.equal(
+      h.els.toast.textContent,
+      '',
+      `${context}: #toast textContent must be empty`,
+    );
+    assert.equal(
+      h.pendingToastTimers(),
+      0,
+      `${context}: no stale toast timers should remain pending`,
+    );
+  };
+
+  const assertToastVisible = (expectedMsg, context) => {
+    assert.equal(
+      h.els.toast.hidden,
+      false,
+      `${context}: #toast.hidden must be false`,
+    );
+    assert.equal(
+      h.els.toast.hasAttribute('hidden'),
+      false,
+      `${context}: #toast must not have hidden attribute`,
+    );
+    assert.equal(
+      h.els.toast.classList.contains('show'),
+      true,
+      `${context}: #toast must have .show class`,
+    );
+    assert.equal(
+      h.els.toast.textContent,
+      expectedMsg,
+      `${context}: #toast textContent must match`,
+    );
+    assert.equal(
+      h.pendingToastTimers(),
+      1,
+      `${context}: exactly one toast timer should be active`,
+    );
+  };
+
+  const f1 = h.makeMockFile(
+    'morning.gpx',
+    makeSimpleGpx('2026-06-01T08:00:00Z', 15, 37.77, true),
+  );
+  const f2 = h.makeMockFile(
+    'evening.gpx',
+    makeSimpleGpx('2026-06-01T18:00:00Z', 15, 37.78),
+  );
+  h.els.fileInput.files = [f1, f2];
+  h.els.fileInput.dispatch('change', { target: h.els.fileInput });
+  for (
+    let i = 0;
+    i < 40 && !h.els.screen.innerHTML.includes('evening.gpx');
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  assertToastVisible('Added 2 files', 'after loading files');
+
+  // 1. Navigating Next (Files -> Repair) immediately dismisses the upload toast
+  h.clickBtn({ 'data-step': '1' });
+  assert.ok(h.els.screen.innerHTML.includes('Review repairs'));
+  assertToastHidden('after clicking Next from Files to Repair');
+
+  // 2. Apply all fixes on Repair -> immediately click Next (Trim & Join) dismisses toast
+  h.clickBtn({ id: 'applyAllFixes' });
+  assertToastVisible('All fixes applied', 'after Apply all fixes');
+  h.clickBtn({ 'data-step': '2' });
+  assert.ok(h.els.screen.innerHTML.includes('Trim & join'));
+  assertToastHidden('after clicking Next from Repair to Trim & Join');
+
+  // 3. Exact #31 scenario: delete an output activity and quickly click Review export
+  h.clickBtn({ id: 'addActivityBtn' });
+  assertToastVisible('Added Activity 2', 'after adding Activity 2');
+  h.clickBtn({ 'data-remove-activity': 'act-2' });
+  assertToastVisible('Removed output activity', 'after deleting Activity 2');
+  h.clickBtn({ 'data-step': '3' });
+  assert.ok(h.els.screen.innerHTML.includes('Export activity'));
+  assertToastHidden('after deleting activity and clicking Review export');
+
+  // Rapid Back / Next round-trip keeps toast hidden and never leaves an empty box
+  h.clickBtn({ 'data-step': '2' });
+  assertToastHidden('after clicking Back from Export to Trim & Join');
+  h.clickBtn({ 'data-step': '3' });
+  assertToastHidden('after clicking Next back to Export');
+
+  // 4. Download toast on Export -> clicking Back immediately dismisses toast
+  h.clickBtn({ id: 'downloadBtn' });
+  assertToastVisible('Downloaded morning_joined.gpx', 'after download');
+  h.clickBtn({ 'data-step': '2' });
+  assert.ok(h.els.screen.innerHTML.includes('Trim & join'));
+  assertToastHidden('after clicking Back while download toast is visible');
+
+  // 5. Reset Trim & Join toast -> clicking Back to Repair dismisses toast
+  h.clickBtn({ id: 'resetTrim' });
+  assertToastVisible('Trim & Join reset', 'after resetting Trim & Join');
+  h.clickBtn({ 'data-step': '1' });
+  assert.ok(h.els.screen.innerHTML.includes('Review repairs'));
+  assertToastHidden('after clicking Back from Trim & Join to Repair');
+
+  // 6. Files step: delete one file -> quickly click Review repairs -> Trim & Join -> Review export
+  h.clickBtn({ 'data-step': '0' });
+  h.clickBtn({ 'data-remove': '0' });
+  assertToastVisible('Removed morning.gpx', 'after deleting file on Files');
+  h.clickBtn({ 'data-step': '1' });
+  assertToastHidden('after deleting file and clicking Review repairs');
+  h.clickBtn({ 'data-step': '2' });
+  h.clickBtn({ 'data-step': '3' });
+  assert.ok(h.els.screen.innerHTML.includes('Export activity'));
+  assertToastHidden('after rapid Next clicks through to Export');
+
+  // 7. Blocked/invalid step navigation does not corrupt step or prematurely hide active toast
+  h.clickBtn({ 'data-step': '2' });
+  const sliceMatch =
+    /data-remove-slice="([^"]+)" data-activity-id="([^"]+)"/.exec(
+      h.els.screen.innerHTML,
+    );
+  assert.ok(sliceMatch, 'Should render a removable slice');
+  h.clickBtn({
+    'data-remove-slice': sliceMatch[1],
+    'data-activity-id': sliceMatch[2],
+  });
+  assertToastVisible(
+    'Removed section from activity',
+    'after removing only slice',
+  );
+  // Export step is blocked because nonEmptyActivities === 0; clicking data-step="3" or invalid NaN is a no-op
+  h.clickBtn({ 'data-step': '3' });
+  assert.ok(
+    h.els.screen.innerHTML.includes('Trim & join'),
+    'Blocked Export navigation must keep user on Trim & Join',
+  );
+  assertToastVisible(
+    'Removed section from activity',
+    'blocked Export navigation must leave active toast intact',
+  );
+  h.clickBtn({ 'data-step': 'not-a-number' });
+  assert.ok(
+    h.els.screen.innerHTML.includes('Trim & join'),
+    'Non-integer data-step must be ignored cleanly',
+  );
+  assertToastVisible(
+    'Removed section from activity',
+    'non-integer data-step must leave active toast intact',
+  );
+  // Clicking Back (step 1) while slice-removal toast is visible dismisses it cleanly
+  h.clickBtn({ 'data-step': '1' });
+  assertToastHidden('after clicking Back from Trim & Join with empty activity');
+
+  // 8. Subsequent toasts still display and auto-dismiss normally after navigation dismissals
+  h.clickBtn({ 'data-step': '2' });
+  h.clickBtn({ id: 'resetTrim' });
+  assertToastVisible('Trim & Join reset', 'subsequent toast after navigation');
+  h.flushToastTimers();
+  assertToastHidden('after subsequent toast expires normally');
 });

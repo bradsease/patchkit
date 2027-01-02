@@ -7732,10 +7732,12 @@ function initApp() {
   }
 
   function goToStep(nextStep) {
-    if (nextStep < 0 || nextStep >= STEPS.length) return;
+    if (!Number.isInteger(nextStep) || nextStep < 0 || nextStep >= STEPS.length)
+      return;
     if (nextStep > 0 && state.loadedFiles.length === 0) return;
     if (nextStep === 3 && state.pipeline.nonEmptyActivities.length === 0)
       return;
+    hideToast();
     commitPendingFilenameEditIfActive();
     needsDeferredRender = false;
     state.visitedSteps.add(state.step);
@@ -7792,6 +7794,7 @@ function initApp() {
     if (dropped !== null && dropped.length > 0) {
       commitPendingFilenameEditIfActive();
       clearFilenameEditState();
+      hideToast();
       state.step = 0;
       void handleIncomingFiles(dropped);
     }
