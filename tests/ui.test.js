@@ -10,9 +10,9 @@ const repoRoot = path.resolve(__dirname, '..');
 
 /**
  * Minimal browser DOM harness to verify the compiled app.js bundle boots cleanly,
- * renders the Field guide empty state, and executes core UI flows without runtime errors.
+ * renders the Contour empty state, and executes core UI flows without runtime errors.
  */
-function createDomHarness() {
+function createDomHarness({ storage = new Map(), systemDark = false } = {}) {
   const listeners = new Map();
   let lastDownload = null;
   let lastBlobContent = null;
@@ -168,7 +168,6 @@ function createDomHarness() {
     }
   }
 
-  const storage = new Map();
   const windowListeners = new Map();
   const scheduledTimers = new Map();
   let nextTimerId = 1;
@@ -220,7 +219,9 @@ function createDomHarness() {
         getItem: (k) => storage.get(k) ?? null,
         setItem: (k, v) => storage.set(k, String(v)),
       },
-      matchMedia: () => ({ matches: false }),
+      matchMedia: (query) => ({
+        matches: systemDark && query === '(prefers-color-scheme: dark)',
+      }),
       addEventListener: (type, fn, opts) => {
         if (!windowListeners.has(type)) windowListeners.set(type, []);
         windowListeners.get(type).push({ fn, once: Boolean(opts?.once) });
@@ -365,11 +366,33 @@ function createDomHarness() {
   };
 }
 
+test('Contour starts light even on dark systems and remembers an explicit toggle', () => {
+  const storage = new Map([['patchkit-theme', 'dark']]);
+  const first = createDomHarness({ storage, systemDark: true });
+  assert.equal(first.docEl.getAttribute('data-theme'), 'light');
+  assert.match(first.els.screen.innerHTML, /class="route"/);
+  assert.doesNotMatch(first.els.screen.innerHTML, /class="ribbon"/);
+  assert.match(
+    first.els.screen.innerHTML,
+    /<footer[^>]*>[\s\S]*?data-step="1" disabled/,
+  );
+  first.clickBtn({ id: 'themeToggle' });
+  const second = createDomHarness({ storage });
+  assert.equal(second.docEl.getAttribute('data-theme'), 'dark');
+  second.clickBtn({ id: 'themeToggle' });
+  assert.equal(
+    createDomHarness({ storage, systemDark: true }).docEl.getAttribute(
+      'data-theme',
+    ),
+    'light',
+  );
+});
+
 test('compiled app.js bundle boots empty, handles valid + corrupt files, units, theme, repair, and lossy export confirmation', async () => {
   const h = createDomHarness();
 
-  // 1. Starts empty with no preloaded examples, Field guide branding, and local privacy message
-  assert.ok(h.els.screen.innerHTML.includes('Drop activity files here'));
+  // 1. Starts empty with no preloaded examples, Contour branding, and local privacy message
+  assert.ok(h.els.screen.innerHTML.includes('Drop FIT, GPX or TCX files here'));
   assert.ok(!h.els.screen.innerHTML.includes('No uploads'));
   assert.ok(
     h.els.screen.innerHTML.includes(
@@ -515,8 +538,56 @@ test('UI splits 1 file into 2 output activities, hides output filenames on Trim 
   assert.ok(h.els.screen.innerHTML.includes('Activity 1'));
   assert.ok(h.els.screen.innerHTML.includes('Activity 2'));
 
-  // Navigate to Export -> shows both activity files + ZIP summary and downloads a valid .zip
+  // Both disjoint ranges share a single source profile, including after a cut.
+  const ranges = () =>
+    Array.from(
+      h.els.screen.innerHTML.matchAll(
+        /data-profile-slice="([^"]+)" x="([^"]+)" width="([^"]+)"/g,
+      ),
+      ([, id, x, width]) => ({ id, x: Number(x), width: Number(width) }),
+    );
+  assert.doesNotMatch(
+    h.els.screen.innerHTML,
+    /class="ribbon"|data-profile-slice/,
+  );
+  assert.match(h.els.screen.innerHTML, /data-cov-slice="slice-2"/);
+  h.clickBtn({ 'data-step': '0' });
+  const split = ranges();
+  assert.deepEqual(split, [
+    { id: 'slice-1', x: 0, width: 300 },
+    { id: 'slice-2', x: 300, width: 300 },
+  ]);
+  h.clickBtn({ 'data-step': '2' });
+  h.changeInput({
+    dataset: { dist: 'start', activityId: 'act-2', sliceId: 'slice-2' },
+    value: '2.50',
+  });
+  h.clickBtn({ 'data-step': '0' });
+  const cut = ranges();
+  assert.deepEqual(cut[0], split[0]);
+  assert.ok(cut[1].x > 300 && cut[1].width < 300);
+  h.clickBtn({ 'data-unit': 'imperial' });
+  assert.deepEqual(ranges(), cut);
+  h.clickBtn({ 'data-step': '1' });
+  assert.deepEqual(ranges(), cut);
   h.clickBtn({ 'data-step': '3' });
+  const exportHtml = h.els.screen.innerHTML;
+  assert.doesNotMatch(
+    exportHtml,
+    /class="ribbon"|data-profile-slice|class="chips"| · From /,
+  );
+  assert.equal((exportHtml.match(/class="export-card"/g) || []).length, 2);
+  assert.equal((exportHtml.match(/data-download-activity=/g) || []).length, 2);
+  assert.match(
+    exportHtml,
+    /class="export-card"[\s\S]*?<p>~[\d.]+ [KM]B · [\d.]+ mi<\/p>/,
+  );
+  assert.match(
+    exportHtml,
+    /class="foot export-foot"[\s\S]*?class="foot-actions"[\s\S]*?id="startOverBtn"[\s\S]*?id="downloadBtn"/,
+  );
+
+  // Export shows both files and downloads a valid ZIP archive.
   assert.ok(h.els.screen.innerHTML.includes('Activity_activity1.fit'));
   assert.ok(h.els.screen.innerHTML.includes('Activity_activity2.fit'));
   assert.ok(h.els.screen.innerHTML.includes('Activity_activities.zip'));
@@ -596,11 +667,12 @@ test('UI resolves overlapping files independently in Trim & Join via 1-click han
   assert.ok(h.els.screen.innerHTML.includes('2 sections joined'));
 });
 
-test('compiled styles.css keeps base .btn rules and disables pointer events on hidden range inputs', () => {
+test('Contour styles support reduced motion and keep touch dragging on the trim graph', () => {
   const css = fs.readFileSync(path.join(repoRoot, 'styles.css'), 'utf8');
-  assert.ok(
-    /\.btn,\s*\.icon\s*\{[\s\S]*?border:\s*1px solid var\(--line\)/.test(css),
-    'Base .btn, .icon rule must define border and button styling',
+  assert.match(css, /\.btn\.primary\s*\{[^}]*linear-gradient/);
+  assert.match(
+    css,
+    /@media\s*\(prefers-reduced-motion: reduce\)[\s\S]*?animation: none !important/,
   );
   assert.ok(
     /\.handle input\s*\{[\s\S]*?pointer-events:\s*none;/.test(css),
@@ -644,7 +716,10 @@ test('UI treats 221-250 bpm as valid and surfaces >250 bpm spikes with updated r
     await new Promise((r) => setTimeout(r, 15));
   }
   assert.ok(!hValid.els.screen.innerHTML.includes('1 issue'));
+  assert.doesNotMatch(hValid.els.screen.innerHTML, /class="badge/);
   hValid.clickBtn({ 'data-step': '1' });
+  assert.doesNotMatch(hValid.els.screen.innerHTML, /class="badge/);
+  assert.match(hValid.els.screen.innerHTML, /This recording looks healthy/);
   assert.ok(!hValid.els.screen.innerHTML.includes('data-fix="file-1:heart"'));
 
   // 2. Readings >250 bpm (251, 255) surface the spike repair with 250 bpm copy
@@ -718,8 +793,14 @@ test('UI surfaces elevation spike repair toggle with metric/imperial description
   assert.ok(h.els.screen.innerHTML.includes('283 ft of fake elevation gain'));
   h.clickBtn({ 'data-unit': 'metric' });
 
-  // Capture the raw elevation profile before applying the repair.
+  const fileProfile = () =>
+    h.els.screen.innerHTML.match(
+      /<svg class="file-profile"[\s\S]*?<\/svg>/,
+    )?.[0];
+  const rawFileProfile = fileProfile();
+  assert.ok(rawFileProfile);
   h.clickBtn({ 'data-step': '2' });
+  assert.doesNotMatch(h.els.screen.innerHTML, /class="ribbon"/);
   const profile = () =>
     h.els.screen.innerHTML.match(/<svg class="trace"[\s\S]*?<\/svg>/)?.[0];
   const rawProfile = profile();
@@ -730,6 +811,10 @@ test('UI surfaces elevation spike repair toggle with metric/imperial description
   h.clickBtn({ 'data-step': '1' });
   h.clickBtn({ 'data-fix': 'file-1:elevation' });
   assert.ok(h.els.screen.innerHTML.includes('1 of 1 fix selected'));
+  assert.notEqual(fileProfile(), rawFileProfile);
+  assert.doesNotMatch(h.els.screen.innerHTML, /class="badge/);
+  h.clickBtn({ 'data-step': '0' });
+  assert.doesNotMatch(h.els.screen.innerHTML, /class="badge/);
   h.clickBtn({ 'data-step': '2' });
   assert.ok(profile());
   assert.notEqual(profile(), rawProfile);
@@ -737,6 +822,8 @@ test('UI surfaces elevation spike repair toggle with metric/imperial description
   // Toggle elevation repair back OFF -> raw profile returns
   h.clickBtn({ 'data-step': '1' });
   h.clickBtn({ 'data-fix': 'file-1:elevation' });
+  assert.equal(fileProfile(), rawFileProfile);
+  assert.match(h.els.screen.innerHTML, /class="badge warn">.*1 issue/);
   h.clickBtn({ 'data-step': '2' });
   assert.equal(profile(), rawProfile);
 });
@@ -797,6 +884,14 @@ test('UI renders salvaged FIT repair as checked, disabled, and un-toggleable whi
   // Export produces a clean, spec-compliant FIT that strictly re-parses with no salvage flag
   h.clickBtn({ 'data-step': '3' });
   assert.ok(h.els.screen.innerHTML.includes('1 fix applied'));
+  assert.doesNotMatch(
+    h.els.screen.innerHTML,
+    /class="chips"|class="ribbon"|data-profile-slice/,
+  );
+  assert.match(
+    h.els.screen.innerHTML,
+    /class="export-card"[\s\S]*?<p>~?[\d.]+ (?:B|KB|MB) · [\d.]+ km<\/p>/,
+  );
   h.clickBtn({ id: 'downloadBtn' });
   assert.equal(h.getLastDownload()?.filename, 'corrupt-file-crc_edited.fit');
   const downloaded = h.getLastBlobContent();
@@ -934,14 +1029,17 @@ test('Start over button at the end of the flow resets all session state cleanly 
   h.clickBtn({ id: 'startOverBtn' });
 
   // Verify full reset back to empty Files card (step 0)
-  assert.ok(h.els.screen.innerHTML.includes('Add an activity'));
-  assert.ok(h.els.screen.innerHTML.includes('Drop activity files here'));
+  assert.ok(h.els.screen.innerHTML.includes('Add activity files'));
+  assert.ok(h.els.screen.innerHTML.includes('Drop FIT, GPX or TCX files here'));
   assert.ok(h.els.screen.innerHTML.includes('Choose files'));
   assert.ok(!h.els.screen.innerHTML.includes('Activity.fit'));
   assert.ok(!h.els.screen.innerHTML.includes('null-compressed-speed-dist.fit'));
   assert.ok(!h.els.screen.innerHTML.includes('broken.fit'));
   assert.ok(!h.els.screen.innerHTML.includes('role="alert"'));
-  assert.ok(!h.els.screen.innerHTML.includes('<footer class="foot">'));
+  assert.match(
+    h.els.screen.innerHTML,
+    /<footer[^>]*>[\s\S]*?No files yet[\s\S]*?data-step="1" disabled/,
+  );
   assert.ok(!h.els.screen.innerHTML.includes('id="startOverBtn"'));
   assert.ok(!h.els.screen.innerHTML.includes('class="step done"'));
   assert.match(
@@ -1252,7 +1350,7 @@ test('Multi-activity export supports per-row inline editing, ZIP deduplication, 
 
   // Start over clears all custom export names cleanly
   h.clickBtn({ id: 'startOverBtn' });
-  assert.ok(h.els.screen.innerHTML.includes('Drop activity files here'));
+  assert.ok(h.els.screen.innerHTML.includes('Drop FIT, GPX or TCX files here'));
 
   h.els.fileInput.files = [h.makeMockFile('Activity.fit', fitBuf)];
   h.els.fileInput.dispatch('change', { target: h.els.fileInput });
@@ -1618,11 +1716,12 @@ test('Deleting activities across Files and Trim & Join hides toast cleanly witho
 
   // 5. Files step: delete the LAST remaining activity (d.remove)
   h.clickBtn({ 'data-remove': '0' });
-  assert.ok(h.els.screen.innerHTML.includes('Drop activity files here'));
+  assert.ok(h.els.screen.innerHTML.includes('Drop FIT, GPX or TCX files here'));
   assert.ok(!h.els.screen.innerHTML.includes('evening.gpx'));
-  assert.ok(
-    !h.els.screen.innerHTML.includes('<footer class="foot">'),
-    'No footer bar should render after deleting the last activity',
+  assert.match(
+    h.els.screen.innerHTML,
+    /<footer[^>]*>[\s\S]*?No files yet[\s\S]*?data-step="1" disabled/,
+    'The empty footer should disable navigation after deleting the last activity',
   );
   assert.ok(
     !h.els.screen.innerHTML.includes('class="alert'),
@@ -1921,7 +2020,7 @@ test('Step navigation (Next, Back, Review export, stepper) cleanly dismisses act
 
   // 1. Navigating Next (Files -> Repair) immediately dismisses the upload toast
   h.clickBtn({ 'data-step': '1' });
-  assert.ok(h.els.screen.innerHTML.includes('Review repairs'));
+  assert.ok(h.els.screen.innerHTML.includes('id="stepHeading">Repair</h1>'));
   assertToastHidden('after clicking Next from Files to Repair');
 
   // 2. Apply all fixes on Repair -> immediately click Next (Trim & Join) dismisses toast
@@ -1957,7 +2056,7 @@ test('Step navigation (Next, Back, Review export, stepper) cleanly dismisses act
   h.clickBtn({ id: 'resetTrim' });
   assertToastVisible('Trim & Join reset', 'after resetting Trim & Join');
   h.clickBtn({ 'data-step': '1' });
-  assert.ok(h.els.screen.innerHTML.includes('Review repairs'));
+  assert.ok(h.els.screen.innerHTML.includes('id="stepHeading">Repair</h1>'));
   assertToastHidden('after clicking Back from Trim & Join to Repair');
 
   // 6. Files step: delete one file -> quickly click Review repairs -> Trim & Join -> Review export
@@ -2015,4 +2114,53 @@ test('Step navigation (Next, Back, Review export, stepper) cleanly dismisses act
   assertToastVisible('Trim & Join reset', 'subsequent toast after navigation');
   h.flushToastTimers();
   assertToastHidden('after subsequent toast expires normally');
+});
+
+test('Files keeps loaded profiles visible and associates each import and repair profile with its filename', async () => {
+  const h = createDomHarness();
+  const fit = fs.readFileSync(
+    path.join(repoRoot, 'specs/fit/sdk/examples/Activity.fit'),
+  );
+  const add = (...names) => {
+    h.els.fileInput.files = names.map((name) => h.makeMockFile(name, fit));
+    h.els.fileInput.dispatch('change', { target: h.els.fileInput });
+  };
+  const waitForFiles = async (count) => {
+    const ready = () =>
+      h.els.screen.innerHTML.includes(`data-remove="${count - 1}"`);
+    for (let i = 0; i < 80 && !ready(); i++)
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    assert.ok(ready());
+  };
+  add('first.fit');
+  await waitForFiles(1);
+  const profile = /<svg class="file-profile"[^]*?<\/svg>/;
+  const first = h.els.screen.innerHTML.match(profile)?.[0];
+  assert.ok(first);
+  const batch = ['second.fit', 'third.fit', 'fourth.fit'];
+  add(...batch);
+  const loading = h.els.screen.innerHTML;
+  assert.ok(loading.includes(first));
+  const imports = loading.split('class="import-row"').slice(1);
+  assert.equal(imports.length, batch.length);
+  imports.forEach((row, i) => {
+    assert.ok(row.includes(`<strong>${batch[i]}</strong>`));
+    assert.ok(row.includes(`<progress aria-label="Reading ${batch[i]}"`));
+  });
+  await waitForFiles(4);
+  assert.ok(h.els.screen.innerHTML.includes(first));
+  assert.doesNotMatch(h.els.screen.innerHTML, /<progress/);
+  for (const step of ['0', '1']) {
+    h.clickBtn({ 'data-step': step });
+    const html = h.els.screen.innerHTML;
+    assert.doesNotMatch(html, /class="ribbon"/);
+    const rows = html
+      .split(step === '0' ? 'class="row"' : 'class="repair-group-head"')
+      .slice(1);
+    assert.equal(rows.length, 4);
+    rows.forEach((row, i) => {
+      assert.ok(row.includes(`<strong>${['first.fit', ...batch][i]}</strong>`));
+      assert.ok(row.match(profile)?.[0].includes(`id="profile-file-${i + 1}"`));
+    });
+  }
 });

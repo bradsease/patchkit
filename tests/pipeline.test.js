@@ -2622,3 +2622,47 @@ test('computePipeline applies sanitized customBaseName, updates extensions acros
   // ZIP filename remains automatic
   assert.equal(multi.zipFilename, 'long-ride_activities.zip');
 });
+
+test('appending a recording reuses earlier profiles and changing repairs invalidates only the affected file', () => {
+  const load = (id) => {
+    const raw = parseGpx(
+      makeGpx({ duplicateAt: [4], spikeAt: 15 }),
+      id + '.gpx',
+      id,
+    );
+    return { raw, issues: detectIssues(raw) };
+  };
+  const a = load('a'),
+    b = load('b');
+  const input = {
+    loadedFiles: [a],
+    selectedRepairIds: new Set(),
+    disabledStreams: new Set(),
+    activities: [],
+    exportFormat: 'GPX',
+  };
+  const first = computePipeline(input);
+  assert.ok(first.fileElevationProfiles.a);
+  input.loadedFiles.push(b);
+  const both = computePipeline({ ...input, previous: first });
+  assert.equal(both.files[0], first.files[0]);
+  assert.equal(both.fileElevationProfiles.a, first.fileElevationProfiles.a);
+
+  let previous = both;
+  for (const type of ['jump', 'repeat']) {
+    const fix = a.issues.find((issue) => issue.type === type);
+    assert.ok(fix);
+    input.selectedRepairIds = new Set([fix.id]);
+    const next = computePipeline({ ...input, previous });
+    assert.notEqual(
+      next.fileElevationProfiles.a,
+      previous.fileElevationProfiles.a,
+    );
+    assert.equal(
+      next.fileElevationProfiles.b,
+      previous.fileElevationProfiles.b,
+    );
+    assert.deepEqual(next, computePipeline(input));
+    previous = next;
+  }
+});

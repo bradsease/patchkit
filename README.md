@@ -22,5 +22,5 @@ Open [index.html](index.html) directly in a browser, or serve the repository roo
 - Run strict quality checks (typecheck, ESLint rejecting type/non-null/definite-assignment assertions, Prettier, rustfmt, and Clippy): `npm run typecheck && npm run lint && npm run format:check && cargo fmt --manifest-path wasm-parsers/Cargo.toml --check && cargo clippy --manifest-path wasm-parsers/Cargo.toml --all-targets -- -D warnings`
 - Run the automated test suite: `npm test` (and `cargo test --manifest-path wasm-parsers/Cargo.toml` for Rust unit tests)
 - Curated, attributed automated test fixtures (`FIT`, `GPX`, `TCX`): [tests/fixtures/ATTRIBUTION.md](tests/fixtures/ATTRIBUTION.md) (local private or large recordings can stay in the gitignored `data/` folder and be smoke-tested with `npm run test:local-data`)
-- Design study archive: [design/mockups.html](design/mockups.html)
+- [Contour design study](design/minimal-motion-mockups.html#dir=contour&theme=light) · [Earlier studies](design/mockups.html)
 - Product specification: [SPEC.md](SPEC.md) · Design specification: [DESIGN.md](DESIGN.md)

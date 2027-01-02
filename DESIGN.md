@@ -1,8 +1,6 @@
 # Patch Kit design
 
-**Field guide** is the selected design for Patch Kit v1. The [product spec](SPEC.md) defines behavior. This document describes the interface and identifies the decisions still open.
-
-Open [the interactive study](design/mockups.html) to see the empty Files step. The scenario menu, simulated files and alternate designs are review tools only.
+**Contour** is the design for Patch Kit. The [product spec](SPEC.md) defines behavior. Open the [Contour study in light mode](design/minimal-motion-mockups.html#dir=contour&theme=light) for the visual reference. Its sample data and design controls belong to the study. The editor supports multiple output activities and independent sections beyond the study’s single output.
 
 ## Design intent
 
@@ -12,34 +10,36 @@ Show one step at a time. Keep the four step names visible so someone who only wa
 
 ## Layout and appearance
 
-- Center the editor in a column up to 840 px wide. Place the mountain mark and name on the left, with the unit selector and light/dark control on the right.
-- Connect the four numbered steps with a fine line. Use a filled circle for the current step and a check for a completed step. A check means the step has been visited and completed. File health is shown separately.
-- Use one raised panel with a 14 px corner radius. Give the heading a short summary and a decorative mountain illustration. Keep the illustration outside the text area and hide it from screen readers. Reserve the area below for controls, then place Back and the primary action at opposite ends of the footer.
-- Use Georgia with a serif fallback for the name and main heading. Use the system sans serif for controls and explanations. Use tabular digits so changing distances stay aligned.
-- At phone widths, stack each step number above its label, reduce panel padding from 24 to 16 px, and move the data controls from three columns to two. Let long filenames wrap. Preserve the unit selector, theme control and local processing message.
+- Center the editor in a column up to 840 px wide. Place the mountain mark and name on the left, with the unit selector and light/dark toggle on the right. Start in light mode and remember explicit theme choices locally.
+- Connect the four numbered steps with a dotted route. Fill the path up to the current step and move the marker along the route on navigation. Keep file health separate from step progress.
+- Use an opaque panel with a 26 px corner radius over static contour lines. Keep the background and panel still when changing steps to limit rendering work on phones. Lead with the step number and name, heading and summary. Keep Back and the primary action at opposite ends of the footer.
+- Place a profile under each filename in Files and Repair. Use a level bar when elevation is unavailable and dim unused sections. Highlight each retained span once, even when multiple activities use it. Keep Trim & Join focused on the individual coverage bars and interactive graphs.
+- Use the system sans serif with tabular digits, plus monospace for step numbers, format tags, distances and graph labels.
+- On phones, stack step numbers above labels, reduce panel padding, let filenames wrap and move the data controls from three columns to two. Keep all editing controls and the local processing message available.
+- Animate the route marker and heading on navigation. In Trim & Join, stagger the summary and Reset together, input files, nearby activity cards, add button, data controls and footer. Keep the last delay below 300 ms and leave the groups still during edits. On the other steps, stagger the first two items. Reveal newly imported profiles once. Keep motion brief and respect reduced motion preferences. Skip the full-screen theme reveal on phones and touch devices.
 
-| Role                   | Light     | Dark      |
-| ---------------------- | --------- | --------- |
-| Page                   | `#F6F4EC` | `#11221E` |
-| Panel                  | `#FFFEF9` | `#1A2E28` |
-| Text                   | `#192F29` | `#F7F7ED` |
-| Secondary text         | `#54665F` | `#B2C6BC` |
-| Primary action         | `#12634E` | `#92E1B8` |
-| Text on primary action | `#FFFFFF` | `#0D3024` |
-| Warning text           | `#925017` | `#FFCB88` |
-| Warning background     | `#FFF0D9` | `#473322` |
+| Role                   | Light                  | Dark                   |
+| ---------------------- | ---------------------- | ---------------------- |
+| Page                   | `#F4F2EE`              | `#0F1017`              |
+| Panel                  | `#FBFAF9`              | `#1A1B21`              |
+| Text                   | `#1C1B22`              | `#ECEBF2`              |
+| Secondary text         | `#66636E`              | `#9A97AA`              |
+| Primary gradient       | `#D9582B` to `#EC9440` | `#FF9257` to `#FFC46B` |
+| Text on primary action | `#FFFFFF`              | `#2A1206`              |
+| Success                | `#1F7A5C`              | `#86D4AE`              |
+| Warning                | `#A4540C`              | `#FFC27A`              |
 
 ## The four steps
 
 ### 1. Files
 
-Start with an empty drop area and a **Choose files** button. Show FIT, GPX and TCX beside the action. Enable the later steps once a usable file is available. Show progress while reading a large file. Report rejected files by name with a reason and a next action. Leave accepted files in place.
+Start with an empty drop area and a **Choose files** button. Show FIT, GPX and TCX above the action. Keep **Review repairs** disabled while the list is empty. Enable the later steps once a usable file is available. Show progress below each incoming filename for large imports and batches. Keep existing files visible. Report rejected files by name with a reason and a next action. Leave accepted files in place.
 
-After import, summarize the count and combined distance. Each row shows format, filename, distance, duration, health and a remove button. Keep the loading order and show the pause between each pair of recordings. Explain that multiple files will become one activity on export. Removing a file recalculates the summaries and gaps.
+After import, summarize the count and combined distance. Each row shows format, filename, distance, duration and a remove button. Keep the loading order and show the pause between each pair of recordings. Explain how Trim & Join can combine files or split them into separate activities. Show an issue count only while issues remain. Confirm healthy recordings in the Repair step. Removing a file recalculates the summaries and gaps.
 
 ### 2. Repair
 
-Group findings by file. For each finding, give the proposed action, its effect and an individual switch. Offer **Apply all fixes**. Proposed default for review is to leave fixes off until selected. If nothing needs attention, say so and offer a direct path to Export.
+Group findings by file. For each finding, give the proposed action, its effect and an individual switch. Offer **Apply all fixes**. Leave optional fixes off until selected. Show required repairs as checked and locked. If nothing needs attention, say so and offer a direct path to Export.
 
 | Finding                         | Example wording                                                  |
 | ------------------------------- | ---------------------------------------------------------------- |
@@ -59,28 +59,22 @@ When two sections inside the same Activity overlap in time, shade the overlappin
 
 ### 4. Export
 
-Use a single-choice list for FIT, TCX and GPX. Start with the first input format. Explain each choice in plain English and show the generated filename(s), approximate size, kept distance, applied fixes and included data before download. Each exported activity row includes an inline edit button to rename its base name while showing and preserving the fixed format extension; the multi-activity `.zip` archive filename stays automatic. When exporting a single activity, download the file directly; when exporting multiple activities, list each output activity (with individual download buttons) and bundle all of them into a single client-side `.zip` archive via **Download all (.zip)**.
+Use a three-part radio control for FIT, TCX and GPX. Start with the first input format. Explain the selected format below the control. Show only the filename, approximate size and distance on each activity card. Show any applied fix count in the step summary. Each exported activity row includes an inline edit button to rename its base name while showing and preserving the fixed format extension; the multi-activity `.zip` archive filename stays automatic. When exporting a single activity, download the file directly; when exporting multiple activities, list each output activity (with individual download buttons) and bundle all of them into a single client-side `.zip` archive via **Download all (.zip)**.
 
-Compare the enabled data with what the selected exporter can actually preserve. If anything would be lost, name it beside the summary. Never warn about a stream the user intentionally removed. Offer a secondary **Start over** button alongside the primary download action to clear loaded files and edits and return to the empty Files step.
+Show any data-loss warnings below the output list. Never warn about a stream the user intentionally removed. Keep **Back**, **Start over** and **Download** on one row, with **Start over** beside the download action and separated from **Back**. Starting over clears loaded files and edits and returns to the empty Files step.
 
 ## Recovery and accessibility
 
 - Mark indoor activities as having no GPS data. Omit unavailable measurements and irrelevant repairs. With missing timestamps, explain which time-based operations are unavailable and keep supported actions usable.
 - If recordings overlap or arrive out of order, identify the affected files and explain the timing conflict before export. Keep the queue editable.
 - Support keyboard operation for file selection, navigation, switches, trim handles, numeric fields and download. Give remove buttons the filename as part of their accessible name. Pair colors with labels or icons, show focus in both themes and announce changes in a status region.
-- Use brief, non-blocking feedback for successful actions. Keep errors and data-loss warnings visible until resolved. Move focus to the confirmation when it appears and return it to Download on cancellation.
+- Use brief, non-blocking feedback for successful actions. Keep errors and data-loss warnings visible until resolved. Move focus to the new heading when navigating between steps.
 - Bundle artwork and other assets locally. No external requests during file handling, including requests for fonts, analytics or maps.
-
-## Decisions still open
-
-- Minimum retained range. The mockup uses 100 m for illustration. Determine a usable lower bound for short activities and recordings with little or no distance.
-- Timing conflicts. The study asks users to remove a conflicting file. Decide how much editing to allow before blocking an invalid merge.
-- Elevation display. The combined distance scale is required. The profile is an optional enhancement to that scale.
 
 ## Review checks
 
 1. Load a valid file and a corrupt one. Verify that the valid file stays usable and the error names the rejected file.
 2. Select and undo a GPS repair. Check the same distance change in Files, Trim & Join and Export.
-3. Trim across a file boundary. Switch to miles and back. Verify the cut positions and paused time are unchanged.
-4. Choose a format that drops a selected stream. Cancel the warning, deselect that stream, then verify that the same warning disappears.
+3. Split one file into two activities and trim each section. Switch to miles and back. Verify that the profiles, cut positions and paused time are unchanged.
+4. Choose a format that drops a selected stream. Return to Trim & Join, deselect that stream and verify that the warning disappears on Export.
 5. Repeat with an indoor recording, a narrow screen, both themes and keyboard-only input.

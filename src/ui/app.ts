@@ -1,4 +1,4 @@
-// Patch Kit UI Controller — Field guide workflow (Files -> Repair -> Trim & Join -> Export)
+// Patch Kit UI Controller — Contour workflow (Files -> Repair -> Trim & Join -> Export)
 // Zero network requests; all file reading, inspection, repair, trimming, merging, and export run locally.
 
 import {
@@ -33,8 +33,18 @@ import {
   type LoadedFileEntry,
   type OutputActivityResult,
   type PipelineResult,
+  type RepairedFileEntry,
 } from '../engine/pipeline.ts';
-import { brandMark, icon, mountainsIllustration } from './icons.ts';
+import { brandMark, icon } from './icons.ts';
+import {
+  animateStep,
+  contourBackground,
+  captureControls,
+  popControl,
+  revealNewProfiles,
+  revealTheme,
+  routeLine,
+} from './contour.ts';
 
 const STEPS: readonly string[] = ['Files', 'Repair', 'Trim & Join', 'Export'];
 const EXPORT_FORMATS: readonly ActivityFormat[] = ['FIT', 'TCX', 'GPX'];
@@ -47,9 +57,14 @@ const ACTIVITY_COLORS: readonly string[] = [
 type TrimSide = 'start' | 'end';
 type OverlapResolveMode = 'trimA' | 'trimB' | 'mid';
 
-interface LoadingState {
+interface ImportRow {
   filename: string;
   percent: number;
+  status: string;
+}
+
+interface LoadingState {
+  rows: ImportRow[];
   controller: AbortController;
 }
 
@@ -265,17 +280,16 @@ export function initApp(): void {
   let deferBlurRender = false;
   let needsDeferredRender = false;
 
-  // Read saved theme preference (purely localStorage, zero network)
+  const contours = document.getElementById('contours');
+  if (contours) contours.innerHTML = contourBackground();
+  // The previous theme also saved automatic system preferences. Only remember
+  // an explicit selection made in Contour, which starts in light mode.
+  const themeKey = 'patchkit-contour-theme';
   let savedDark = false;
   try {
-    const stored = window.localStorage?.getItem('patchkit-theme');
-    if (stored === 'dark') savedDark = true;
-    else if (stored === 'light') savedDark = false;
-    else if (window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
-      savedDark = true;
-    }
+    savedDark = window.localStorage?.getItem(themeKey) === 'dark';
   } catch {
-    // Ignore storage access errors in restricted contexts
+    // Storage can be unavailable for local files.
   }
 
   const initialLoadedFiles: LoadedFileEntry[] = [];
@@ -320,14 +334,21 @@ export function initApp(): void {
       'data-theme',
       state.dark ? 'dark' : 'light',
     );
-    try {
-      window.localStorage?.setItem(
-        'patchkit-theme',
-        state.dark ? 'dark' : 'light',
-      );
-    } catch {
-      // Ignore storage access errors in restricted contexts
-    }
+  }
+
+  function toggleTheme(button: HTMLElement): void {
+    revealTheme(button, () => {
+      state.dark = !state.dark;
+      try {
+        window.localStorage?.setItem(themeKey, state.dark ? 'dark' : 'light');
+      } catch {
+        // The toggle still works for this session.
+      }
+      applyTheme();
+      render('#themeToggle');
+      popControl(screen.querySelector('#themeToggle svg'));
+      announce(`Switched to ${state.dark ? 'dark' : 'light'} mode`);
+    });
   }
 
   function resetActivitiesToDefault(): void {
@@ -335,18 +356,13 @@ export function initApp(): void {
       state.activities = [];
       return;
     }
-    const basePipe = computePipeline({
-      loadedFiles: state.loadedFiles,
-      selectedRepairIds: state.selectedRepairIds,
-      disabledStreams: state.disabledStreams,
-      activities: [],
-      exportFormat: state.exportFormat,
-    });
-    const slices: MutableSlice[] = basePipe.files.map((entry) => ({
+    // The pipeline clamps an open end to the repaired distance. This avoids
+    // first computing every repair and elevation profile just to get lengths.
+    const slices: MutableSlice[] = state.loadedFiles.map(({ raw }) => ({
       id: makeSliceId(),
-      fileId: entry.id,
+      fileId: raw.id,
       trimStart: 0,
-      trimEnd: entry.repaired.totalDistance,
+      trimEnd: Infinity,
     }));
     state.activities = [{ id: makeActivityId(), slices }];
   }
@@ -376,6 +392,7 @@ export function initApp(): void {
 
     // First pass to know updated repaired totals
     let nextPipeline = computePipeline({
+      previous: state.pipeline,
       loadedFiles: state.loadedFiles,
       selectedRepairIds: state.selectedRepairIds,
       disabledStreams: state.disabledStreams,
@@ -409,6 +426,7 @@ export function initApp(): void {
 
     if (adjusted) {
       nextPipeline = computePipeline({
+        previous: nextPipeline,
         loadedFiles: state.loadedFiles,
         selectedRepairIds: state.selectedRepairIds,
         disabledStreams: state.disabledStreams,
@@ -473,6 +491,7 @@ export function initApp(): void {
       ${brandMark()}
       <div class="tools">
         <div class="units" role="group" aria-label="Distance units">
+          <span class="thumb" aria-hidden="true" style="transform:translateX(${state.imperial ? 100 : 0}%)"></span>
           <button type="button" data-unit="metric" aria-pressed="${!state.imperial}">km</button>
           <button type="button" data-unit="imperial" aria-pressed="${state.imperial}">mi</button>
         </div>
@@ -486,18 +505,17 @@ export function initApp(): void {
   function renderStepper(): string {
     const hasFiles = state.loadedFiles.length > 0 && state.loading === null;
     const hasExportable = state.pipeline.nonEmptyActivities.length > 0;
-    return `<nav class="steps" aria-label="Activity editor">${STEPS.map(
+    return `<nav class="steps" aria-label="Activity editor">${routeLine(state.step)}${STEPS.map(
       (name, idx) => {
         const isCurrent = idx === state.step;
         const isDone = hasFiles && !isCurrent && state.visitedSteps.has(idx);
         const disabled =
           (idx > 0 && !hasFiles) || (idx === 3 && !hasExportable);
         return `<button type="button" data-step="${idx}" class="step ${isDone ? 'done' : ''}" ${isCurrent ? 'aria-current="step"' : ''} ${disabled ? 'disabled' : ''}>
-        <i>${isDone ? icon('check', 15) : idx + 1}</i>
-        <span>${name}</span>
+        <span><em aria-hidden="true">0${idx + 1}</em>${name}</span>${isDone ? '<span class="sr-only"> (visited)</span>' : ''}
       </button>`;
       },
-    ).join('<span class="wire" aria-hidden="true"></span>')}</nav>`;
+    ).join('')}</nav>`;
   }
 
   function renderHero(): string {
@@ -505,8 +523,8 @@ export function initApp(): void {
     const count = state.loadedFiles.length;
     const outCount = p.nonEmptyActivities.length;
     const titles = [
-      count > 0 ? 'Activity files' : 'Add an activity',
-      'Review repairs',
+      count > 0 ? 'Activity files' : 'Add activity files',
+      'Repair',
       'Trim & join',
       outCount > 1 ? 'Export activities' : 'Export activity',
     ];
@@ -516,22 +534,24 @@ export function initApp(): void {
       desc =
         count > 0
           ? `${plural(count, 'file')} · ${formatDistance(p.totalDistance, state.imperial)}`
-          : 'Repair, trim and convert activity files in your browser.';
+          : 'Repair, trim, join and convert — all on this device.';
     } else if (state.step === 1) {
       desc =
         p.allIssues.length > 0
           ? `${p.selectedFixCount} of ${plural(p.allIssues.length, 'fix', 'fixes')} selected`
           : 'Your activity is ready for export.';
     } else if (state.step === 2) {
-      desc = `${plural(count, 'input file')} → ${plural(outCount, 'output activity', 'output activities')} · ${formatDistance(p.keptDistance, state.imperial)} kept`;
+      desc = `${plural(count, 'input file')} → ${plural(outCount, 'output activity', 'output activities')}`;
     } else {
-      desc = `${plural(count, 'file')} → ${plural(outCount, 'activity', 'activities')} · ${formatDistance(p.exportDistance, state.imperial)}`;
+      desc = `${plural(count, 'file')} → ${plural(outCount, 'activity', 'activities')}`;
+      if (p.selectedFixCount)
+        desc += ` · ${plural(p.selectedFixCount, 'fix', 'fixes')} applied`;
     }
 
     return `<header class="hero">
-      ${mountainsIllustration()}
+      <div class="eyebrow">0${state.step + 1} — ${STEPS[state.step]}</div>
       <h1 tabindex="-1" id="stepHeading">${titles[state.step]}</h1>
-      <p data-hero-desc>${escapeHtml(desc)}</p>
+      <p>${escapeHtml(desc)}</p>
     </header>`;
   }
 
@@ -544,19 +564,43 @@ export function initApp(): void {
     </div>`;
   }
 
-  function renderFilesStep(): string {
-    if (state.loading !== null) {
-      const pct = state.loading.percent;
-      return `<div class="drop" aria-busy="true">
-        <h2>Reading ${escapeHtml(state.loading.filename)}…</h2>
-        <progress aria-label="Reading file" value="${pct}" max="100"></progress>
-        <p>${pct}% · Checking activity data on this device</p>
-        <button type="button" id="cancelLoad" class="btn">Cancel</button>
-      </div>`;
-    }
+  function issueBadge(entry: RepairedFileEntry): string {
+    const left = entry.remainingIssues.length;
+    return left > 0
+      ? `<span class="badge warn">${icon('alert', 13)}${plural(left, 'issue')}</span>`
+      : '';
+  }
 
+  function renderImports(loading: LoadingState): string {
+    const rows = loading.rows
+      .map(
+        (row, index) => `
+      <div class="import-row" data-import="${index}">
+        <strong>${escapeHtml(row.filename)}</strong>
+        <p>${escapeHtml(row.status)}</p>
+        <progress aria-label="Reading ${escapeHtml(row.filename)}" value="${row.percent}" max="100"></progress>
+      </div>`,
+      )
+      .join('');
+    return `<div aria-busy="true">${rows}
+      <button type="button" id="cancelLoad" class="btn sm">Cancel</button>
+    </div>`;
+  }
+
+  function updateImport(index: number, percent: number, status: string): void {
+    const row = state.loading?.rows[index];
+    if (!row) return;
+    row.percent = percent;
+    row.status = status;
+    const target = screen.querySelector(`[data-import="${index}"]`);
+    const bar = target?.querySelector('progress');
+    const label = target?.querySelector('p');
+    if (bar) bar.value = percent;
+    if (label) label.textContent = status;
+  }
+
+  function renderFileNotices(): string {
     const p = state.pipeline;
-    const hasFiles = p.files.length > 0;
     const errorHtml = state.errors
       .map((msg, i) => renderAlert(msg, i))
       .join('');
@@ -567,10 +611,16 @@ export function initApp(): void {
       )
       .join('');
 
-    const rowsHtml = p.files
-      .map((entry, idx) => {
+    return errorHtml + conflictHtml;
+  }
+
+  function renderFileRows(start = 0): string {
+    const p = state.pipeline;
+    return p.files
+      .slice(start)
+      .map((entry, offset) => {
+        const idx = start + offset;
         const rep = entry.repaired;
-        const leftCount = entry.remainingIssues.length;
         const pair = idx > 0 ? p.pairs[idx - 1] : null;
         const isConflict =
           pair !== null &&
@@ -594,19 +644,23 @@ export function initApp(): void {
           <span class="type" aria-hidden="true">${escapeHtml(rep.format)}</span>
           <div class="grow">
             <strong>${escapeHtml(rep.filename)}</strong>
-            <p>${escapeHtml(rep.format)} · ${escapeHtml(distText)} · ${escapeHtml(durationText)}</p>
+            <p>${escapeHtml(rep.format)} · <span class="mono">${escapeHtml(distText)}</span> · ${escapeHtml(durationText)}</p>
             ${notes.map((n) => `<p>${escapeHtml(n)}</p>`).join('')}
+            ${renderFileProfile(entry)}
           </div>
-          <span class="badge ${leftCount > 0 ? 'warn' : ''}">
-            ${leftCount > 0 ? `${icon('alert', 14)}${plural(leftCount, 'issue')}` : `${icon('check', 14)}Ready`}
-          </span>
+          ${issueBadge(entry)}
           <button type="button" data-remove="${idx}" class="icon" aria-label="Remove ${escapeHtml(rep.filename)}">
             ${icon('close', 16)}
           </button>
         </div>`;
       })
       .join('');
+  }
 
+  function renderFileActions(): string {
+    if (state.loading) return renderImports(state.loading);
+    const p = state.pipeline;
+    const hasFiles = p.files.length > 0;
     let joinBanner = '';
     if (p.files.length > 1) {
       const pauseLabels = p.pairs
@@ -621,30 +675,57 @@ export function initApp(): void {
       joinBanner = `<p class="join">${icon('join', 17)}<span>${plural(p.files.length, 'file')} can be independently trimmed, joined, or split into separate activities in Trim &amp; Join.${escapeHtml(pauseNote)}</span></p>`;
     }
 
-    const dropHtml = `<div class="drop ${hasFiles ? 'more' : ''}" id="dropZone">
-      ${hasFiles ? '' : `<div class="art">${icon('upload', 27)}</div><h2>Drop activity files here</h2>`}
-      <p class="muted small">${hasFiles ? 'Drop more files here or browse' : 'FIT, GPX or TCX · One or more files'}</p>
-      <button type="button" id="chooseFiles" class="btn ${hasFiles ? '' : 'primary'}">${icon('plus', 17)}${hasFiles ? 'Add files' : 'Choose files'}</button>
+    const dropHtml = `<div id="dropZone">
+      <button type="button" id="chooseFiles" class="drop ${hasFiles ? 'more' : ''}">
+        ${
+          hasFiles
+            ? `${icon('plus', 17)}<span>Drop more files or <strong>browse</strong></span>`
+            : `<span class="art">${icon('upload', 26)}</span>
+          <strong>Drop FIT, GPX or TCX files here</strong>
+          <span class="btn primary">${icon('plus', 16)}Choose files</span>`
+        }
+      </button>
     </div>`;
 
-    return `${errorHtml}${conflictHtml}${rowsHtml}${joinBanner}${dropHtml}`;
+    return joinBanner + dropHtml;
+  }
+
+  function renderFilesStep(): string {
+    return `<div class="file-notices">${renderFileNotices()}</div>
+      <div class="file-list">${renderFileRows()}</div>
+      <div class="file-actions">${renderFileActions()}</div>`;
+  }
+
+  // Imports append to the queue. Leave the existing rows and their SVGs in
+  // place, including when a batch is cancelled or contains rejected files.
+  function refreshImport(): void {
+    const list = screen.querySelector('.file-list');
+    const notices = screen.querySelector('.file-notices');
+    const actions = screen.querySelector('.file-actions');
+    if (state.step !== 0 || !list || !notices || !actions) {
+      render();
+      return;
+    }
+    const count = list.querySelectorAll('[data-remove]').length;
+    list.insertAdjacentHTML('beforeend', renderFileRows(count));
+    if (count < state.pipeline.files.length) revealNewProfiles(list, count);
+    notices.innerHTML = renderFileNotices();
+    actions.innerHTML = renderFileActions();
+    const nav = screen.querySelector('.steps');
+    const hero = screen.querySelector('.hero');
+    if (nav) nav.outerHTML = renderStepper();
+    if (hero) hero.outerHTML = renderHero();
+    screen.querySelector('.foot')?.remove();
+    screen
+      .querySelector('.panel')
+      ?.insertAdjacentHTML('beforeend', renderFooter());
   }
 
   function renderRepairStep(): string {
     const p = state.pipeline;
-    if (p.allIssues.length === 0) {
-      return `<div class="clean-wrap">
-        <div class="clean">${icon('check', 18)}<span>No issues found. You can export this activity as it is.</span></div>
-        <div class="flex wrap">
-          <button type="button" class="btn" data-step="3">Go straight to Export ${icon('next', 15)}</button>
-        </div>
-      </div>`;
-    }
-
     const allSelected = p.selectedFixCount === p.allIssues.length;
 
     const groupsHtml = p.files
-      .filter((entry) => entry.issues.length > 0)
       .map((entry) => {
         const itemsHtml = entry.issues
           .map((iss) => {
@@ -652,31 +733,50 @@ export function initApp(): void {
             const checked = required || state.selectedRepairIds.has(iss.id);
             const desc = iss.describe(state.imperial);
             return `<div class="row repair${required ? ' locked' : ''}" data-repair-row="${escapeHtml(iss.id)}">
-              <span class="tile">${icon(iss.type, 21)}</span>
               <div class="grow">
                 <strong>${escapeHtml(iss.title)}</strong>
                 <p>${escapeHtml(desc)}</p>
               </div>
-              <button type="button" class="switch" role="switch" aria-label="${escapeHtml(iss.title)} for ${escapeHtml(entry.raw.filename)}" aria-checked="${checked}" data-fix="${escapeHtml(iss.id)}"${required ? ' disabled' : ''}></button>
+              <button type="button" class="switch" role="switch" aria-label="${escapeHtml(iss.title)} for ${escapeHtml(entry.raw.filename)}" aria-checked="${checked}" data-fix="${escapeHtml(iss.id)}"${required ? ' disabled' : ''}><span></span></button>
             </div>`;
           })
           .join('');
 
         return `<div class="repair-group">
-          <div class="repair-group-head">${escapeHtml(entry.raw.filename)} · ${escapeHtml(entry.raw.format)}</div>
-          ${itemsHtml}
+          <div class="repair-group-head">
+            <span class="type">${entry.raw.format}</span>
+            <div class="grow">
+              <strong>${escapeHtml(entry.raw.filename)}</strong>
+              ${renderFileProfile(entry)}
+            </div>
+            ${issueBadge(entry)}
+          </div>
+          ${itemsHtml || `<p class="clean">${icon('check', 15)}No issues found. This recording looks healthy.</p>`}
         </div>`;
       })
       .join('');
 
-    return `<div class="flex between wrap">
-        <h2>${plural(p.allIssues.length, 'issue')} found</h2>
-        <button type="button" class="btn" id="applyAllFixes" ${allSelected ? 'disabled' : ''}>
+    if (p.allIssues.length === 0) {
+      return `${groupsHtml}<button type="button" class="btn sm" data-step="3" ${p.nonEmptyActivities.length ? '' : 'disabled'}>Go straight to Export ${icon('next', 15)}</button>`;
+    }
+    return `${groupsHtml}
+      <div class="flex between wrap">
+        <button type="button" class="btn sm" id="applyAllFixes" ${allSelected ? 'disabled' : ''}>
           ${icon('check', 16)} Apply all fixes
         </button>
-      </div>
-      ${groupsHtml}
-      <div class="join">${icon('check', 17)}<span>${plural(p.selectedFixCount, 'fix', 'fixes')} selected · ${formatDistance(p.totalDistance, state.imperial)} after repairs</span></div>`;
+        <span class="small muted">${formatDistance(p.totalDistance, state.imperial)} after repairs</span>
+      </div>`;
+  }
+
+  const profileWidth = 600;
+
+  function profileBounds(slice: ComputedSlice) {
+    const scale =
+      slice.totalDistance > 0 ? profileWidth / slice.totalDistance : 0;
+    return {
+      x: (slice.trimStart * scale).toFixed(3),
+      width: (scale ? slice.keptDistance * scale : profileWidth).toFixed(3),
+    };
   }
 
   function renderProfileSvg(
@@ -685,18 +785,46 @@ export function initApp(): void {
     gradId: string,
   ): string {
     if (prof === null || prof.samples.length < 2) {
-      return `<rect x="0" y="46" width="600" height="9" rx="4" fill="${colorVar}"/>`;
+      return `<rect x="0" y="46" width="${profileWidth}" height="9" rx="4" fill="${colorVar}"/>`;
     }
     const range = Math.max(1, prof.maxEle - prof.minEle);
     const coords = prof.samples.map((s) => {
-      const x = s.x * 600;
+      const x = s.x * profileWidth;
       const y = 86 - ((s.ele - prof.minEle) / range) * 70;
       return `${x.toFixed(1)} ${y.toFixed(1)}`;
     });
     const line = `M${coords.join('L')}`;
-    return `<defs><linearGradient x1="0" x2="0" y1="0" y2="1" id="${escapeHtml(gradId)}"><stop stop-color="${colorVar}" stop-opacity=".38"/><stop offset="1" stop-color="${colorVar}" stop-opacity=".07"/></linearGradient></defs>
+    return `<defs><linearGradient x1="0" x2="0" y1="0" y2="1" id="${escapeHtml(gradId)}"><stop stop-color="${colorVar}" stop-opacity=".28"/><stop offset="1" stop-color="${colorVar}" stop-opacity="0"/></linearGradient></defs>
       <path d="${line} V100H0Z" fill="url(#${escapeHtml(gradId)})"/>
-      <path d="${line}" stroke="${colorVar}" fill="none" stroke-width="1.9" vector-effect="non-scaling-stroke"/>`;
+      <path d="${line}" stroke="${colorVar}" fill="none" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+  }
+
+  // Clip the bright trace to the union of all retained sections for each
+  // source. Reused or overlapping ranges should only be highlighted once.
+  function renderFileProfile({ id }: RepairedFileEntry): string {
+    const p = state.pipeline;
+    const profile = p.fileElevationProfiles[id];
+    const ranges: string[] = [];
+    for (const activity of p.activities) {
+      for (const slice of activity.slices) {
+        if (slice.fileId !== id) continue;
+        const { x, width } = profileBounds(slice);
+        ranges.push(
+          `<rect data-profile-slice="${escapeHtml(slice.id)}" x="${x}" width="${width}" height="100"/>`,
+        );
+      }
+    }
+    const viewBox = profile
+      ? `0 0 ${profileWidth} 100`
+      : `0 43 ${profileWidth} 15`;
+    return `<svg class="file-profile${profile ? '' : ' flat'}" aria-hidden="true" viewBox="${viewBox}" preserveAspectRatio="none">
+      <defs>
+        <clipPath id="kept-${id}">${ranges.join('')}</clipPath>
+        <g id="profile-${id}">${renderProfileSvg(profile, 'var(--a)', `profile-grad-${id}`)}</g>
+      </defs>
+      <use href="#profile-${id}" opacity=".22"/>
+      <use href="#profile-${id}" clip-path="url(#kept-${id})"/>
+    </svg>`;
   }
 
   function renderInputFilesPool(p: PipelineResult): string {
@@ -811,7 +939,7 @@ export function initApp(): void {
         sl.fileEndTime !== null ? ` (${formatClockTime(sl.fileEndTime)})` : '';
 
       bodyHtml = `<div class="graph slice-graph" data-trim-graph="true" data-activity-id="${escapeHtml(act.id)}" data-slice-id="${escapeHtml(sl.id)}" style="--clip-color:${color}">
-          <svg class="trace" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="${sl.elevationProfile !== null ? `Elevation profile for ${escapeHtml(sl.filename)}` : `Recorded distance for ${escapeHtml(sl.filename)}`}">
+          <svg class="trace" viewBox="0 0 ${profileWidth} 100" preserveAspectRatio="none" role="img" aria-label="${sl.elevationProfile !== null ? `Elevation profile for ${escapeHtml(sl.filename)}` : `Recorded distance for ${escapeHtml(sl.filename)}`}">
             ${renderProfileSvg(sl.elevationProfile, color, `pk-grad-${sl.id}`)}
           </svg>
           ${ovHtml}
@@ -820,11 +948,11 @@ export function initApp(): void {
           ${otherUseHtml.join('')}
           <div class="snap-guide" data-snap-guide="${escapeHtml(sl.id)}"></div>
           <div class="handle" data-handle-start="${escapeHtml(sl.id)}" style="left:${pct(sl.trimStart)}">
-            <b></b>
+            <b></b><span class="tip" aria-hidden="true">${formatDistance(sl.trimStart, state.imperial)}</span>
             <input type="range" data-range="start" data-activity-id="${escapeHtml(act.id)}" data-slice-id="${escapeHtml(sl.id)}" aria-label="Start trim position for ${escapeHtml(sl.filename)} in Activity ${actIdx + 1}" min="0" max="${total.toFixed(2)}" step="${stepMeters.toFixed(2)}" value="${sl.trimStart.toFixed(2)}" aria-valuetext="${escapeHtml(formatDistance(sl.trimStart, state.imperial))}" />
           </div>
           <div class="handle" data-handle-end="${escapeHtml(sl.id)}" style="left:${pct(sl.trimEnd)}">
-            <b></b>
+            <b></b><span class="tip" aria-hidden="true">${formatDistance(sl.trimEnd, state.imperial)}</span>
             <input type="range" data-range="end" data-activity-id="${escapeHtml(act.id)}" data-slice-id="${escapeHtml(sl.id)}" aria-label="End trim position for ${escapeHtml(sl.filename)} in Activity ${actIdx + 1}" min="0" max="${total.toFixed(2)}" step="${stepMeters.toFixed(2)}" value="${sl.trimEnd.toFixed(2)}" aria-valuetext="${escapeHtml(formatDistance(sl.trimEnd, state.imperial))}" />
           </div>
         </div>
@@ -954,7 +1082,7 @@ export function initApp(): void {
     const pullButtonsHtml = p.files
       .map(
         (entry) =>
-          `<button type="button" class="chip dashed" data-add-slice-file="${escapeHtml(entry.id)}" data-activity-id="${escapeHtml(act.id)}">${icon('plus', 13)} ${escapeHtml(entry.repaired.filename)}</button>`,
+          `<button type="button" class="chip" data-add-slice-file="${escapeHtml(entry.id)}" data-activity-id="${escapeHtml(act.id)}">${icon('plus', 13)} ${escapeHtml(entry.repaired.filename)}</button>`,
       )
       .join('');
 
@@ -982,15 +1110,11 @@ export function initApp(): void {
 
   function renderTrimStep(): string {
     const p = state.pipeline;
-    const outCount = p.nonEmptyActivities.length;
     const keptText = formatDistance(p.keptDistance, state.imperial);
 
-    const trimSectionHtml = `<section>
+    const trimSectionHtml = `<section class="trim-editor">
       <div class="flex between wrap">
-        <div class="flex wrap" style="gap:10px">
-          <div class="big accent"><span data-kept>${escapeHtml(keptText)}</span> <small>total kept</small></div>
-          <span class="badge">${escapeHtml(plural(outCount, 'output activity', 'output activities'))}</span>
-        </div>
+        <div class="big"><span data-kept>${escapeHtml(keptText)}</span> <small>total kept</small></div>
         <button type="button" class="small-link" id="resetTrim">${icon('reset', 15)} Reset</button>
       </div>
       ${renderInputFilesPool(p)}
@@ -1061,15 +1185,19 @@ export function initApp(): void {
     const p = state.pipeline;
     const firstFormat = p.files[0]?.raw.format ?? 'FIT';
     const lost = p.lostStreams;
-    const preserved = p.activeStreams.filter((k) => !lost.includes(k));
     const nonEmpty = p.nonEmptyActivities;
 
+    const subtitles = {
+      FIT: 'Garmin',
+      TCX: 'Training Center',
+      GPX: 'Widest support',
+    };
     const formatsHtml = EXPORT_FORMATS.map(
       (fmt) => `<label class="format">
         <input type="radio" name="exportFormat" value="${fmt}" ${state.exportFormat === fmt ? 'checked' : ''} />
         <span>
-          <b>.${fmt}</b>${fmt === firstFormat ? ' <span class="small muted" style="display:inline">· Matches first file</span>' : ''}
-          <span class="small">${FORMAT_INFO[fmt]}</span>
+          <b>.${fmt}</b>
+          <small>${fmt === firstFormat ? 'Matches first file' : subtitles[fmt]}</small>
         </span>
       </label>`,
     ).join('');
@@ -1084,82 +1212,45 @@ export function initApp(): void {
       lossWarnings.push(notice);
     }
 
-    let outputSummaryHtml: string;
-    if (nonEmpty.length === 1) {
-      const act = nonEmpty[0];
-      const keptText = formatDistance(act.exportDistance, state.imperial);
-      const sizeText = formatFileSize(act.estimatedBytes);
-      const pauses = act.transitions.filter((t) => t.type === 'pause');
-      const pauseSummary =
-        pauses.length === 1
-          ? ` · ${pauses[0].label.replace(' preserved', ' kept')}`
-          : pauses.length > 1
-            ? ` · ${pauses.length} pauses kept`
-            : '';
-
-      outputSummaryHtml = `<div class="output">
-        <div class="flex between wrap output-head">
+    const multiple = nonEmpty.length > 1;
+    const cards = nonEmpty
+      .map(
+        (act) => `
+      <div class="export-card">
+        <div class="grow">
           ${renderExportFilename(act)}
-          <span class="small muted">${escapeHtml(sizeText)}</span>
+          <p>${escapeHtml(formatFileSize(act.estimatedBytes))} · ${formatDistance(act.exportDistance, state.imperial)}</p>
         </div>
-        <p class="small">${escapeHtml(keptText)} · ${plural(p.selectedFixCount, 'fix', 'fixes')} applied${escapeHtml(pauseSummary)}</p>
-        <p class="small muted">Included data · ${escapeHtml(formatListEn(preserved) || 'Track only')}</p>
-      </div>`;
-    } else {
-      const cardsHtml = nonEmpty
-        .map((act, idx) => {
-          const color = activityColor(idx);
-          const distText = formatDistance(act.exportDistance, state.imperial);
-          const durText = formatDuration(act.durationMs);
-          const sizeText = formatFileSize(act.estimatedBytes);
-          const sourceDesc = act.slices
-            .map((sl) =>
-              sl.canTrimByDistance
-                ? `${sl.filename} (${distanceNumber(sl.trimStart, state.imperial)}–${formatDistance(sl.trimEnd, state.imperial)})`
-                : `${sl.filename} (full recording)`,
-            )
-            .join(' + ');
+        ${multiple ? `<button type="button" class="btn sm" data-download-activity="${escapeHtml(act.id)}" aria-label="Download ${escapeHtml(act.outputFilename)}">${icon('download', 16)}<span>Download</span></button>` : ''}
+      </div>`,
+      )
+      .join('');
 
-          return `<div class="export-card">
-            <div class="grow">
-              <div class="flex wrap export-card-head" style="gap:7px">
-                <span class="act-num sm" style="background:${color}">${idx + 1}</span>
-                <span class="type-tag">${escapeHtml(state.exportFormat)}</span>
-                ${renderExportFilename(act)}
-                <span class="small muted">${escapeHtml(sizeText)}</span>
-              </div>
-              <p>${escapeHtml(distText)} · ${escapeHtml(durText)} · From ${escapeHtml(sourceDesc)}</p>
-            </div>
-            <button type="button" class="btn sm" data-download-activity="${escapeHtml(act.id)}">${icon('download', 14)} Download</button>
-          </div>`;
-        })
-        .join('');
+    const archive = multiple
+      ? `<div class="archive">
+      <strong>${escapeHtml(p.zipFilename)}</strong>
+      <p>${escapeHtml(formatFileSize(p.totalEstimatedBytes))} · ${formatDistance(p.exportDistance, state.imperial)} total</p>
+    </div>`
+      : '';
 
-      outputSummaryHtml = `<div class="export-list">${cardsHtml}</div>
-        <div class="output">
-          <div class="flex between wrap">
-            <strong>${escapeHtml(p.zipFilename)}</strong>
-            <span class="small muted">${escapeHtml(formatFileSize(p.totalEstimatedBytes))}</span>
-          </div>
-          <p class="small">${plural(nonEmpty.length, 'activity', 'activities')} · ${escapeHtml(formatDistance(p.exportDistance, state.imperial))} total · ${plural(p.selectedFixCount, 'fix', 'fixes')} applied</p>
-          <p class="small muted">Included data · ${escapeHtml(formatListEn(preserved) || 'Track only')}</p>
-        </div>`;
-    }
-
-    return `<h2>Output format</h2>
-      ${formatsHtml}
-      ${outputSummaryHtml}
+    return `<div class="formats" role="radiogroup" aria-label="Output format">
+        <span class="thumb" aria-hidden="true" style="transform:translateX(${EXPORT_FORMATS.indexOf(state.exportFormat) * 100}%)"></span>
+        ${formatsHtml}
+      </div>
+      <p class="format-description">${FORMAT_INFO[state.exportFormat]}</p>
+      ${cards}
+      ${archive}
       ${lossWarnings.length > 0 ? lossWarnings.map((w) => renderAlert(w)).join('') : ''}`;
   }
 
   function renderFooter(): string {
-    if (state.loadedFiles.length === 0 || state.loading !== null) return '';
+    if (state.loading !== null) return '';
     const p = state.pipeline;
     const outCount = p.nonEmptyActivities.length;
     const left =
       state.step > 0
         ? `<button type="button" class="small-link" data-step="${state.step - 1}">${icon('back', 16)} Back</button>`
-        : `<span class="small muted">${p.files.length > 1 ? `${plural(p.files.length, 'file')} loaded` : 'Ready to edit'}</span>`;
+        : `<span class="small muted">${p.files.length ? `${plural(p.files.length, 'file')} loaded` : 'No files yet'}</span>`;
 
     let right: string;
     if (state.step === 3) {
@@ -1173,11 +1264,12 @@ export function initApp(): void {
       </div>`;
     } else {
       const nextStepIdx = state.step + 1;
-      const disabledNext = nextStepIdx === 3 && outCount === 0;
+      const disabledNext =
+        !p.files.length || (nextStepIdx === 3 && outCount === 0);
       right = `<button type="button" class="btn primary" data-step="${nextStepIdx}" ${disabledNext ? 'disabled' : ''}>${['Review repairs', 'Trim & Join', 'Review export'][state.step]}${icon('next', 17)}</button>`;
     }
 
-    return `<footer class="foot">${left}${right}</footer>`;
+    return `<footer class="foot${state.step === 3 ? ' export-foot' : ''}">${left}${right}</footer>`;
   }
 
   function focusSelectorForElement(el: Element | null): string | null {
@@ -1206,8 +1298,11 @@ export function initApp(): void {
     return null;
   }
 
+  let lastStep: number | null = null;
+
   function render(focusSelector: string | null = null): void {
-    applyTheme();
+    const animateControls =
+      lastStep === state.step ? captureControls(screen) : null;
     const restoreRef =
       focusSelector ?? focusSelectorForElement(document.activeElement);
 
@@ -1229,6 +1324,11 @@ export function initApp(): void {
     `;
 
     bindTrimGraphs();
+    if (lastStep !== state.step) {
+      animateStep(screen, lastStep, state.step);
+    }
+    lastStep = state.step;
+    animateControls?.();
 
     if (restoreRef !== null) {
       const target = screen.querySelector(restoreRef);
@@ -1296,6 +1396,12 @@ export function initApp(): void {
     if (hStart instanceof HTMLElement)
       hStart.style.left = pct(compSl.trimStart);
     if (hEnd instanceof HTMLElement) hEnd.style.left = pct(compSl.trimEnd);
+    const startTip = hStart?.querySelector('.tip');
+    const endTip = hEnd?.querySelector('.tip');
+    if (startTip)
+      startTip.textContent = formatDistance(compSl.trimStart, state.imperial);
+    if (endTip)
+      endTip.textContent = formatDistance(compSl.trimEnd, state.imperial);
     if (cStart instanceof HTMLElement)
       cStart.style.width = pct(compSl.trimStart);
     if (cEnd instanceof HTMLElement) {
@@ -1376,11 +1482,6 @@ export function initApp(): void {
         state.pipeline.keptDistance,
         state.imperial,
       );
-    }
-
-    const heroDesc = screen.querySelector('[data-hero-desc]');
-    if (heroDesc !== null && state.step === 2) {
-      heroDesc.textContent = `${plural(state.loadedFiles.length, 'input file')} → ${plural(state.pipeline.nonEmptyActivities.length, 'output activity', 'output activities')} · ${formatDistance(state.pipeline.keptDistance, state.imperial)} kept`;
     }
 
     const covSeg = screen.querySelector(`[data-cov-slice="${escId}"]`);
@@ -1505,6 +1606,7 @@ export function initApp(): void {
         } catch {
           // Ignore pointer capture release errors on detached/unsupported targets
         }
+        node.querySelector('.dragging')?.classList.remove('dragging');
         dragging = null;
         activePointerId = null;
         setSnapVisual(null, null);
@@ -1543,6 +1645,9 @@ export function initApp(): void {
           dragging = distStart <= distEnd ? 'start' : 'end';
         }
 
+        node
+          .querySelector(`[data-handle-${dragging}]`)
+          ?.classList.add('dragging');
         activePointerId = e.pointerId;
         if (e.pointerType !== 'touch') {
           const activeRange = node.querySelector(
@@ -1567,7 +1672,7 @@ export function initApp(): void {
 
   async function handleIncomingFiles(fileList: FileList | null): Promise<void> {
     const incoming = fileList !== null ? Array.from(fileList) : [];
-    if (incoming.length === 0) return;
+    if (incoming.length === 0 || state.loading) return;
 
     const controller = new AbortController();
     const added: LoadedFileEntry[] = [];
@@ -1576,14 +1681,25 @@ export function initApp(): void {
     const totalBytes = incoming.reduce((acc, f) => acc + (f.size || 0), 0);
     const showProgress = totalBytes > 250 * 1024 || incoming.length > 2;
 
+    if (showProgress) {
+      state.loading = {
+        controller,
+        rows: incoming.map((file) => ({
+          filename: file.name,
+          percent: 0,
+          status: 'Waiting',
+        })),
+      };
+      refreshImport();
+    }
+
     try {
       for (let i = 0; i < incoming.length; i++) {
         const file = incoming[i];
         if (controller.signal.aborted) break;
 
         if (showProgress) {
-          state.loading = { filename: file.name, percent: 5, controller };
-          render();
+          updateImport(i, 0, 'Reading…');
           await yieldToBrowser();
         }
 
@@ -1591,23 +1707,16 @@ export function initApp(): void {
           const buf = await readFileWithProgress(
             file,
             (pct) => {
-              if (state.loading !== null) {
-                state.loading.percent = pct;
-                const prog = screen.querySelector('progress');
-                const pText = screen.querySelector('.drop p');
-                if (prog instanceof HTMLProgressElement) prog.value = pct;
-                if (pText !== null) {
-                  pText.textContent = `${pct}% · Checking activity data on this device`;
-                }
-              }
+              if (showProgress) updateImport(i, pct, `Reading… ${pct}%`);
             },
             controller.signal,
           );
 
           if (controller.signal.aborted) break;
-          if (showProgress && state.loading !== null) {
-            state.loading.percent = 88;
+          if (showProgress) {
+            updateImport(i, 88, 'Checking activity data on this device…');
             await yieldToBrowser();
+            if (controller.signal.aborted) break;
           }
 
           const uid = `file-${nextFileUid++}`;
@@ -1615,10 +1724,7 @@ export function initApp(): void {
           const issues = detectIssues(parsed);
           added.push({ raw: parsed, issues });
 
-          if (showProgress && state.loading !== null) {
-            state.loading.percent = 100;
-            await yieldToBrowser();
-          }
+          if (showProgress) updateImport(i, 100, 'Checked');
         } catch (err: unknown) {
           if (isAbortError(err)) break;
           const msg =
@@ -1626,10 +1732,11 @@ export function initApp(): void {
               ? err.message
               : `Couldn't open ${file.name}.`;
           newErrors.push(msg);
+          if (showProgress) updateImport(i, 0, 'Could not read file');
         }
       }
     } finally {
-      state.loading = null;
+      if (showProgress) state.loading = null;
     }
 
     if (added.length > 0) {
@@ -1673,9 +1780,11 @@ export function initApp(): void {
       state.errors = [];
     }
 
-    render();
+    refreshImport();
 
-    if (added.length > 0 && newErrors.length === 0) {
+    if (controller.signal.aborted) {
+      toast('File reading cancelled');
+    } else if (added.length > 0 && newErrors.length === 0) {
       toast(`Added ${plural(added.length, 'file')}`);
     } else if (added.length > 0 && newErrors.length > 0) {
       toast(
@@ -1711,6 +1820,7 @@ export function initApp(): void {
     triggerBlobDownload(blob, act.outputFilename);
     state.visitedSteps.add(3);
     render(focusSelector);
+    popControl(screen.querySelector(`${focusSelector} svg`));
     toast(`Downloaded ${act.outputFilename}`);
   }
 
@@ -1750,6 +1860,7 @@ export function initApp(): void {
 
     state.visitedSteps.add(3);
     render('#downloadBtn');
+    popControl(screen.querySelector('#downloadBtn svg'));
     toast(`Downloaded ${p.zipFilename}`);
   }
 
@@ -2263,13 +2374,6 @@ export function initApp(): void {
     if (!(rawTarget instanceof Element)) return;
 
     const btn = rawTarget.closest('button');
-    if (btn === null) {
-      const drop = rawTarget.closest('#dropZone');
-      if (drop !== null && state.loading === null) {
-        fileInput.click();
-        return;
-      }
-    }
     const repairRow =
       btn === null ? rawTarget.closest('[data-repair-row]') : null;
     const candidate =
@@ -2315,9 +2419,7 @@ export function initApp(): void {
     }
 
     if (target.id === 'themeToggle') {
-      state.dark = !state.dark;
-      render();
-      announce(`Switched to ${state.dark ? 'dark' : 'light'} mode`);
+      toggleTheme(target);
       return;
     }
 
@@ -2333,9 +2435,6 @@ export function initApp(): void {
 
     if (target.id === 'cancelLoad') {
       state.loading?.controller.abort();
-      state.loading = null;
-      render();
-      toast('File reading cancelled');
       return;
     }
 
@@ -2477,6 +2576,7 @@ export function initApp(): void {
       }
       recompute(false);
       render();
+      popControl(screen.querySelector(`[data-stream="${d.stream}"] i`));
       return;
     }
 
@@ -2505,6 +2605,7 @@ export function initApp(): void {
   });
 
   // Initial empty state (no preloaded/example files per SPEC.md)
+  applyTheme();
   warmupWasm().catch(() => {});
   recompute(false);
   render();

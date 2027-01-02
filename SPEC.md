@@ -28,7 +28,7 @@ The app guides users through four steps: **Files → Repair → Trim & Join → 
 
 - The app starts empty with no built-in example files.
 - Users can add one or more `.fit`, `.gpx`, or `.tcx` files via drag-and-drop or a file picker.
-- After loading, each file displays its filename, format, total distance, duration, and health status (ready or number of issues found).
+- After loading, each file displays its filename, format, total distance, duration, and the number of unresolved issues, if any.
 - A combined summary shows the file count and total distance.
 - Patch Kit shows the time gap between consecutive loaded files; when **2 or more files** are loaded, they are merged into a single activity on export (not automatically on upload).
 - Users can remove individual files from the queue, though files cannot be reordered.
