@@ -53,8 +53,27 @@ function createDomHarness() {
         this.dataset[camel] = String(v);
       }
     }
+    removeAttribute(k) {
+      delete this.attrs[k];
+      if (k.startsWith('data-')) {
+        const camel = k
+          .slice(5)
+          .replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+        delete this.dataset[camel];
+      }
+    }
+    hasAttribute(k) {
+      return Object.prototype.hasOwnProperty.call(this.attrs, k);
+    }
     getAttribute(k) {
       return this.attrs[k] ?? null;
+    }
+    get hidden() {
+      return this.hasAttribute('hidden');
+    }
+    set hidden(v) {
+      if (v) this.setAttribute('hidden', '');
+      else this.removeAttribute('hidden');
     }
     addEventListener(type, fn) {
       if (!this._listeners.has(type)) this._listeners.set(type, []);
@@ -118,6 +137,8 @@ function createDomHarness() {
     live: new MockHtmlElement('div', 'live'),
     fileInput: new MockInputElement('fileInput'),
   };
+  els.toast.setAttribute('aria-hidden', 'true');
+  els.toast.hidden = true;
 
   const docEl = new MockHtmlElement('html');
   const body = new MockHtmlElement('body');
@@ -149,15 +170,31 @@ function createDomHarness() {
 
   const storage = new Map();
   const windowListeners = new Map();
-  const unrefSetTimeout = (fn, ms) => {
-    const t = setTimeout(fn, ms);
-    if (t && typeof t.unref === 'function') t.unref();
-    return t;
+  const scheduledTimers = new Map();
+  let nextTimerId = 1;
+  const unrefSetTimeout = (fn, ms = 0) => {
+    const id = nextTimerId++;
+    const raw = setTimeout(() => {
+      scheduledTimers.delete(id);
+      fn();
+    }, ms);
+    if (raw && typeof raw.unref === 'function') raw.unref();
+    scheduledTimers.set(id, { fn, ms, raw });
+    return id;
+  };
+  const trackedClearTimeout = (id) => {
+    const entry = scheduledTimers.get(id);
+    if (entry !== undefined) {
+      clearTimeout(entry.raw);
+      scheduledTimers.delete(id);
+    } else {
+      clearTimeout(id);
+    }
   };
   const sandbox = {
     console,
     setTimeout: unrefSetTimeout,
-    clearTimeout,
+    clearTimeout: trackedClearTimeout,
     requestAnimationFrame: (fn) => unrefSetTimeout(fn, 0),
     TextEncoder,
     TextDecoder,
@@ -222,6 +259,19 @@ function createDomHarness() {
     docEl,
     getLastDownload: () => lastDownload,
     getLastBlobContent: () => lastBlobContent,
+    pendingToastTimers: () =>
+      [...scheduledTimers.values()].filter((t) => t.ms === 2800).length,
+    flushToastTimers: () => {
+      const pending = [...scheduledTimers.entries()].filter(
+        ([, t]) => t.ms === 2800,
+      );
+      for (const [id, entry] of pending) {
+        clearTimeout(entry.raw);
+        scheduledTimers.delete(id);
+        entry.fn();
+      }
+      return pending.length;
+    },
     makeMockFile: (name, bytesOrStr) => {
       const u8 =
         typeof bytesOrStr === 'string'
@@ -1329,4 +1379,275 @@ test('Inline filename editor guards IME composition and coordinates Cancel, exte
   h.clickBtn({ 'data-download-activity': 'act-1' });
   assert.equal(h.getLastDownload()?.filename, 'final_part1.gpx');
   assert.ok(!h.els.screen.innerHTML.includes('data-filename-input="act-1"'));
+});
+
+test('index.html and compiled styles.css explicitly hide inactive or empty toast containers without relying solely on :empty', () => {
+  const html = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
+  assert.match(
+    html,
+    /<div id="toast" class="toast" aria-hidden="true" hidden><\/div>/,
+    'Initial #toast element must start with the hidden attribute and empty content',
+  );
+
+  const css = fs.readFileSync(path.join(repoRoot, 'styles.css'), 'utf8');
+  const toastIdx = css.indexOf('.toast {');
+  const showIdx = css.indexOf('.toast.show {');
+  const hiddenIdx = css.indexOf('.toast[hidden],');
+  assert.ok(toastIdx !== -1, 'styles.css must define .toast');
+  assert.ok(showIdx > toastIdx, '.toast.show must appear after .toast');
+  assert.ok(
+    hiddenIdx > showIdx,
+    '.toast[hidden], .toast:empty must appear after .toast.show so hidden/empty always wins',
+  );
+  assert.ok(
+    /\.toast\s*\{[\s\S]*?display:\s*none;/.test(css),
+    '.toast must default to display: none',
+  );
+  assert.ok(
+    /\.toast\.show\s*\{[\s\S]*?display:\s*block;/.test(css),
+    '.toast.show must display the active toast',
+  );
+  assert.ok(
+    /\.toast\[hidden\],\s*\.toast:empty\s*\{[\s\S]*?display:\s*none;/.test(css),
+    '.toast[hidden] and .toast:empty must enforce display: none',
+  );
+});
+
+test('createToastController manages visibility explicitly, ignores empty/whitespace messages, and cleans up timers', async () => {
+  const { createToastController } = await import('../src/ui/app.ts');
+
+  const announced = [];
+  const classSet = new Set(['show']);
+  const mockToastEl = {
+    textContent: 'stale text',
+    hidden: false,
+    classList: {
+      add: (c) => classSet.add(c),
+      remove: (c) => classSet.delete(c),
+      contains: (c) => classSet.has(c),
+    },
+  };
+
+  // Initialization clears any stale text and hides the toast immediately
+  const ctrl = createToastController(
+    mockToastEl,
+    (msg) => announced.push(msg),
+    25,
+  );
+  assert.equal(mockToastEl.hidden, true);
+  assert.equal(mockToastEl.classList.contains('show'), false);
+  assert.equal(mockToastEl.textContent, '');
+
+  // Empty and whitespace-only messages are ignored and never show an empty box
+  ctrl.show('');
+  ctrl.show('   \t\n  ');
+  assert.equal(mockToastEl.hidden, true);
+  assert.equal(mockToastEl.classList.contains('show'), false);
+  assert.equal(mockToastEl.textContent, '');
+  assert.deepEqual(announced, []);
+
+  // Non-empty message trims whitespace, announces, shows, and auto-hides cleanly
+  ctrl.show('  Removed activity.fit  ');
+  assert.equal(mockToastEl.hidden, false);
+  assert.equal(mockToastEl.classList.contains('show'), true);
+  assert.equal(mockToastEl.textContent, 'Removed activity.fit');
+  assert.deepEqual(announced, ['Removed activity.fit']);
+
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(mockToastEl.hidden, true);
+  assert.equal(mockToastEl.classList.contains('show'), false);
+  assert.equal(mockToastEl.textContent, '');
+
+  // Whitespace message while an active toast is showing dismisses cleanly instead of leaving a blank box
+  ctrl.show('Removed output activity');
+  assert.equal(mockToastEl.hidden, false);
+  assert.equal(mockToastEl.classList.contains('show'), true);
+  ctrl.show('   ');
+  assert.equal(mockToastEl.hidden, true);
+  assert.equal(mockToastEl.classList.contains('show'), false);
+  assert.equal(mockToastEl.textContent, '');
+  assert.deepEqual(announced, [
+    'Removed activity.fit',
+    'Removed output activity',
+  ]);
+});
+
+test('Deleting activities across Files and Trim & Join hides toast cleanly without leaving an empty bottom box', async () => {
+  const h = createDomHarness();
+  const makeSimpleGpx = (startIso, count, startLat) => {
+    const startMs = Date.parse(startIso);
+    const pts = [];
+    for (let i = 0; i < count; i++) {
+      const lat = (startLat + i * 0.0003).toFixed(6);
+      const t = new Date(startMs + i * 10000)
+        .toISOString()
+        .replace(/\.\d{3}Z$/, 'Z');
+      pts.push(
+        `<trkpt lat="${lat}" lon="-122.4194"><ele>120</ele><time>${t}</time></trkpt>`,
+      );
+    }
+    return `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Ride</name><trkseg>${pts.join('')}</trkseg></trk></gpx>`;
+  };
+
+  const assertToastHidden = (context) => {
+    assert.equal(
+      h.els.toast.hidden,
+      true,
+      `${context}: #toast.hidden must be true`,
+    );
+    assert.equal(
+      h.els.toast.hasAttribute('hidden'),
+      true,
+      `${context}: #toast must have hidden attribute`,
+    );
+    assert.equal(
+      h.els.toast.classList.contains('show'),
+      false,
+      `${context}: #toast must not have .show class`,
+    );
+    assert.equal(
+      h.els.toast.textContent,
+      '',
+      `${context}: #toast textContent must be empty`,
+    );
+  };
+
+  const assertToastVisible = (expectedMsg, context) => {
+    assert.equal(
+      h.els.toast.hidden,
+      false,
+      `${context}: #toast.hidden must be false`,
+    );
+    assert.equal(
+      h.els.toast.hasAttribute('hidden'),
+      false,
+      `${context}: #toast must not have hidden attribute`,
+    );
+    assert.equal(
+      h.els.toast.classList.contains('show'),
+      true,
+      `${context}: #toast must have .show class`,
+    );
+    assert.equal(
+      h.els.toast.textContent,
+      expectedMsg,
+      `${context}: #toast textContent must match`,
+    );
+  };
+
+  // 1. Toast starts hidden on initial boot
+  assertToastHidden('initial boot');
+
+  // 2. Load two activity files -> toast shows then auto-hides cleanly
+  const f1 = h.makeMockFile(
+    'morning.gpx',
+    makeSimpleGpx('2026-06-01T08:00:00Z', 15, 37.77),
+  );
+  const f2 = h.makeMockFile(
+    'evening.gpx',
+    makeSimpleGpx('2026-06-01T18:00:00Z', 15, 37.78),
+  );
+  h.els.fileInput.files = [f1, f2];
+  h.els.fileInput.dispatch('change', { target: h.els.fileInput });
+  for (
+    let i = 0;
+    i < 40 && !h.els.screen.innerHTML.includes('evening.gpx');
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  assertToastVisible('Added 2 files', 'after loading files');
+  assert.equal(h.pendingToastTimers(), 1);
+  h.flushToastTimers();
+  assertToastHidden('after load toast expires');
+
+  // 3. Trim & Join: add a second activity, remove a slice (d.removeSlice), then remove an activity (d.removeActivity)
+  h.clickBtn({ 'data-step': '2' });
+  h.clickBtn({ id: 'addActivityBtn' });
+  assertToastVisible('Added Activity 2', 'after adding Activity 2');
+  assert.equal(h.pendingToastTimers(), 1);
+
+  const sliceMatch =
+    /data-remove-slice="([^"]+)" data-activity-id="([^"]+)"/.exec(
+      h.els.screen.innerHTML,
+    );
+  assert.ok(sliceMatch, 'Should render a removable slice button');
+  h.clickBtn({
+    'data-remove-slice': sliceMatch[1],
+    'data-activity-id': sliceMatch[2],
+  });
+  assertToastVisible('Removed section from activity', 'after removeSlice');
+  assert.equal(
+    h.pendingToastTimers(),
+    1,
+    'Previous toast timer must be replaced, not leaked',
+  );
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(h.els.live.textContent, 'Removed section from activity');
+  h.flushToastTimers();
+  assertToastHidden('after removeSlice toast expires');
+
+  h.clickBtn({ 'data-remove-activity': 'act-2' });
+  assertToastVisible('Removed output activity', 'after removeActivity');
+  assert.equal(h.pendingToastTimers(), 1);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(h.els.live.textContent, 'Removed output activity');
+  h.flushToastTimers();
+  assertToastHidden('after removeActivity toast expires');
+
+  // 4. Files step: delete one of two activities (d.remove)
+  h.clickBtn({ 'data-step': '0' });
+  h.clickBtn({ 'data-remove': '0' });
+  assert.ok(!h.els.screen.innerHTML.includes('morning.gpx'));
+  assert.ok(h.els.screen.innerHTML.includes('evening.gpx'));
+  assertToastVisible('Removed morning.gpx', 'after removing first file');
+  h.flushToastTimers();
+  assertToastHidden('after first file removal toast expires');
+
+  // 5. Files step: delete the LAST remaining activity (d.remove)
+  h.clickBtn({ 'data-remove': '0' });
+  assert.ok(h.els.screen.innerHTML.includes('Drop activity files here'));
+  assert.ok(!h.els.screen.innerHTML.includes('evening.gpx'));
+  assert.ok(
+    !h.els.screen.innerHTML.includes('<footer class="foot">'),
+    'No footer bar should render after deleting the last activity',
+  );
+  assert.ok(
+    !h.els.screen.innerHTML.includes('class="alert'),
+    'No empty alert box should render after deleting the last activity',
+  );
+  assert.ok(
+    !h.els.screen.innerHTML.includes('class="join"'),
+    'No join banner should render after deleting the last activity',
+  );
+  assertToastVisible('Removed evening.gpx', 'after removing last file');
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(h.els.live.textContent, 'Removed evening.gpx');
+  h.flushToastTimers();
+  assertToastHidden('after last file removal toast expires');
+
+  // 6. Reload file, trigger download toast, then click Start over -> replaces timer and hides cleanly on expiry
+  h.els.fileInput.files = [f1];
+  h.els.fileInput.dispatch('change', { target: h.els.fileInput });
+  for (
+    let i = 0;
+    i < 40 && !h.els.screen.innerHTML.includes('morning.gpx');
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  h.clickBtn({ 'data-step': '3' });
+  h.clickBtn({ id: 'downloadBtn' });
+  assertToastVisible('Downloaded morning_edited.gpx', 'after download');
+  assert.equal(h.pendingToastTimers(), 1);
+
+  h.clickBtn({ id: 'startOverBtn' });
+  assertToastVisible('Started over', 'after Start over');
+  assert.equal(
+    h.pendingToastTimers(),
+    1,
+    'Start over must cancel prior toast timer before scheduling new toast',
+  );
+  h.flushToastTimers();
+  assertToastHidden('after Start over toast expires');
 });
