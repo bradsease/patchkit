@@ -27,6 +27,7 @@ const ICON_PATHS = {
   salvage:
     'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9l-3.8 3.8Z',
   join: 'm4 3 8 8 8-8m-8 8v10m-4-4 4 4 4-4',
+  edit: 'M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z',
 } satisfies Record<string, string>;
 
 export type IconName = keyof typeof ICON_PATHS;

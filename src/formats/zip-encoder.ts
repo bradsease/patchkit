@@ -1,6 +1,8 @@
 // Zero-dependency PKZIP 2.0 (STORE) archive builder for multi-activity exports.
 // Produces standard UTF-8 ZIP archives compatible with macOS, Windows, Linux, and mobile OSes.
 
+import { deduplicateFilename } from '../model/activity.ts';
+
 export interface ZipEntry {
   filename: string;
   data: Uint8Array | string;
@@ -36,25 +38,6 @@ function encodeDosDateTime(date: Date): { dosTime: number; dosDate: number } {
   const dosTime = (hours << 11) | (minutes << 5) | seconds;
   const dosDate = ((year - 1980) << 9) | (month << 5) | day;
   return { dosTime, dosDate };
-}
-
-function deduplicateFilename(rawName: string, seen: Set<string>): string {
-  const clean = rawName.replace(/[\\/]+/g, '_').trim() || 'activity.fit';
-  if (!seen.has(clean)) {
-    seen.add(clean);
-    return clean;
-  }
-  const dotIdx = clean.lastIndexOf('.');
-  const stem = dotIdx > 0 ? clean.slice(0, dotIdx) : clean;
-  const ext = dotIdx > 0 ? clean.slice(dotIdx) : '';
-  let counter = 2;
-  let candidate = `${stem}_${counter}${ext}`;
-  while (seen.has(candidate)) {
-    counter++;
-    candidate = `${stem}_${counter}${ext}`;
-  }
-  seen.add(candidate);
-  return candidate;
 }
 
 interface PreparedZipEntry {

@@ -94,6 +94,10 @@ function createDomHarness() {
   class MockInputElement extends MockHtmlElement {
     constructor(id = '') {
       super('input', id);
+      this.selected = false;
+    }
+    select() {
+      this.selected = true;
     }
   }
   class MockButtonElement extends MockHtmlElement {
@@ -144,6 +148,7 @@ function createDomHarness() {
   }
 
   const storage = new Map();
+  const windowListeners = new Map();
   const unrefSetTimeout = (fn, ms) => {
     const t = setTimeout(fn, ms);
     if (t && typeof t.unref === 'function') t.unref();
@@ -179,6 +184,18 @@ function createDomHarness() {
         setItem: (k, v) => storage.set(k, String(v)),
       },
       matchMedia: () => ({ matches: false }),
+      addEventListener: (type, fn, opts) => {
+        if (!windowListeners.has(type)) windowListeners.set(type, []);
+        windowListeners.get(type).push({ fn, once: Boolean(opts?.once) });
+      },
+      removeEventListener: (type, fn) => {
+        const list = windowListeners.get(type);
+        if (!list) return;
+        windowListeners.set(
+          type,
+          list.filter((entry) => entry.fn !== fn),
+        );
+      },
     },
     document: {
       readyState: 'complete',
@@ -233,6 +250,67 @@ function createDomHarness() {
       if (props.dataset !== undefined)
         Object.assign(input.dataset, props.dataset);
       els.screen.dispatch('change', { target: input });
+    },
+    typeInput: (props) => {
+      const input = new MockInputElement();
+      if (props.name !== undefined) input.name = props.name;
+      if (props.value !== undefined) input.value = props.value;
+      if (props.dataset !== undefined)
+        Object.assign(input.dataset, props.dataset);
+      els.screen.dispatch('input', { target: input });
+      return input;
+    },
+    keydownInput: (props, key, extra = {}) => {
+      const input = new MockInputElement();
+      if (props.value !== undefined) input.value = props.value;
+      if (props.dataset !== undefined)
+        Object.assign(input.dataset, props.dataset);
+      let prevented = false;
+      els.screen.dispatch('keydown', {
+        target: input,
+        key,
+        isComposing: Boolean(extra.isComposing),
+        keyCode: extra.keyCode ?? 0,
+        preventDefault: () => {
+          prevented = true;
+        },
+      });
+      return prevented;
+    },
+    mousedownTarget: (matchSelectors, button = 0) => {
+      const el = new MockHtmlElement('button');
+      el.closest = (sel) => {
+        const parts = sel.split(',').map((s) => s.trim());
+        return parts.some((p) => matchSelectors.includes(p)) ? el : null;
+      };
+      let prevented = false;
+      els.screen.dispatch('mousedown', {
+        target: el,
+        button,
+        preventDefault: () => {
+          prevented = true;
+        },
+      });
+      return prevented;
+    },
+    dispatchWindow: (type, event = {}) => {
+      const list = [...(windowListeners.get(type) || [])];
+      for (const entry of list) {
+        if (entry.once) {
+          sandbox.window.removeEventListener(type, entry.fn);
+        }
+        entry.fn(event);
+      }
+    },
+    blurInput: (props, relatedTarget = null) => {
+      const input = new MockInputElement();
+      if (props.value !== undefined) input.value = props.value;
+      if (props.dataset !== undefined)
+        Object.assign(input.dataset, props.dataset);
+      els.screen.dispatch('focusout', {
+        target: input,
+        relatedTarget,
+      });
     },
   };
 }
@@ -886,4 +964,369 @@ test('Start over button at the end of the flow resets all session state cleanly 
     h.els.screen.innerHTML,
     /aria-checked="false" data-fix="file-1:heart"/,
   );
+});
+
+function parseZipEntryFilenames(zipBytes) {
+  const view = new DataView(
+    zipBytes.buffer,
+    zipBytes.byteOffset,
+    zipBytes.byteLength,
+  );
+  const decoder = new TextDecoder();
+  const names = [];
+  let pos = 0;
+  while (
+    pos + 30 <= zipBytes.byteLength &&
+    view.getUint32(pos, true) === 0x04034b50
+  ) {
+    const compSize = view.getUint32(pos + 18, true);
+    const nameLen = view.getUint16(pos + 26, true);
+    const extraLen = view.getUint16(pos + 28, true);
+    const nameStart = pos + 30;
+    names.push(
+      decoder.decode(zipBytes.subarray(nameStart, nameStart + nameLen)),
+    );
+    pos = nameStart + nameLen + extraLen + compSize;
+  }
+  return names;
+}
+
+test('Export step supports inline base-name editing with sanitization, revert, format switching, and single-file download', async () => {
+  const h = createDomHarness();
+  const fitBuf = fs.readFileSync(
+    path.join(repoRoot, 'specs/fit/sdk/examples/Activity.fit'),
+  );
+  h.els.fileInput.files = [h.makeMockFile('Activity.fit', fitBuf)];
+  h.els.fileInput.dispatch('change', { target: h.els.fileInput });
+  for (
+    let i = 0;
+    i < 40 && !h.els.screen.innerHTML.includes('Activity.fit');
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+
+  // Navigate to Export (step 3)
+  h.clickBtn({ 'data-step': '3' });
+  assert.ok(h.els.screen.innerHTML.includes('Activity_edited.fit'));
+  assert.ok(h.els.screen.innerHTML.includes('data-edit-filename="act-1"'));
+  assert.ok(
+    h.els.screen.innerHTML.includes(
+      'aria-label="Edit filename for Activity_edited.fit"',
+    ),
+  );
+
+  // 1. Open inline editor -> input prefilled with base name and fixed .fit extension displayed
+  h.clickBtn({ 'data-edit-filename': 'act-1' });
+  assert.ok(h.els.screen.innerHTML.includes('data-filename-input="act-1"'));
+  assert.ok(h.els.screen.innerHTML.includes('value="Activity_edited"'));
+  assert.ok(
+    h.els.screen.innerHTML.includes(
+      '<span class="filename-ext" aria-hidden="true">.fit</span>',
+    ),
+  );
+
+  // 2. Escape cancels and restores previous name without saving
+  h.typeInput({
+    dataset: { filenameInput: 'act-1' },
+    value: 'ShouldNotSave',
+  });
+  const escPrevented = h.keydownInput(
+    { dataset: { filenameInput: 'act-1' }, value: 'ShouldNotSave' },
+    'Escape',
+  );
+  assert.equal(escPrevented, true);
+  assert.ok(!h.els.screen.innerHTML.includes('data-filename-input="act-1"'));
+  assert.ok(h.els.screen.innerHTML.includes('Activity_edited.fit'));
+  assert.ok(!h.els.screen.innerHTML.includes('ShouldNotSave'));
+
+  // 3. Empty, whitespace-only, and all-invalid-character inputs revert cleanly to default name
+  for (const invalidVal of ['', '   ', '///:*?"<>|', '.fit', '...']) {
+    h.clickBtn({ 'data-edit-filename': 'act-1' });
+    h.keydownInput(
+      { dataset: { filenameInput: 'act-1' }, value: invalidVal },
+      'Enter',
+    );
+    assert.ok(
+      h.els.screen.innerHTML.includes('Activity_edited.fit'),
+      `Expected revert on invalid input ${JSON.stringify(invalidVal)}`,
+    );
+  }
+
+  // 4. Commit via Enter with invalid characters + accidentally typed extension -> sanitized cleanly
+  h.clickBtn({ 'data-edit-filename': 'act-1' });
+  const enterPrevented = h.keydownInput(
+    {
+      dataset: { filenameInput: 'act-1' },
+      value: 'Morning/Run: 5k*?.gpx',
+    },
+    'Enter',
+  );
+  assert.equal(enterPrevented, true);
+  assert.ok(h.els.screen.innerHTML.includes('Morning_Run_5k.fit'));
+
+  // 5. Empty/invalid edit after custom name reverts to the previous valid custom name
+  h.clickBtn({ 'data-edit-filename': 'act-1' });
+  h.blurInput({ dataset: { filenameInput: 'act-1' }, value: '   ///   ' });
+  assert.ok(h.els.screen.innerHTML.includes('Morning_Run_5k.fit'));
+
+  // 6. Commit via blur (focusout) updates filename cleanly
+  h.clickBtn({ 'data-edit-filename': 'act-1' });
+  h.blurInput({
+    dataset: { filenameInput: 'act-1' },
+    value: 'Sunset Loop',
+  });
+  assert.ok(h.els.screen.innerHTML.includes('Sunset Loop.fit'));
+
+  // 7. Commit via explicit Save button updates filename cleanly
+  h.clickBtn({ 'data-edit-filename': 'act-1' });
+  h.typeInput({
+    dataset: { filenameInput: 'act-1' },
+    value: 'Trail_Tempo',
+  });
+  h.clickBtn({ 'data-save-filename': 'act-1' });
+  assert.ok(h.els.screen.innerHTML.includes('Trail_Tempo.fit'));
+
+  // 8. Switching formats preserves edited base name and updates extension automatically
+  h.changeInput({ name: 'exportFormat', value: 'GPX' });
+  assert.ok(h.els.screen.innerHTML.includes('Trail_Tempo.gpx'));
+  h.changeInput({ name: 'exportFormat', value: 'TCX' });
+  assert.ok(h.els.screen.innerHTML.includes('Trail_Tempo.tcx'));
+
+  // 9. Single-file download uses the edited filename
+  h.clickBtn({ id: 'downloadBtn' });
+  assert.equal(h.getLastDownload()?.filename, 'Trail_Tempo.tcx');
+  assert.ok(String(h.getLastBlobContent()).includes('<TrainingCenterDatabase'));
+});
+
+test('Multi-activity export supports per-row inline editing, ZIP deduplication, activity identity preservation, and Start over reset', async () => {
+  const h = createDomHarness();
+  const fitBuf = fs.readFileSync(
+    path.join(repoRoot, 'specs/fit/sdk/examples/Activity.fit'),
+  );
+  h.els.fileInput.files = [h.makeMockFile('Activity.fit', fitBuf)];
+  h.els.fileInput.dispatch('change', { target: h.els.fileInput });
+  for (
+    let i = 0;
+    i < 40 && !h.els.screen.innerHTML.includes('Activity.fit');
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+
+  // Split into 2 output activities in Trim & Join
+  h.clickBtn({ 'data-step': '2' });
+  h.clickBtn({ id: 'addActivityBtn' });
+  assert.ok(h.els.screen.innerHTML.includes('2 output activities'));
+
+  // Go to Export: edit buttons appear for act-1 and act-2, NOT for the automatic .zip archive
+  h.clickBtn({ 'data-step': '3' });
+  assert.ok(h.els.screen.innerHTML.includes('data-edit-filename="act-1"'));
+  assert.ok(h.els.screen.innerHTML.includes('data-edit-filename="act-2"'));
+  assert.ok(h.els.screen.innerHTML.includes('Activity_activities.zip'));
+  const editButtonMatches =
+    h.els.screen.innerHTML.match(/data-edit-filename=/g) || [];
+  assert.equal(
+    editButtonMatches.length,
+    2,
+    'Only the 2 activity rows should have edit buttons, not the .zip archive',
+  );
+
+  // Rename both activities to colliding base names ("interval_run" and "interval_run")
+  h.clickBtn({ 'data-edit-filename': 'act-1' });
+  h.keydownInput(
+    { dataset: { filenameInput: 'act-1' }, value: 'interval_run' },
+    'Enter',
+  );
+  h.clickBtn({ 'data-edit-filename': 'act-2' });
+  h.keydownInput(
+    { dataset: { filenameInput: 'act-2' }, value: 'interval_run' },
+    'Enter',
+  );
+
+  // Export rows show deterministic deduplicated names
+  assert.ok(
+    h.els.screen.innerHTML.includes(
+      'data-export-filename="act-1">interval_run.fit</strong>',
+    ),
+  );
+  assert.ok(
+    h.els.screen.innerHTML.includes(
+      'data-export-filename="act-2">interval_run_2.fit</strong>',
+    ),
+  );
+  assert.ok(h.els.screen.innerHTML.includes('Activity_activities.zip'));
+
+  // Switching format to GPX updates both edited names and keeps deduplication intact
+  h.changeInput({ name: 'exportFormat', value: 'GPX' });
+  assert.ok(
+    h.els.screen.innerHTML.includes(
+      'data-export-filename="act-1">interval_run.gpx</strong>',
+    ),
+  );
+  assert.ok(
+    h.els.screen.innerHTML.includes(
+      'data-export-filename="act-2">interval_run_2.gpx</strong>',
+    ),
+  );
+
+  // Individual download for act-2 uses deduplicated filename
+  h.clickBtn({ 'data-download-activity': 'act-2' });
+  assert.equal(h.getLastDownload()?.filename, 'interval_run_2.gpx');
+
+  // Download all (.zip) verifies actual PKZIP entry filenames match deduplicated preview rows
+  h.clickBtn({ id: 'downloadBtn' });
+  assert.equal(h.getLastDownload()?.filename, 'Activity_activities.zip');
+  const zipBytes = h.getLastBlobContent();
+  assert.ok(zipBytes instanceof Uint8Array);
+  assert.deepEqual(parseZipEntryFilenames(zipBytes), [
+    'interval_run.gpx',
+    'interval_run_2.gpx',
+  ]);
+
+  // Rename act-2 to a distinct name, then remove act-1 in Trim & Join -> act-2 keeps its own custom name!
+  h.clickBtn({ 'data-edit-filename': 'act-2' });
+  h.keydownInput(
+    { dataset: { filenameInput: 'act-2' }, value: 'cooldown_jog' },
+    'Enter',
+  );
+  h.clickBtn({ 'data-step': '2' });
+  h.clickBtn({ 'data-remove-activity': 'act-1' });
+  h.clickBtn({ 'data-step': '3' });
+  assert.ok(
+    h.els.screen.innerHTML.includes(
+      'data-export-filename="act-2">cooldown_jog.gpx</strong>',
+    ),
+  );
+  assert.ok(!h.els.screen.innerHTML.includes('interval_run'));
+
+  // Start over clears all custom export names cleanly
+  h.clickBtn({ id: 'startOverBtn' });
+  assert.ok(h.els.screen.innerHTML.includes('Drop activity files here'));
+
+  h.els.fileInput.files = [h.makeMockFile('Activity.fit', fitBuf)];
+  h.els.fileInput.dispatch('change', { target: h.els.fileInput });
+  for (
+    let i = 0;
+    i < 40 && !h.els.screen.innerHTML.includes('Activity.fit');
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  h.clickBtn({ 'data-step': '3' });
+  assert.ok(h.els.screen.innerHTML.includes('Activity_edited.fit'));
+  assert.ok(!h.els.screen.innerHTML.includes('cooldown_jog'));
+  assert.ok(!h.els.screen.innerHTML.includes('interval_run'));
+});
+
+test('Inline filename editor guards IME composition and coordinates Cancel, external controls, and right-click mousedown', async () => {
+  const h = createDomHarness();
+  const fitBuf = fs.readFileSync(
+    path.join(repoRoot, 'specs/fit/sdk/examples/Activity.fit'),
+  );
+  h.els.fileInput.files = [h.makeMockFile('Activity.fit', fitBuf)];
+  h.els.fileInput.dispatch('change', { target: h.els.fileInput });
+  for (
+    let i = 0;
+    i < 40 && !h.els.screen.innerHTML.includes('Activity.fit');
+    i++
+  ) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+
+  // Split into 2 output activities so we can test switching editors and external clicks
+  h.clickBtn({ 'data-step': '2' });
+  h.clickBtn({ id: 'addActivityBtn' });
+  h.clickBtn({ 'data-step': '3' });
+
+  // (a) Cancel button mousedown calls preventDefault() so input does not blur-commit, then click cancels cleanly
+  h.clickBtn({ 'data-edit-filename': 'act-1' });
+  h.typeInput({
+    dataset: { filenameInput: 'act-1' },
+    value: 'DraftShouldCancel',
+  });
+  const cancelPrevented = h.mousedownTarget(['[data-cancel-filename]'], 0);
+  assert.equal(cancelPrevented, true);
+  h.clickBtn({ 'data-cancel-filename': 'act-1' });
+  assert.ok(!h.els.screen.innerHTML.includes('data-filename-input="act-1"'));
+  assert.ok(h.els.screen.innerHTML.includes('Activity_activity1.fit'));
+  assert.ok(!h.els.screen.innerHTML.includes('DraftShouldCancel'));
+
+  // (c) IME composition keydown events (isComposing: true or keyCode: 229) are ignored
+  h.clickBtn({ 'data-edit-filename': 'act-1' });
+  h.typeInput({ dataset: { filenameInput: 'act-1' }, value: 'やま' });
+  const composingEnterPrevented = h.keydownInput(
+    { dataset: { filenameInput: 'act-1' }, value: 'やま' },
+    'Enter',
+    { isComposing: true },
+  );
+  assert.equal(composingEnterPrevented, false);
+  assert.ok(
+    h.els.screen.innerHTML.includes('data-filename-input="act-1"'),
+    'Editor must remain open during IME Enter confirmation',
+  );
+  const composingEscPrevented = h.keydownInput(
+    { dataset: { filenameInput: 'act-1' }, value: 'やま' },
+    'Escape',
+    { keyCode: 229 },
+  );
+  assert.equal(composingEscPrevented, false);
+  assert.ok(
+    h.els.screen.innerHTML.includes('data-filename-input="act-1"'),
+    'Editor must remain open during IME keyCode 229 Escape',
+  );
+
+  // (b1) Right-clicking (button: 2) an external button does NOT set deferBlurRender stuck true
+  const rightClickPrevented = h.mousedownTarget(['button'], 2);
+  assert.equal(rightClickPrevented, false);
+  // A subsequent focusout commits immediately and closes/re-renders the input cleanly
+  h.blurInput({ dataset: { filenameInput: 'act-1' }, value: 'mountain_run' });
+  assert.ok(!h.els.screen.innerHTML.includes('data-filename-input="act-1"'));
+  assert.ok(
+    h.els.screen.innerHTML.includes(
+      'data-export-filename="act-1">mountain_run.fit</strong>',
+    ),
+  );
+
+  // (b2) Primary-button mousedown on an external control (another row's Edit button)
+  // defers blur re-render so the click lands cleanly and commits the previous edit
+  h.clickBtn({ 'data-edit-filename': 'act-1' });
+  h.mousedownTarget(['button'], 0);
+  h.blurInput({ dataset: { filenameInput: 'act-1' }, value: 'morning_part1' });
+  // Editor DOM has not yet been torn down mid-mousedown
+  assert.ok(h.els.screen.innerHTML.includes('data-filename-input="act-1"'));
+  h.dispatchWindow('mouseup');
+  h.clickBtn({ 'data-edit-filename': 'act-2' });
+  assert.ok(
+    h.els.screen.innerHTML.includes(
+      'data-export-filename="act-1">morning_part1.fit</strong>',
+    ),
+  );
+  assert.ok(h.els.screen.innerHTML.includes('data-filename-input="act-2"'));
+
+  // (b3) Primary-button mousedown on format radio while editing act-2 commits and switches format
+  h.mousedownTarget(['label'], 0);
+  h.blurInput({ dataset: { filenameInput: 'act-2' }, value: 'morning_part2' });
+  h.dispatchWindow('mouseup');
+  h.changeInput({ name: 'exportFormat', value: 'GPX' });
+  assert.ok(!h.els.screen.innerHTML.includes('data-filename-input="act-2"'));
+  assert.ok(
+    h.els.screen.innerHTML.includes(
+      'data-export-filename="act-1">morning_part1.gpx</strong>',
+    ),
+  );
+  assert.ok(
+    h.els.screen.innerHTML.includes(
+      'data-export-filename="act-2">morning_part2.gpx</strong>',
+    ),
+  );
+
+  // (b4) Primary-button mousedown on Download while editing commits and downloads with new filename
+  h.clickBtn({ 'data-edit-filename': 'act-1' });
+  h.mousedownTarget(['button'], 0);
+  h.blurInput({ dataset: { filenameInput: 'act-1' }, value: 'final_part1' });
+  h.dispatchWindow('mouseup');
+  h.clickBtn({ 'data-download-activity': 'act-1' });
+  assert.equal(h.getLastDownload()?.filename, 'final_part1.gpx');
+  assert.ok(!h.els.screen.innerHTML.includes('data-filename-input="act-1"'));
 });
