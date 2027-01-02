@@ -16,6 +16,7 @@ function createDomHarness({ storage = new Map(), systemDark = false } = {}) {
   const listeners = new Map();
   let lastDownload = null;
   let lastBlobContent = null;
+  const scrollCalls = [];
 
   class MockElementBase {
     constructor(tag, id = '') {
@@ -215,6 +216,7 @@ function createDomHarness({ storage = new Map(), systemDark = false } = {}) {
       revokeObjectURL: () => {},
     },
     window: {
+      scrollTo: (x, y) => scrollCalls.push([x, y]),
       localStorage: {
         getItem: (k) => storage.get(k) ?? null,
         setItem: (k, v) => storage.set(k, String(v)),
@@ -258,6 +260,7 @@ function createDomHarness({ storage = new Map(), systemDark = false } = {}) {
   return {
     els,
     docEl,
+    scrollCalls,
     getLastDownload: () => lastDownload,
     getLastBlobContent: () => lastBlobContent,
     pendingToastTimers: () =>
@@ -2021,6 +2024,7 @@ test('Step navigation (Next, Back, Review export, stepper) cleanly dismisses act
   // 1. Navigating Next (Files -> Repair) immediately dismisses the upload toast
   h.clickBtn({ 'data-step': '1' });
   assert.ok(h.els.screen.innerHTML.includes('id="stepHeading">Repair</h1>'));
+  assert.deepEqual(h.scrollCalls.at(-1), [0, 0]);
   assertToastHidden('after clicking Next from Files to Repair');
 
   // 2. Apply all fixes on Repair -> immediately click Next (Trim & Join) dismisses toast
@@ -2040,8 +2044,11 @@ test('Step navigation (Next, Back, Review export, stepper) cleanly dismisses act
   assertToastHidden('after deleting activity and clicking Review export');
 
   // Rapid Back / Next round-trip keeps toast hidden and never leaves an empty box
+  const scrollCountBeforeBack = h.scrollCalls.length;
   h.clickBtn({ 'data-step': '2' });
   assertToastHidden('after clicking Back from Export to Trim & Join');
+  assert.equal(h.scrollCalls.length, scrollCountBeforeBack + 1);
+  assert.deepEqual(h.scrollCalls.at(-1), [0, 0]);
   h.clickBtn({ 'data-step': '3' });
   assertToastHidden('after clicking Next back to Export');
 

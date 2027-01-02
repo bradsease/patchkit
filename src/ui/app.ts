@@ -2136,10 +2136,7 @@ export function initApp(): void {
     state.step = nextStep;
     state.visitedSteps.add(nextStep);
     render('#stepHeading');
-    const heading = document.getElementById('stepHeading');
-    if (heading !== null && heading.getBoundingClientRect().top < 0) {
-      heading.scrollIntoView({ block: 'start' });
-    }
+    window.scrollTo(0, 0);
   }
 
   // File input change
