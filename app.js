@@ -6314,6 +6314,7 @@ function initApp() {
       .map((msg, i) => renderAlert(msg, i))
       .join('');
     const conflictHtml = p.conflicts
+      .filter((c) => c.type !== 'overlap')
       .map((c) =>
         c.conflictMessage !== null ? renderAlert(c.conflictMessage) : '',
       )
